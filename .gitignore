@@ -1,0 +1,8 @@
+node_modules/
+graphics/node_modules/
+graphics/dist/
+graphics/dev-data/
+graphics/test/.built/
+output/
+.DS_Store
+*.log

@@ -1,0 +1,1542 @@
+// Motion Graphics Maker — local server.
+//
+// Serves the editor UI (prebuilt static dist/ when installed, Vite HMR in dev),
+// Brand Profiles, uploads, deck imports, optional Team Folder sharing, optional
+// DaVinci Resolve integration, and runs a serial render queue powered by
+// headless Chrome + ffmpeg (ProRes 4444, ProRes 422 HQ, H.264 MP4, PNG stills).
+
+import express from "express";
+import { execFile, spawn } from "node:child_process";
+import http from "node:http";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { brandStore } from "./lib/brandStore.mjs";
+import { newer, parseChangelog } from "./lib/changelog.mjs";
+import { CONVERT_IMAGE, convertToPng, gifIsAnimated, KEEP_IMAGE } from "./lib/convert-image.mjs";
+import { deckImages } from "./lib/deck-images.mjs";
+import { findMade, keepMade, madeIndex, readEditRequest, tidyMade } from "./lib/made.mjs";
+import { slideKeys } from "./lib/panelSlide.mjs";
+import { chooseFolder, DEFAULT_DATA_DIR, getOsVersion, openAppWindow, revealInFileManager } from "./lib/platform/mac.mjs";
+import { readCharts, readDeck, readSlides } from "./lib/pptx.mjs";
+import { pruneUploads } from "./lib/prune-uploads.mjs";
+import { findChrome, findFfmpeg, findFfprobe, renderStillFrame, renderVideo } from "./lib/renderer.mjs";
+import {
+  addToResolve,
+  placedNote,
+  placeOn,
+  removeResolveMarkers,
+  resolveClipMoments,
+  resolveFrame,
+  resolveGoTo,
+  resolveMarkers,
+  resolveReplaceClip,
+  resolveStatus,
+  resolveTimeline,
+  resolveTranscribe,
+  resolveTranscript,
+} from "./lib/resolve.mjs";
+import { clearDevShared, firstName, sharedStore } from "./lib/shared.mjs";
+import { pictureCounts, picturesOnSlides, slidePictures } from "./lib/slide-pictures.mjs";
+import { slideScene } from "./lib/slide-scene.mjs";
+import { templateStore } from "./lib/templates.mjs";
+import { checkClips } from "./lib/timelineCheck.mjs";
+import { earlierVersions, exportBase, laterVersions, sameGraphic, saveVersion } from "./lib/versions.mjs";
+import { GRAPHIC_KINDS, isOverlay, OLD_FILE_LABELS, panelOf } from "./src/mgm/graphicTypes.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+process.chdir(here);
+
+const INSTALL = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(here, "..", "installed.json"), "utf8"));
+  } catch {
+    return null;
+  }
+})();
+
+const DEV = !INSTALL;
+const PORT = Number(process.env.PORT ?? (DEV ? 3211 : 3210));
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+const DIST = path.join(here, "dist");
+const USE_DIST = (!DEV || process.env.MGM_USE_DIST === "1") && fs.existsSync(path.join(DIST, "index.html"));
+
+const DATA = process.env.MGM_DATA_DIR ?? (DEV ? path.join(here, "dev-data") : DEFAULT_DATA_DIR);
+const UPLOADS = path.join(DATA, "uploads");
+const DECKS = path.join(DATA, "decks");
+const LIBRARY = path.join(DATA, "library");
+const MADE = path.join(DATA, "made");
+const BRANDS = path.join(DATA, "brands");
+const EDIT_REQUEST = path.join(DATA, "edit-request.txt");
+const SETTINGS = path.join(DATA, "settings.json");
+const DRAFT = path.join(DATA, "draft.json");
+const USAGE = path.join(DATA, "usage.json");
+const MY_TEMPLATES = path.join(DATA, "templates");
+const TO_SHARE = path.join(DATA, "to-share");
+const NO_OPEN_ONCE = path.join(DATA, ".no-open-once");
+
+const run = promisify(execFile);
+const VERSION = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8")).version;
+const TYPES = GRAPHIC_KINDS;
+
+await fsp.mkdir(DATA, { recursive: true });
+await fsp.mkdir(UPLOADS, { recursive: true });
+await fsp.mkdir(DECKS, { recursive: true });
+await fsp.mkdir(LIBRARY, { recursive: true });
+await fsp.mkdir(BRANDS, { recursive: true });
+
+/* ---------------- settings ---------------- */
+
+const writeJson = async (file, data) => {
+  await fsp.writeFile(`${file}.partial`, JSON.stringify(data, null, 2));
+  await fsp.rename(`${file}.partial`, file);
+};
+
+const readUsage = async () => {
+  try {
+    const u = JSON.parse(await fsp.readFile(USAGE, "utf8"));
+    if (u && typeof u.byType === "object") return u;
+  } catch {}
+  return { since: new Date().toISOString(), byType: {} };
+};
+const countExport = async (type) => {
+  const u = await readUsage();
+  const now = new Date().toISOString();
+  u.byType[type] = { exports: (u.byType[type]?.exports ?? 0) + 1, last: now };
+  await writeJson(USAGE, u);
+};
+
+const DEFAULT_SETTINGS = {
+  recentFolders: [],
+  recentColours: [],
+  recentDecks: [],
+  recentTemplates: [],
+  activeBrandId: "default",
+  activeBrandScope: "builtin",
+  teamFolder: "",
+  defaultExportFolder: "",
+  defaultFormat: "prores", // "prores" | "mp4"
+  defaultSize: "4k", // "4k" | "1080p"
+  defaultFps: 30,
+  resolveEnabled: "auto", // "auto" | "off"
+  updateSource: "github", // "github" | "team" | "off"
+  githubRepo: "",
+  supportContact: "",
+};
+
+const readSettings = async () => {
+  let text;
+  try {
+    text = await fsp.readFile(SETTINGS, "utf8");
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(text) };
+  } catch (err) {
+    if (text !== undefined) {
+      console.error(`settings.json can't be read (${err.message}); a copy is in settings.damaged.json`);
+      await fsp.writeFile(path.join(DATA, "settings.damaged.json"), text).catch(() => {});
+    }
+    return { ...DEFAULT_SETTINGS };
+  }
+};
+
+let settingsChain = Promise.resolve();
+const updateSettings = (change) => {
+  const done = settingsChain.then(async () => {
+    const s = await readSettings();
+    const result = await change(s);
+    await writeJson(SETTINGS, s);
+    return result;
+  });
+  settingsChain = done.catch(() => {});
+  return done;
+};
+
+let cachedSettings = await readSettings();
+const refreshSettings = async () => {
+  cachedSettings = await readSettings();
+  return cachedSettings;
+};
+
+const teamRoot = () => {
+  const env = process.env.MGM_TEAM_FOLDER;
+  const configured = env || cachedSettings.teamFolder || INSTALL?.releaseDir || "";
+  return configured ? configured : null;
+};
+
+const teamTemplatesDir = () => {
+  if (process.env.MGM_TEAM_TEMPLATES) return process.env.MGM_TEAM_TEMPLATES;
+  const r = teamRoot();
+  return r ? path.join(r, "templates") : null;
+};
+
+const sharedGraphicsDir = () => {
+  if (process.env.MGM_SHARED_GRAPHICS) return process.env.MGM_SHARED_GRAPHICS;
+  const r = teamRoot();
+  return r ? path.join(r, "graphics") : null;
+};
+
+const teamBrandsDir = () => {
+  const r = teamRoot();
+  return r ? path.join(r, "brands") : null;
+};
+
+const rememberFolder = (folder) =>
+  updateSettings((s) => {
+    s.recentFolders = [folder, ...(s.recentFolders ?? []).filter((f) => f !== folder)].slice(0, 8);
+  }).then(refreshSettings);
+
+const rememberColour = (hex) =>
+  updateSettings((s) => {
+    s.recentColours = [hex, ...(s.recentColours ?? []).filter((c) => c !== hex)].slice(0, 8);
+    return s.recentColours;
+  });
+
+/* ---------------- decks & upload pruning ---------------- */
+
+const RECENT_DECKS = 8;
+const DECK_EXTS = [".pptx", ".ppt", ".key", ".pdf"];
+const DECK_ID = /^[0-9a-f]{12}\.(pptx|ppt|key|pdf)$/;
+
+const storeDeck = async (buffer, name) => {
+  const ext = path.extname(name).toLowerCase();
+  if (!DECK_EXTS.includes(ext)) throw new Error("Use a PowerPoint (.pptx), Keynote or PDF file.");
+  const file = `${crypto.createHash("sha1").update(buffer).digest("hex").slice(0, 12)}${ext}`;
+  const dest = path.join(DECKS, file);
+  if (!fs.existsSync(dest)) await fsp.writeFile(`${dest}.partial`, buffer).then(() => fsp.rename(`${dest}.partial`, dest));
+  return file;
+};
+const deckOf = async (req) => {
+  const id = String(req.query.deck ?? "");
+  if (!DECK_ID.test(id)) throw new Error("Bad deck name");
+  try {
+    return await fsp.readFile(path.join(DECKS, id));
+  } catch {
+    throw new Error("DECK_GONE");
+  }
+};
+const rememberDeck = async (buffer, name) => {
+  if (!DECK_EXTS.includes(path.extname(name).toLowerCase())) return;
+  const file = await storeDeck(buffer, name);
+  const dropped = await updateSettings((s) => {
+    const list = [{ name: path.basename(name), file, at: Date.now() }, ...(s.recentDecks ?? []).filter((d) => d.file !== file)];
+    s.recentDecks = list.slice(0, RECENT_DECKS);
+    return list.slice(RECENT_DECKS);
+  });
+  for (const d of dropped) await fsp.rm(path.join(DECKS, d.file), { force: true });
+};
+
+await tidyMade(MADE).catch((e) => console.error(`Tidying kept exports failed: ${e.message}`));
+const tidied = await pruneUploads({
+  uploads: UPLOADS,
+  library: LIBRARY,
+  made: MADE,
+  templates: MY_TEMPLATES,
+  draft: DRAFT,
+  recentDecks: cachedSettings.recentDecks ?? [],
+  dryRun: !!process.env.MGM_PRUNE_DRY,
+}).catch((e) => (console.error(`Tidying uploads failed: ${e.message}`), null));
+if (tidied?.removed) {
+  const mb = (tidied.bytes / 1e6).toFixed(0);
+  console.log(`${process.env.MGM_PRUNE_DRY ? "Would remove" : "Removed"} ${tidied.removed} unused uploads (${mb} MB)`);
+}
+
+/* ---------------- helpers ---------------- */
+
+const checkWritable = async (folder) => {
+  let st;
+  try {
+    st = await fsp.stat(folder);
+  } catch {
+    throw new Error(`Folder not found: ${folder}. Check the drive or folder path.`);
+  }
+  if (!st.isDirectory()) throw new Error(`Not a folder: ${folder}`);
+  const probe = path.join(folder, `.mgm-write-test-${crypto.randomUUID()}`);
+  try {
+    await fsp.writeFile(probe, "");
+    await fsp.unlink(probe);
+  } catch {
+    throw new Error(`Can't write to ${folder}. Check folder permissions.`);
+  }
+};
+
+const renderError = (err) => String(err?.message ?? err).slice(0, 500);
+
+/* ---------------- dev status ---------------- */
+
+const STARTED = Date.now();
+const devStart = DEV
+  ? Promise.all([
+      run("git", ["rev-parse", "--short", "HEAD"], { cwd: here }).then((r) => r.stdout.trim()).catch(() => ""),
+      run("git", ["status", "--porcelain"], { cwd: here }).then((r) => r.stdout.trim() !== "").catch(() => false),
+    ]).then(([commit, changes]) => ({ commit, changes }))
+  : null;
+const changedSinceStart = async () => {
+  const files = [path.join(here, "server.mjs")];
+  const walk = async (dir) => {
+    for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) await walk(p);
+      else files.push(p);
+    }
+  };
+  await walk(path.join(here, "lib"));
+  for (const f of files) {
+    const st = await fsp.stat(f).catch(() => null);
+    if (st && st.mtimeMs > STARTED) return true;
+  }
+  return false;
+};
+
+/* ---------------- user, brands, templates, shared graphics ---------------- */
+
+const USER = await (async () => {
+  const id = os.userInfo().username;
+  try {
+    return { id, name: (await run("id", ["-F"])).stdout.trim() || id };
+  } catch {
+    return { id, name: id };
+  }
+})();
+
+const readComment = async (file) => {
+  try {
+    const { stdout } = await run(
+      findFfprobe(),
+      ["-v", "error", "-show_entries", "format_tags=comment", "-of", "default=nw=1:nk=1", file],
+      { timeout: 10_000 },
+    );
+    return stdout.trim() || null;
+  } catch {
+    return null;
+  }
+};
+
+const brands = brandStore({ localDir: BRANDS, getTeamDir: teamBrandsDir });
+
+const activeBrandForRender = async (props) => {
+  if (props?.__brand) return props.__brand;
+  const s = await readSettings();
+  return brands.get(s.activeBrandId, s.activeBrandScope);
+};
+
+let shared;
+let templates;
+const rebuildTeamStores = () => {
+  const sDir = sharedGraphicsDir();
+  shared = sharedStore({
+    root: sDir ?? path.join(DATA, ".no-shared"),
+    available: () => Boolean(sDir && fs.existsSync(path.dirname(sDir))),
+    queue: TO_SHARE,
+    uploads: UPLOADS,
+    by: firstName(USER.name),
+    readComment,
+  });
+  const tDir = teamTemplatesDir();
+  templates = templateStore({
+    mine: MY_TEMPLATES,
+    team: tDir ?? path.join(DATA, ".no-team-templates"),
+    teamAvailable: () => Boolean(tDir && fs.existsSync(path.dirname(tDir))),
+    uploads: UPLOADS,
+    user: USER,
+    isAdmin: async () => (await readSettings()).admin === true,
+  });
+};
+rebuildTeamStores();
+void shared.sync();
+setInterval(() => void shared.sync(), 5 * 60_000).unref();
+
+/* ---------------- render queue ---------------- */
+
+const sizeScale = (size) => (size === "4k" ? 2 : 1);
+const renderUrl = () => `${ORIGIN}/render.html`;
+
+const jobs = [];
+let busy = false;
+
+const ownEarlier = async (file, props) => {
+  const earlier = await earlierVersions(file);
+  if (!earlier.length || !props?.graphicId) return earlier;
+  const fromShared = await shared.finder();
+  return sameGraphic(
+    earlier,
+    props.graphicId,
+    async (f) => ((await findMade([f], { library: LIBRARY, made: MADE }))?.entry ?? (await fromShared(f)))?.props?.graphicId ?? null,
+  );
+};
+
+const pump = async () => {
+  if (busy) return;
+  const job = jobs.findLast((j) => j.status === "queued");
+  if (!job) return;
+  busy = true;
+  const format = job.format === "mp4" ? "mp4" : "prores";
+  const ext = format === "mp4" ? ".mp4" : ".mov";
+  const tmp = path.join(os.tmpdir(), `mgm-${job.id}${ext}`);
+  const controller = new AbortController();
+  job.status = "rendering";
+  job.progress = 0;
+  Object.defineProperty(job, "cancel", { value: () => controller.abort(), configurable: true });
+  try {
+    await checkWritable(job.folder);
+    const kind = TYPES[job.type];
+    const overlay = isOverlay(job.type, job.props);
+    const brand = await activeBrandForRender(job.props);
+    const inputProps = { ...job.props, assetBase: ORIGIN, __brand: brand };
+    const started = Date.now();
+    await renderVideo({
+      renderUrl: renderUrl(),
+      type: job.type,
+      props: inputProps,
+      output: tmp,
+      scale: sizeScale(job.size),
+      overlay,
+      format,
+      comment: `mgm graphic=${job.props?.graphicId ?? ""} export=${job.id}`,
+      signal: controller.signal,
+      onProgress: (p) => {
+        job.progress = p;
+      },
+    });
+    job.renderSeconds = Math.round((Date.now() - started) / 100) / 10;
+    if (job.cancelled) throw new Error("cancelled");
+
+    job.status = "copying";
+    await checkWritable(job.folder);
+    const dest = await saveVersion(tmp, job.folder, exportBase(kind.fileLabel, job.name, job.size), ext);
+    job.file = dest;
+    job.progress = 1;
+
+    const entry = {
+      id: job.id,
+      type: job.type,
+      name: job.name,
+      props: job.props,
+      file: dest,
+      format,
+      ...(job.moments?.length ? { moments: job.moments } : {}),
+      renderSeconds: job.renderSeconds,
+      ...(job.size === "4k" ? { size: "4k" } : {}),
+      createdAt: new Date().toISOString(),
+    };
+    await writeJson(path.join(LIBRARY, `${job.id}.json`), entry);
+    await keepMade(MADE, entry).catch((e) => console.error(`Keeping a copy of the export failed: ${e.message}`));
+    if (sharedGraphicsDir()) void shared.add(entry);
+    await countExport(job.type).catch((e) => console.error(`Counting the export failed: ${e.message}`));
+
+    if (job.resolveTarget) {
+      job.status = "adding";
+      const { place, replace, slide, markers } = job.resolveTarget;
+      const earlier = replace ? await ownEarlier(dest, job.props) : [];
+      const r = await addToResolve(
+        dest,
+        { project: job.resolveTarget.project.id, folder: job.resolveTarget.folder.id },
+        place,
+        earlier,
+        slide,
+        { moments: job.moments, on: !!markers },
+      );
+      entry.resolve = r.ok
+        ? { added: true, project: r.project.name, folder: r.folder.name, at: new Date().toISOString(), ...placedNote(r, place) }
+        : { added: false, reason: r.reason, project: job.resolveTarget.project.name, folder: job.resolveTarget.folder.name };
+      await writeJson(path.join(LIBRARY, `${job.id}.json`), entry);
+    }
+    job.status = "done";
+    console.log(`Exported ${dest} (${job.renderSeconds}s render)`);
+  } catch (err) {
+    job.status = "failed";
+    job.error = job.cancelled ? "Cancelled. Nothing was saved." : renderError(err);
+    if (job.cancelled) job.wasCancelled = true;
+    console.error(`Export ${job.cancelled ? "cancelled" : `failed: ${job.error}`}`);
+  } finally {
+    delete job.cancel;
+    delete job.cancelled;
+    await fsp.rm(tmp, { force: true });
+    busy = false;
+    pump();
+  }
+};
+
+/* ---------------- HTTP ---------------- */
+
+const app = express();
+
+const OWN_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const FOR_EXPORTS = /^\/(brand-assets|maps|uploads|decks)\//;
+app.use((req, res, next) => {
+  if (!OWN_HOSTS.has(req.headers.host)) return res.status(403).json({ error: "Not allowed." });
+  const origin = req.headers.origin;
+  const fromAPage = origin
+    ? !OWN_HOSTS.has(origin.replace(/^http:\/\//, ""))
+    : !["same-origin", "none", undefined].includes(req.headers["sec-fetch-site"]);
+  const reads = req.method === "GET" || req.method === "HEAD";
+  if (fromAPage && !(reads && FOR_EXPORTS.test(req.path))) return res.status(403).json({ error: "Not allowed." });
+  next();
+});
+
+const caught = (handler) => (req, res, next) => {
+  try {
+    return Promise.resolve(handler(req, res, next)).catch(next);
+  } catch (err) {
+    next(err);
+  }
+};
+for (const method of ["get", "post", "delete"]) {
+  const add = app[method].bind(app);
+  app[method] = (route, ...handlers) => (handlers.length ? add(route, ...handlers.map(caught)) : add(route));
+}
+process.on("unhandledRejection", (err) => console.error("Unhandled:", err));
+
+app.use(express.json({ limit: "4mb" }));
+
+app.get("/api/health", (_req, res) => res.json({ ok: true, version: VERSION }));
+
+app.use("/maps", express.static(path.join(here, "maps/data"), { fallthrough: false, setHeaders: (res) => res.set("Access-Control-Allow-Origin", "*") }));
+
+const LOCAL_PAGE = /^http:\/\/(localhost|127\.0\.0\.1):\d+$/;
+app.use("/uploads", (req, res, next) => {
+  const origin = req.headers.origin;
+  if (req.method === "GET" && origin && LOCAL_PAGE.test(origin)) res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
+  next();
+});
+app.use(
+  "/uploads",
+  express.static(UPLOADS, {
+    fallthrough: false,
+    setHeaders: (res, file) => file.endsWith(".svg") && res.setHeader("Content-Security-Policy", "script-src 'none'"),
+  }),
+);
+app.use("/decks", express.static(DECKS, { fallthrough: false }));
+
+// Brand assets (uploaded logos, watermarks, custom backgrounds, fonts)
+app.get("/brand-assets/:scope/:id/:file", (req, res) => {
+  const file = brands.assetPath(req.params.scope, req.params.id, req.params.file);
+  if (!file) return res.status(404).end();
+  if (file.endsWith(".svg")) res.setHeader("Content-Security-Policy", "script-src 'none'");
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.sendFile(file);
+});
+
+// Tidy orphan decks
+{
+  const keep = new Set((cachedSettings.recentDecks ?? []).map((d) => d.file));
+  for (const f of await fsp.readdir(DECKS)) if (!keep.has(f)) await fsp.rm(path.join(DECKS, f), { force: true }).catch(() => {});
+}
+
+/* ---------------- Brand Profile & Settings APIs ---------------- */
+
+app.get("/api/settings", async (_req, res) => {
+  const s = await refreshSettings();
+  res.json({
+    activeBrandId: s.activeBrandId,
+    activeBrandScope: s.activeBrandScope,
+    teamFolder: s.teamFolder,
+    teamAvailable: Boolean(teamRoot() && fs.existsSync(teamRoot())),
+    defaultExportFolder: s.defaultExportFolder,
+    defaultFormat: s.defaultFormat,
+    defaultSize: s.defaultSize,
+    defaultFps: s.defaultFps,
+    resolveEnabled: s.resolveEnabled,
+    updateSource: s.updateSource,
+    githubRepo: s.githubRepo,
+    supportContact: s.supportContact,
+  });
+});
+
+app.post("/api/settings", async (req, res) => {
+  const b = req.body ?? {};
+  const allowed = [
+    "activeBrandId",
+    "activeBrandScope",
+    "teamFolder",
+    "defaultExportFolder",
+    "defaultFormat",
+    "defaultSize",
+    "defaultFps",
+    "resolveEnabled",
+    "updateSource",
+    "githubRepo",
+    "supportContact",
+  ];
+  await updateSettings((s) => {
+    for (const k of allowed) {
+      if (k in b) s[k] = b[k];
+    }
+  });
+  await refreshSettings();
+  rebuildTeamStores();
+  if (sharedGraphicsDir()) void shared.sync();
+  res.json({ ok: true, teamAvailable: Boolean(teamRoot() && fs.existsSync(teamRoot())) });
+});
+
+app.get("/api/brands", async (_req, res) => {
+  const s = await refreshSettings();
+  const list = await brands.list();
+  const active = await brands.get(s.activeBrandId, s.activeBrandScope);
+  res.json({ brands: list, active, teamAvailable: Boolean(teamRoot() && fs.existsSync(teamRoot())) });
+});
+
+app.post("/api/brands", async (req, res) => {
+  try {
+    const scope = req.body?.scope === "team" ? "team" : "local";
+    const saved = await brands.save(req.body?.brand ?? {}, scope);
+    if (req.body?.activate) {
+      await updateSettings((s) => {
+        s.activeBrandId = saved.id;
+        s.activeBrandScope = saved.scope;
+      });
+      await refreshSettings();
+    }
+    res.json({ brand: saved });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete("/api/brands/:scope/:id", async (req, res) => {
+  try {
+    await brands.remove(req.params.id, req.params.scope);
+    const s = await refreshSettings();
+    if (s.activeBrandId === req.params.id && s.activeBrandScope === req.params.scope) {
+      await updateSettings((cur) => {
+        cur.activeBrandId = "default";
+        cur.activeBrandScope = "builtin";
+      });
+      await refreshSettings();
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post("/api/brands/:scope/:id/asset", express.raw({ type: "*/*", limit: "25mb" }), async (req, res) => {
+  try {
+    const name = String(req.query.name ?? "asset.png");
+    const url = await brands.saveAsset(req.params.id, req.params.scope, name, req.body);
+    res.json({ url });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get("/api/brands/:scope/:id/export", async (req, res) => {
+  try {
+    const buf = await brands.exportPack(req.params.id, req.params.scope);
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="${req.params.id}.mgmbrand.zip"`);
+    res.send(buf);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post("/api/brands/import", express.raw({ type: "*/*", limit: "50mb" }), async (req, res) => {
+  try {
+    const scope = req.query.scope === "team" ? "team" : "local";
+    const saved = await brands.importPack(req.body, scope);
+    await updateSettings((s) => {
+      s.activeBrandId = saved.id;
+      s.activeBrandScope = saved.scope;
+    });
+    await refreshSettings();
+    res.json({ brand: saved });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+/* ---------------- Config, debug info, draft, colours ---------------- */
+
+app.post("/api/deck", express.raw({ type: "*/*", limit: "500mb" }), async (req, res) => {
+  try {
+    res.json({ deck: await storeDeck(req.body, String(req.query.name ?? "")) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get("/api/recent-decks", async (_req, res) => {
+  const list = (await readSettings()).recentDecks ?? [];
+  res.json({ decks: list.filter((d) => fs.existsSync(path.join(DECKS, d.file))) });
+});
+
+const ownNotes = () => {
+  try {
+    return parseChangelog(fs.readFileSync(path.join(here, "..", "CHANGELOG.md"), "utf8"));
+  } catch {
+    return {};
+  }
+};
+
+app.get("/api/config", async (_req, res) => {
+  const s = await refreshSettings();
+  const activeBrand = await brands.get(s.activeBrandId, s.activeBrandScope);
+  res.json({
+    version: VERSION,
+    dev: DEV,
+    notes: ownNotes()[VERSION] ?? [],
+    recentFolders: s.recentFolders ?? [],
+    defaultExportFolder: s.defaultExportFolder || "",
+    defaultFormat: s.defaultFormat || "prores",
+    defaultSize: s.defaultSize || "4k",
+    defaultFps: s.defaultFps || 30,
+    resolveEnabled: s.resolveEnabled !== "off",
+    teamConfigured: Boolean(teamRoot()),
+    teamAvailable: Boolean(teamRoot() && fs.existsSync(teamRoot())),
+    supportContact: s.supportContact || activeBrand.supportContact || "",
+  });
+});
+
+app.get("/api/dev", async (_req, res) => {
+  if (!DEV) return res.json({});
+  res.json({ ...(await devStart), startedAt: STARTED, restart: await changedSinceStart() });
+});
+
+app.get("/api/debug-info", async (_req, res) => {
+  const tail = async (file, n) => {
+    try {
+      return (await fsp.readFile(file, "utf8")).trimEnd().split("\n").slice(-n).join("\n");
+    } catch {
+      return null;
+    }
+  };
+  const osVer = await getOsVersion();
+  const s = await refreshSettings();
+  const resolve =
+    s.resolveEnabled === "off"
+      ? { ok: false, reason: "disabled in Settings", state: "off" }
+      : await Promise.race([resolveStatus(), new Promise((r) => setTimeout(() => r(null), 8000))]).catch(() => null);
+  const failed = jobs.filter((j) => j.status === "failed" && !j.wasCancelled).slice(-3);
+  const log = DEV ? null : await tail(path.join(here, "..", "app.log"), 30);
+  const lines = [
+    `Version: ${VERSION}${DEV ? " (dev copy)" : ""}`,
+    `OS: ${osVer} (${os.arch()}), Node ${process.versions.node}`,
+    `Chrome: ${findChrome() ?? "not found"}`,
+    `ffmpeg: ${findFfmpeg()}`,
+    `Resolve: ${!resolve ? "didn't answer" : resolve.ok ? `connected${resolve.project ? `, project "${resolve.project.name}"` : ""}` : `${resolve.reason} (${resolve.state})`}`,
+    `Team folder: ${teamRoot() ? (fs.existsSync(teamRoot()) ? "connected" : "not reachable") : "not configured"}`,
+    `Exports this run: ${jobs.length}, ${jobs.filter((j) => j.status === "failed" && !j.wasCancelled).length} failed`,
+    ...failed.map((j) => `  Failed: ${j.type}: ${j.error}`),
+    "",
+    DEV ? "app.log: none (dev copy)" : log ? `Last lines of app.log:\n${log}` : "app.log: couldn't be read",
+  ];
+  res.type("text/plain").send(lines.join("\n"));
+});
+
+let draftChain = Promise.resolve();
+app.get("/api/draft", async (_req, res) => {
+  await draftChain;
+  try {
+    res.json({ draft: JSON.parse(await fsp.readFile(DRAFT, "utf8")) });
+  } catch {
+    res.json({ draft: null });
+  }
+});
+app.post("/api/draft", async (req, res) => {
+  if (!req.body?.propsByType) return res.status(400).json({ error: "Not a draft." });
+  const done = draftChain.then(() => writeJson(DRAFT, req.body));
+  draftChain = done.catch(() => {});
+  await done;
+  res.json({ ok: true });
+});
+
+app.get("/api/colours", async (_req, res) => {
+  res.json({ recent: (await readSettings()).recentColours ?? [] });
+});
+app.post("/api/colours", async (req, res) => {
+  const hex = String(req.body?.colour ?? "").toUpperCase();
+  if (!/^#[0-9A-F]{6}$/.test(hex)) return res.status(400).json({ error: "Not a colour." });
+  res.json({ recent: await rememberColour(hex) });
+});
+
+/* ---------------- templates ---------------- */
+
+const rememberTemplate = (key) =>
+  updateSettings((s) => {
+    s.recentTemplates = [key, ...(s.recentTemplates ?? []).filter((k) => k !== key)].slice(0, 30);
+  });
+
+const thumbs = new Map();
+let thumbChain = Promise.resolve();
+const renderThumb = (scope, id, type, props) => {
+  const key = `${scope}:${id}`;
+  if (thumbs.has(key)) return thumbs.get(key);
+  const p = (thumbChain = thumbChain
+    .then(async () => {
+      const file = await templates.thumbFile(scope, id);
+      if (!file || fs.existsSync(file)) return;
+      const brand = await activeBrandForRender(props);
+      const inputProps = { ...props, assetBase: ORIGIN, __brand: brand };
+      const fps = props.fps ?? 30;
+      const total = Math.max(1, Math.round((props.durationInSeconds ?? 8) * fps));
+      const middle = type === "fullSlide" && props.slideSeconds ? (props.slideSeconds * fps) / 2 : total / 2;
+      const tmp = path.join(os.tmpdir(), `mgm-thumb-${id}-${process.pid}.png`);
+      await renderStillFrame({
+        renderUrl: renderUrl(),
+        type,
+        props: inputProps,
+        frame: Math.min(total - 1, Math.round(middle)),
+        output: tmp,
+        scale: 0.25,
+        transparent: isOverlay(type, props),
+      });
+      await fsp.copyFile(tmp, `${file}.partial`);
+      await fsp.rename(`${file}.partial`, file);
+      await fsp.rm(tmp, { force: true });
+    })
+    .catch((e) => console.error(`Template picture failed: ${e.message}`))
+    .finally(() => thumbs.delete(key)));
+  thumbs.set(key, p);
+  return p;
+};
+
+app.get("/api/templates", async (_req, res) => {
+  res.json({ ...(await templates.list()), recent: (await readSettings()).recentTemplates ?? [] });
+});
+app.post("/api/templates", async (req, res) => {
+  const { previewProps, ...b } = req.body ?? {};
+  if (!TYPES[b.type]) return res.status(400).json({ error: "Unknown graphic type." });
+  try {
+    const r = await templates.save(b);
+    res.json(r);
+    if (r.template && previewProps) renderThumb(r.template.scope, r.template.id, r.template.type, previewProps);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+app.post("/api/templates/thumb", async (req, res) => {
+  const { scope, id, type, props } = req.body ?? {};
+  if (!TYPES[type] || !props) return res.status(400).json({ error: "Bad request." });
+  await renderThumb(scope, String(id ?? ""), type, props);
+  const file = await templates.thumbFile(scope, String(id ?? ""));
+  res.json({ ok: !!file && fs.existsSync(file) });
+});
+app.get("/api/templates/thumb", async (req, res) => {
+  const file = await templates.thumbFile(String(req.query.scope), String(req.query.id ?? ""));
+  if (!file || !fs.existsSync(file)) return res.status(404).end();
+  res.sendFile(file);
+});
+app.post("/api/templates/use", async (req, res) => {
+  try {
+    const template = await templates.use(req.body?.scope, String(req.body?.id ?? ""));
+    await rememberTemplate(`${template.scope}:${template.id}`);
+    res.json({ template });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+app.post("/api/templates/edit", async (req, res) => {
+  try {
+    res.json({ template: await templates.edit(req.body?.scope, String(req.body?.id ?? ""), { name: req.body?.name, folder: req.body?.folder }) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+app.get("/api/templates/deleted", async (req, res) => {
+  try {
+    res.json({ deleted: await templates.deleted(req.query.scope === "team" ? "team" : "mine") });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+app.post("/api/templates/restore", async (req, res) => {
+  try {
+    res.json({ template: await templates.restore(req.body?.scope, String(req.body?.entry ?? "")) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+app.post("/api/templates/delete", async (req, res) => {
+  try {
+    await templates.remove(req.body?.scope, String(req.body?.id ?? ""));
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(403).json({ error: err.message });
+  }
+});
+
+/* ---------------- uploads & deck imports ---------------- */
+
+app.post("/api/upload", express.raw({ type: "*/*", limit: "100mb" }), async (req, res) => {
+  const ext = path.extname(String(req.query.name ?? "")).toLowerCase();
+  if (CONVERT_IMAGE.has(ext)) {
+    try {
+      const file = await convertToPng(req.body, ext, UPLOADS);
+      return res.json({ url: `/uploads/${file}`, ...(ext === ".gif" && gifIsAnimated(req.body) ? { animated: true } : {}) });
+    } catch {
+      return res.status(400).json({ error: `Couldn't read ${path.basename(String(req.query.name))} as a picture.` });
+    }
+  }
+  if (!KEEP_IMAGE.has(ext) && !(ext === ".svg" && req.query.svg)) {
+    return res.status(400).json({ error: "Use a PNG, JPEG, WebP, HEIC, GIF, TIFF or BMP image." });
+  }
+  const hash = crypto.createHash("sha1").update(req.body).digest("hex").slice(0, 12);
+  await fsp.writeFile(path.join(UPLOADS, `${hash}${ext}`), req.body);
+  res.json({ url: `/uploads/${hash}${ext}` });
+});
+
+app.post("/api/pptx-charts", async (req, res) => {
+  try {
+    res.json({ charts: await readCharts(await deckOf(req)) });
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't read that file as a .pptx (${err.message})` });
+  }
+});
+
+app.post("/api/pptx-deck", async (req, res) => {
+  try {
+    const body = await deckOf(req);
+    const counts = await pictureCounts(body).catch(() => []);
+    const real = Object.fromEntries(counts.map((c) => [c.n, c.total - c.decoration]));
+    const slides = (await readDeck(body)).map((s) => ({ ...s, realPictures: real[s.n] ?? 0 }));
+    res.json({ slides, charts: await readCharts(body) });
+    if (req.query.name) await rememberDeck(body, String(req.query.name)).catch(() => {});
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't read that file as a .pptx (${err.message})` });
+  }
+});
+
+app.post("/api/pptx-pictures", async (req, res) => {
+  try {
+    const body = await deckOf(req);
+    if (req.query.slides) {
+      const slides = String(req.query.slides).split(",").map((n) => Math.max(1, Number(n) || 1));
+      return res.json({ slides: await picturesOnSlides(body, slides, UPLOADS) });
+    }
+    if (!req.query.slide) return res.json({ counts: await pictureCounts(body) });
+    res.json(await slidePictures(body, Math.max(1, Number(req.query.slide) || 1), UPLOADS));
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't read the pictures on that slide (${err.message})` });
+  }
+});
+
+app.post("/api/pptx-scene", async (req, res) => {
+  try {
+    res.json(await slideScene(await deckOf(req), Math.max(1, Number(req.query.slide) || 1), UPLOADS));
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't take that slide apart (${err.message})` });
+  }
+});
+
+app.post("/api/pptx", async (req, res) => {
+  try {
+    res.json({ slides: await readSlides(await deckOf(req)) });
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't read that file as a .pptx (${err.message})` });
+  }
+});
+
+app.post("/api/deck-images", async (req, res) => {
+  const ext = path.extname(String(req.query.name ?? "")).toLowerCase();
+  if (![".pptx", ".ppt", ".key", ".pdf"].includes(ext)) {
+    return res.status(400).json({ error: "Use a PowerPoint (.pptx), Keynote or PDF file." });
+  }
+  try {
+    const body = await deckOf(req);
+    res.json(await deckImages(body, ext, UPLOADS));
+    await rememberDeck(body, String(req.query.name)).catch(() => {});
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/api/choose-folder", async (req, res) => {
+  const s = await readSettings();
+  const start = [req.body?.current, s.defaultExportFolder, os.homedir()].find((f) => f && fs.existsSync(f));
+  const folder = await chooseFolder(start, String(req.body?.prompt || "Choose folder:"));
+  res.json({ folder });
+});
+
+/* ---------------- rendering & exports list ---------------- */
+
+const appLabels = () => [...new Set([...Object.values(TYPES).map((k) => k.fileLabel), ...Object.keys(OLD_FILE_LABELS)])];
+
+const slideFor = (type, props, on) => {
+  const panel = panelOf(type, props);
+  if (!panel) return null;
+  const fps = props.fps || 30;
+  const keys = slideKeys({ frames: Math.max(1, Math.round((props.durationInSeconds || 5) * fps)), fps, side: panel.side, share: panel.share, animation: props.animation });
+  return { keys, on: !!on, labels: appLabels() };
+};
+
+const cleanMoments = (list) =>
+  (Array.isArray(list) ? list : [])
+    .filter((m) => Number.isFinite(m?.at) && m.at >= 0 && m.at < 3600)
+    .slice(0, 200)
+    .map((m) => ({ at: Math.round(m.at * 1000) / 1000, label: String(m.label ?? "").slice(0, 80), ...(typeof m.kind === "string" ? { kind: m.kind.slice(0, 20) } : {}) }));
+
+const queueJob = async ({ type, props, folder, name, size, format, addToResolve: add, onTimeline, replaceEarlier, slideFootage, resolveTarget, moments, markers }) => {
+  if (!TYPES[type]) throw new Error(`Unknown graphic type: ${type}`);
+  if (!folder) throw new Error("Choose an export folder first.");
+  await checkWritable(folder);
+  await rememberFolder(folder);
+  const s = await readSettings();
+  const resolveAllowed = s.resolveEnabled !== "off";
+  if (add && resolveAllowed && !resolveTarget) {
+    const r = await resolveStatus();
+    if (!r.ok) throw new Error(`Can't add to Resolve: ${r.reason} Untick "Add to Resolve" to export anyway.`);
+    resolveTarget = {
+      project: r.project,
+      folder: r.folder,
+      ...(onTimeline ? { place: placeOn(props, r) } : {}),
+      ...(replaceEarlier ? { replace: true } : {}),
+      ...(markers ? { markers: true } : {}),
+      slide: slideFor(type, props, slideFootage && onTimeline),
+    };
+  }
+  const job = {
+    id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`,
+    type,
+    name: name || type,
+    folder,
+    format: format === "mp4" ? "mp4" : "prores",
+    ...(size === "4k" ? { size: "4k" } : {}),
+    props: { ...props, assetBase: "" },
+    moments: cleanMoments(moments),
+    status: "queued",
+    progress: 0,
+    createdAt: new Date().toISOString(),
+    ...(resolveTarget ? { resolveTarget } : {}),
+  };
+  jobs.unshift(job);
+  pump();
+  return job;
+};
+
+app.post("/api/render", async (req, res) => {
+  try {
+    const job = await queueJob(req.body ?? {});
+    res.json({ id: job.id });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+let stillChain = Promise.resolve();
+app.post("/api/still", async (req, res) => {
+  const { type, props, folder, name, size } = req.body ?? {};
+  const done = (stillChain = stillChain.then(async () => {
+    if (!TYPES[type]) throw new Error(`Unknown graphic type: ${type}`);
+    if (!folder) throw new Error("Choose an export folder first.");
+    await checkWritable(folder);
+    await rememberFolder(folder);
+    const brand = await activeBrandForRender(props);
+    const inputProps = { ...props, assetBase: ORIGIN, __brand: brand };
+    const frame = Math.max(0, Math.round(Number(req.body?.frame) || 0));
+    const tmp = path.join(os.tmpdir(), `mgm-still-${process.pid}-${Date.now()}.png`);
+    try {
+      await renderStillFrame({
+        renderUrl: renderUrl(),
+        type,
+        props: inputProps,
+        frame,
+        output: tmp,
+        scale: sizeScale(size),
+        transparent: isOverlay(type, props),
+      });
+      return await saveVersion(tmp, folder, exportBase(TYPES[type].fileLabel, name || type, size), ".png");
+    } finally {
+      await fsp.rm(tmp, { force: true });
+    }
+  }));
+  stillChain = done.catch(() => {});
+  try {
+    res.json({ file: await done });
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't save the still. ${renderError(err)}` });
+  }
+});
+
+const unreadable = new Set();
+const readLibrary = async () => {
+  const files = (await fsp.readdir(LIBRARY)).filter((f) => f.endsWith(".json"));
+  const entries = await Promise.all(
+    files.map(async (f) => {
+      try {
+        const entry = JSON.parse(await fsp.readFile(path.join(LIBRARY, f), "utf8"));
+        if (typeof entry?.createdAt !== "string") throw new Error("not a saved export");
+        return entry;
+      } catch (err) {
+        if (!unreadable.has(f)) console.error(`Leaving ${f} out of the exports list: ${err.message}`);
+        unreadable.add(f);
+        return null;
+      }
+    }),
+  );
+  return entries.filter(Boolean).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+};
+
+app.get("/api/usage", async (_req, res) => res.json(await readUsage()));
+
+app.get("/api/items", async (req, res) => {
+  const pending = jobs.filter((j) => j.status !== "done");
+  const busyIds = new Set(pending.map((j) => j.id));
+  const saved = (await readLibrary()).filter((e) => !busyIds.has(e.id)).map((e) => ({ ...e, status: "done" }));
+  const all = [...pending, ...saved];
+  res.json({ items: req.query.all === "1" ? all : all.slice(0, 100), total: all.length });
+});
+
+const isBusy = (j) => ["rendering", "copying", "adding"].includes(j.status);
+const exporting = () => jobs.some((j) => j.status === "queued" || isBusy(j));
+const libraryFile = (id) => path.join(LIBRARY, `${id}.json`);
+
+app.post("/api/items/remove", async (req, res) => {
+  const id = String(req.body?.id ?? "");
+  if (!/^[a-z0-9-]+$/.test(id)) return res.status(400).json({ error: "Bad id" });
+  const job = jobs.find((j) => j.id === id);
+  if (job && isBusy(job)) return res.status(409).json({ error: "Wait for this export to finish first." });
+  if (job) jobs.splice(jobs.indexOf(job), 1);
+  await fsp.rm(libraryFile(id), { force: true });
+  res.json({ ok: true });
+});
+
+app.post("/api/items/cancel", async (req, res) => {
+  const job = jobs.find((j) => j.id === req.body?.id);
+  if (!job || job.status === "done" || job.status === "failed") return res.status(409).json({ error: "It isn't exporting any more." });
+  if (!["queued", "rendering"].includes(job.status)) return res.status(409).json({ error: "It's being saved now, so it will finish." });
+  if (job.status === "queued") {
+    job.status = "failed";
+    job.error = "Cancelled before it started.";
+    job.wasCancelled = true;
+  } else {
+    job.cancelled = true;
+    job.cancel?.();
+  }
+  res.json({ ok: true });
+});
+
+app.post("/api/items/clear", async (_req, res) => {
+  for (let i = jobs.length - 1; i >= 0; i--) if (!isBusy(jobs[i]) && jobs[i].status !== "queued") jobs.splice(i, 1);
+  const files = (await fsp.readdir(LIBRARY)).filter((f) => f.endsWith(".json"));
+  await Promise.all(files.map((f) => fsp.rm(path.join(LIBRARY, f), { force: true })));
+  res.json({ ok: true });
+});
+
+app.post("/api/items/retry", async (req, res) => {
+  const failed = jobs.find((j) => j.id === req.body?.id && j.status === "failed");
+  if (!failed) return res.status(404).json({ error: "That export isn't in the failed list any more." });
+  try {
+    await queueJob(failed);
+    jobs.splice(jobs.indexOf(failed), 1);
+    res.json({ ok: true });
+  } catch (err) {
+    failed.error = err.message;
+    res.status(400).json({ error: err.message });
+  }
+});
+
+/* ---------------- Optional DaVinci Resolve & Shared Graphics ---------------- */
+
+app.get("/api/resolve/edit-request", async (_req, res) => {
+  if (!fs.existsSync(EDIT_REQUEST)) return res.json({});
+  const files = await readEditRequest(EDIT_REQUEST);
+  if (!files) return res.json({});
+  if (!files.length) return res.json({ error: "Nothing to edit: in Resolve, select a graphic's clip (or put the playhead over it), then choose Edit in Motion Graphics Maker." });
+  const found = await findMade(files, { library: LIBRARY, made: MADE });
+  if (found) return res.json(found);
+  const fromShared = await shared.finder();
+  for (const f of files) {
+    const entry = await fromShared(f);
+    if (entry) {
+      await shared.fetchPictures(entry);
+      return res.json({ entry, from: "shared" });
+    }
+  }
+  const names = files.slice(0, 3).map((f) => path.basename(f)).join(", ");
+  res.json({
+    error: `Nothing the app made is selected or under the playhead in Resolve (${names}).${
+      teamRoot() && fs.existsSync(teamRoot())
+        ? " Graphics made before sharing began open from the exports list on the machine that made them."
+        : " Connect your Team Folder in Settings to open graphics made by teammates."
+    }`,
+  });
+});
+
+app.get("/api/resolve", async (_req, res) => {
+  const s = await readSettings();
+  if (s.resolveEnabled === "off") return res.json({ ok: false, state: "off", reason: "Disabled in Settings." });
+  res.json(await resolveStatus());
+});
+
+app.post("/api/resolve/add", async (req, res) => {
+  const id = String(req.body?.id ?? "");
+  if (!/^[a-z0-9-]+$/.test(id)) return res.status(400).json({ error: "Bad id" });
+  let entry;
+  try {
+    entry = JSON.parse(await fsp.readFile(libraryFile(id), "utf8"));
+  } catch {
+    return res.status(404).json({ error: "That export isn't in the list any more." });
+  }
+  if (!fs.existsSync(entry.file)) return res.status(400).json({ error: `The file isn't there: ${entry.file}.` });
+  let place;
+  if (req.body?.onTimeline) {
+    const now = await resolveStatus();
+    if (!now.ok) return res.status(400).json({ error: now.reason });
+    try {
+      place = placeOn(entry.props, now);
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
+  }
+  const r = await addToResolve(
+    entry.file,
+    undefined,
+    place,
+    req.body?.replaceEarlier ? await ownEarlier(entry.file, entry.props) : [],
+    slideFor(entry.type, entry.props, req.body?.slideFootage && place),
+    { moments: entry.moments, on: false },
+  );
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  entry.resolve = { added: true, project: r.project.name, folder: r.folder.name, at: new Date().toISOString(), ...placedNote(r, place) };
+  await writeJson(libraryFile(id), entry);
+  res.json({ ok: true, resolve: entry.resolve });
+});
+
+app.post("/api/resolve/frame", async (_req, res) => {
+  const tmp = path.join(os.tmpdir(), `mgm-frame-${crypto.randomBytes(4).toString("hex")}.jpg`);
+  try {
+    const r = await resolveFrame(tmp, appLabels());
+    if (!r.ok) return res.status(400).json({ error: r.reason });
+    const body = await fsp.readFile(tmp);
+    const name = `${crypto.createHash("sha1").update(body).digest("hex").slice(0, 12)}.jpg`;
+    await fsp.writeFile(path.join(UPLOADS, name), body);
+    res.json({ url: `/uploads/${name}`, hidden: r.hidden });
+  } catch (e) {
+    res.status(400).json({ error: `Couldn't get the frame from Resolve: ${e.message}` });
+  } finally {
+    await fsp.rm(tmp, { force: true });
+  }
+});
+
+app.get("/api/resolve/transcript", async (req, res) => {
+  const seconds = Math.min(900, Math.max(5, Number(req.query.seconds) || 900));
+  const back = Math.min(60, Math.max(0, Number(req.query.back) || 0));
+  const r = await resolveTranscript(appLabels(), seconds, { fromIn: req.query.from === "in", back });
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json(r);
+});
+
+app.post("/api/resolve/transcribe", async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x) => typeof x === "string" && /^[\w-]+$/.test(x)) : [];
+  if (!ids.length) return res.status(400).json({ error: "No clips to transcribe." });
+  const r = await resolveTranscribe(ids);
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json({ transcribed: r.transcribed });
+});
+
+const admin = async () => (await readSettings()).admin === true;
+app.get("/api/shared/list", async (_req, res) => {
+  const me = firstName(USER.name);
+  const list = await shared.list({ me, admin: await admin() });
+  res.json({ reachable: list !== null, list: list ?? [], me, dev: DEV, waiting: await shared.waiting() });
+});
+
+app.post("/api/shared/hide", async (req, res) => {
+  const graphicId = String(req.body?.graphicId ?? "");
+  const me = firstName(USER.name);
+  const it = ((await shared.list({ me, admin: await admin() })) ?? []).find((g) => g.graphicId === graphicId);
+  if (!it) return res.status(404).json({ error: "That graphic isn't in the team list (or Team Folder isn't reachable)." });
+  if (!it.canHide) return res.status(403).json({ error: `Only ${it.by ?? "whoever made it"} can hide that graphic.` });
+  await shared.hide(graphicId, me);
+  res.json({ ok: true });
+});
+
+app.post("/api/shared/clear-dev", async (_req, res) => {
+  if (!DEV) return res.status(403).json({ error: "Only the dev copy can clear its shared graphics." });
+  const root = sharedGraphicsDir();
+  if (!root) return res.json({ cleared: 0 });
+  try {
+    res.json({ cleared: await clearDevShared({ root, queue: TO_SHARE, dataDir: DATA }) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post("/api/shared/open", async (req, res) => {
+  const entry = await shared.byExport(String(req.body?.id ?? ""));
+  if (!entry) return res.status(404).json({ error: teamRoot() && fs.existsSync(teamRoot()) ? "That graphic isn't in the shared graphics." : "Team Folder isn't reachable." });
+  const missing = await shared.fetchPictures(entry);
+  res.json({ entry, missing });
+});
+
+app.post("/api/resolve/replace-clip", async (req, res) => {
+  const file = String(req.body?.file ?? "");
+  const newerFile = String(req.body?.with ?? "");
+  const ours = (f) => /^[A-Za-z]+_.+_v\d+\.(mov|mp4)$/i.test(path.basename(f));
+  if (!ours(file) || !ours(newerFile)) return res.status(400).json({ error: "Only the app's own exports can be swapped." });
+  if (!fs.existsSync(newerFile)) return res.status(400).json({ error: `The newer version isn't there: ${newerFile}.` });
+  const entry = (await madeIndex({ library: LIBRARY, made: MADE }))(newerFile) ?? (await (await shared.finder())(newerFile));
+  const r = await resolveReplaceClip(file, newerFile, entry ? slideFor(entry.type, entry.props, false) : null, entry?.moments ?? []);
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json({ replaced: r.replaced });
+});
+
+app.get("/api/resolve/timeline-check", async (_req, res) => {
+  const r = await resolveTimeline(appLabels());
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  const mine = await madeIndex({ library: LIBRARY, made: MADE });
+  const fromShared = await shared.finder();
+  const made = async (f) => mine(f) ?? (await fromShared(f).then((e) => (e ? { ...e, shared: true } : null)));
+  const exportsOf = (graphicId) => {
+    const seen = new Map();
+    for (const e of [...mine.entries, ...fromShared.entries]) if (e.props?.graphicId === graphicId && !seen.has(e.file)) seen.set(e.file, e);
+    return [...seen.values()];
+  };
+  const rows = await checkClips(r.timeline, r.clips, { made, later: laterVersions, exists: (f) => fs.existsSync(f), me: firstName(USER.name), exportsOf });
+  res.json({ project: r.project, timeline: r.timeline, rows });
+});
+
+app.post("/api/resolve/clip-markers", async (req, res) => {
+  const timeline = String(req.body?.timeline ?? "");
+  const track = Math.round(Number(req.body?.track));
+  const start = Math.round(Number(req.body?.start));
+  const file = String(req.body?.file ?? "");
+  if (!timeline || !(track >= 1) || !(start >= 0)) return res.status(400).json({ error: "Which clip?" });
+  let moments = [];
+  if (req.body?.add) {
+    const entry = (await madeIndex({ library: LIBRARY, made: MADE }))(file) ?? (await (await shared.finder())(file));
+    moments = entry?.moments ?? [];
+    if (!moments.length) return res.status(400).json({ error: "This clip's export doesn't have saved moments. Export it again to add markers." });
+  }
+  const r = await resolveClipMoments({ timeline, track, start }, moments);
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json({ done: r.done });
+});
+
+app.post("/api/resolve/playhead", async (req, res) => {
+  const timeline = String(req.body?.timeline ?? "");
+  const frame = Number(req.body?.frame);
+  if (!timeline || !Number.isFinite(frame)) return res.status(400).json({ error: "No place to go to." });
+  const r = await resolveGoTo(timeline, frame);
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json({ ok: true });
+});
+
+app.get("/api/resolve/markers", async (_req, res) => {
+  const r = await resolveMarkers();
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json(r);
+});
+
+app.post("/api/resolve/markers/remove", async (req, res) => {
+  const timeline = String(req.body?.timeline ?? "");
+  const markers = (Array.isArray(req.body?.markers) ? req.body.markers : [])
+    .map((m) => ({ frame: Math.round(Number(m?.frame)), colour: String(m?.colour ?? "") }))
+    .filter((m) => Number.isFinite(m.frame) && m.frame >= 0 && /^[A-Za-z]+$/.test(m.colour));
+  if (!timeline || !markers.length) return res.status(400).json({ error: "No markers to remove" });
+  const r = await removeResolveMarkers(timeline, markers);
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json({ ok: true, removed: r.removed });
+});
+
+app.post("/api/reveal", async (req, res) => {
+  const file = String(req.body?.file ?? "");
+  if (!file || !fs.existsSync(file)) return res.status(404).json({ error: "File not found" });
+  await revealInFileManager(file);
+  res.json({ ok: true });
+});
+
+/* ---------------- quit, window, and updates ---------------- */
+
+let quitting = false;
+const quit = async (reason) => {
+  if (quitting) return;
+  quitting = true;
+  console.log(`\n${reason}`);
+  const deadline = Date.now() + 120_000;
+  while (jobs.some((j) => j.status === "copying" || j.status === "adding") && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  process.exit(0);
+};
+process.on("SIGHUP", () => quit("Terminal window closed: stopping."));
+process.on("SIGTERM", () => quit("Stopping."));
+process.on("SIGINT", () => quit("Stopping."));
+
+const QUIT_ON_CLOSE = !DEV || process.env.MGM_QUIT_ON_CLOSE === "1";
+const GRACE = 15_000;
+let pages = 0;
+let closeTimer = null;
+const quitIfClosed = () => {
+  closeTimer = null;
+  if (pages > 0 || quitting) return;
+  if (exporting()) {
+    closeTimer = setTimeout(quitIfClosed, 2000);
+    return;
+  }
+  quit("Window closed: stopping.");
+};
+const quitIfNoPage = (ms) => {
+  if (!QUIT_ON_CLOSE) return;
+  clearTimeout(closeTimer);
+  closeTimer = setTimeout(quitIfClosed, ms);
+};
+quitIfNoPage(5 * 60_000);
+
+app.get("/api/presence", (req, res) => {
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+  res.write(": open\n\n");
+  pages++;
+  clearTimeout(closeTimer);
+  const ping = setInterval(() => res.write(": ping\n\n"), 30_000);
+  req.on("close", () => {
+    clearInterval(ping);
+    pages--;
+    if (!pages) quitIfNoPage(GRACE);
+  });
+});
+
+app.post("/api/show", (_req, res) => {
+  openAppWindow(ORIGIN, pages > 0);
+  res.json({ ok: true });
+});
+
+app.post("/api/quit", (req, res) => {
+  if (exporting() && !req.body?.force) return res.status(409).json({ error: "An export is still running." });
+  res.json({ ok: true });
+  setTimeout(() => quit("Quit from the page."), 100);
+});
+
+const readLatest = async () => {
+  const s = await readSettings();
+  if (s.updateSource === "off") return null;
+  if (s.updateSource === "team" && INSTALL?.releaseDir) {
+    try {
+      return JSON.parse(await fsp.readFile(path.join(INSTALL.releaseDir, "latest.json"), "utf8"));
+    } catch {
+      return null;
+    }
+  }
+  if (s.updateSource === "github" && s.githubRepo) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${s.githubRepo}/releases/latest`, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "MotionGraphicsMaker" },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!r.ok) return null;
+      const rel = await r.json();
+      const version = String(rel.tag_name ?? "").replace(/^v/, "");
+      if (!/^\d+\.\d+\.\d+$/.test(version)) return null;
+      const lines = String(rel.body ?? "")
+        .split("\n")
+        .map((l) => l.replace(/^[-*]\s+/, "").trim())
+        .filter(Boolean);
+      return { version, notes: { [version]: lines }, url: rel.html_url };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
+const previousVersion = () => {
+  if (!INSTALL) return null;
+  const dir = path.join(INSTALL.installDir, "app-previous");
+  try {
+    if (!fs.existsSync(path.join(dir, "installed.json"))) return null;
+    const { version } = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    return newer(VERSION, version) ? version : null;
+  } catch {
+    return null;
+  }
+};
+
+app.get("/api/update", async (_req, res) => {
+  const latest = await readLatest();
+  const notes = Object.entries(latest?.notes ?? {})
+    .filter(([v]) => newer(v, VERSION) && !newer(v, latest.version))
+    .sort(([a], [b]) => (newer(a, b) ? -1 : 1))
+    .map(([version, lines]) => ({ version, lines }));
+  res.json({
+    installed: Boolean(INSTALL),
+    current: VERSION,
+    latest: latest?.version ?? null,
+    available: Boolean(latest && newer(latest.version, VERSION)),
+    notes,
+    url: latest?.url ?? null,
+    previous: previousVersion(),
+  });
+});
+
+app.post("/api/update", async (_req, res) => {
+  if (!INSTALL?.releaseDir) return res.status(400).json({ error: "Install the latest release from GitHub Releases to update." });
+  if (exporting()) return res.status(409).json({ error: "Wait for the exports to finish first." });
+  const latest = await readLatest();
+  if (!latest || !newer(latest.version, VERSION)) return res.status(400).json({ error: "No newer version found." });
+  const installer = path.join(INSTALL.releaseDir, "Install Motion Graphics Maker.command");
+  if (!fs.existsSync(installer)) return res.status(400).json({ error: "Installer not found in the release folder." });
+  const log = fs.openSync(path.join(INSTALL.installDir, "update.log"), "w");
+  spawn("/usr/bin/arch", ["-arm64", "/bin/bash", installer], {
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: { ...process.env, MGM_UPDATE: "1", MGM_INSTALL_DIR: INSTALL.installDir, MGM_RELEASE_DIR: INSTALL.releaseDir, MGM_PORT: String(PORT) },
+  }).unref();
+  await fsp.writeFile(NO_OPEN_ONCE, "");
+  res.json({ ok: true, version: latest.version });
+  setTimeout(() => quit(`Updating to ${latest.version}: this window can be closed.`), 100);
+});
+
+const GO_BACK = `
+for _ in $(seq 1 120); do lsof -nP -iTCP:"$MGM_PORT" -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 1; done
+cd "$MGM_INSTALL_DIR" || exit 1
+APP="$MGM_INSTALL_DIR/Motion Graphics Maker.app"
+if ! mv app app-swap; then open "$APP"; exit 1; fi
+if ! mv app-previous app; then mv app-swap app; open "$APP"; exit 1; fi
+mv app-swap app-previous
+open "$APP"
+`;
+
+app.post("/api/go-back", async (_req, res) => {
+  const previous = previousVersion();
+  if (!previous) return res.status(400).json({ error: "There's no earlier version to go back to." });
+  if (exporting()) return res.status(409).json({ error: "Wait for the exports to finish first." });
+  const log = fs.openSync(path.join(INSTALL.installDir, "update.log"), "w");
+  spawn("/usr/bin/arch", ["-arm64", "/bin/bash", "-c", GO_BACK], {
+    detached: true,
+    stdio: ["ignore", log, log],
+    env: { ...process.env, MGM_INSTALL_DIR: INSTALL.installDir, MGM_PORT: String(PORT), MGM_TO: previous },
+  }).unref();
+  await fsp.writeFile(NO_OPEN_ONCE, "");
+  res.json({ ok: true, version: previous });
+  setTimeout(() => quit(`Going back to ${previous}: this window can be closed.`), 100);
+});
+
+app.use((err, _req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status ?? err.statusCode ?? 500;
+  if (status >= 500) console.error(`Request failed: ${err.stack ?? err}`);
+  const full = err.code === "ENOSPC" ? "The disk is full. Free some space and try again." : null;
+  res.status(status).json({ error: full ?? (status >= 500 ? `Something went wrong: ${err.message}` : err.message) });
+});
+
+/* ---------------- UI serving (static dist/ in production, Vite HMR in dev) ---------------- */
+
+const server = http.createServer(app);
+if (USE_DIST) {
+  app.use(express.static(DIST));
+  app.get("*", (_req, res) => res.sendFile(path.join(DIST, "index.html")));
+} else {
+  const [{ createServer: createVite }, { default: react }] = await Promise.all([
+    import("vite"),
+    import("@vitejs/plugin-react"),
+  ]);
+  const vite = await createVite({
+    root: path.join(here, "ui"),
+    plugins: [react()],
+    appType: "mpa",
+    server: { middlewareMode: true, hmr: { server }, fs: { allow: [here] } },
+    logLevel: "warn",
+  });
+  app.use(vite.middlewares);
+}
+
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`Motion Graphics Maker running at ${ORIGIN}${USE_DIST ? " (prebuilt)" : " (dev)"}`);
+  const reopened = fs.existsSync(NO_OPEN_ONCE);
+  fs.rmSync(NO_OPEN_ONCE, { force: true });
+  if (!process.env.NO_OPEN && !reopened) openAppWindow(ORIGIN, pages > 0);
+});

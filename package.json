@@ -1,0 +1,16 @@
+{
+  "name": "motion-graphics-maker",
+  "version": "0.1.0",
+  "description": "Branded motion graphics with live preview, exported as ProRes or H.264 for video editors",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node graphics/server.mjs",
+    "build": "cd graphics && npx vite build",
+    "setup": "npm install && cd graphics && npm install",
+    "test": "node graphics/test/run.mjs",
+    "check": "node graphics/check/run.mjs",
+    "leak-check": "node scripts/leak-check.mjs",
+    "release": "node scripts/release.mjs"
+  }
+}

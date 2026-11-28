@@ -1,0 +1,38 @@
+# Motion Graphics Maker — Developer Guide
+
+An open-source (MIT) local motion graphics app for university media production teams.
+Runs locally on each editor's Mac (Express server + React preview + Headless Chrome CDP + `ffmpeg` export queue).
+
+## Project Layout
+
+- `graphics/server.mjs` — Express HTTP server, render queue, brand/template/shared stores, deck importers, optional Resolve bridge.
+- `graphics/src/engine/` — MIT animation primitives (`index.tsx`: `useCurrentFrame`, `useVideoConfig`, `interpolate`, `Easing`, `delayRender`/`continueRender`, `AbsoluteFill`, `Img`) and live rAF `<Player>` (`Player.tsx`).
+- `graphics/src/brand/` — Brand Profile schema, default neutral palette, WCAG luminance auto-contrast, active brand store, and `@font-face` + CSS variable injector.
+- `graphics/src/mgm/` — All 18 graphic type components, shared helpers (`shared.tsx`), registry (`registry.ts`, `graphicTypes.mjs`), layouts, beats, extras, maps, and sandboxed Custom runner.
+- `graphics/src/render-entry.tsx` + `graphics/ui/render.html` — Headless Chrome render harness used by `lib/renderer.mjs`.
+- `graphics/lib/renderer.mjs` — Pure-Node CDP client (Node 22 native WebSocket) spawning parallel headless Chrome workers and piping ordered PNG frames into `ffmpeg` (ProRes 4444, ProRes 422 HQ, H.264 MP4, PNG stills).
+- `graphics/lib/brandStore.mjs` — Local & Team Folder Brand Profile CRUD and `.mgmbrand.zip` export/import.
+- `graphics/lib/platform/mac.mjs` — Isolated macOS OS helpers (folder picker, reveal in Finder, app window launch).
+- `graphics/ui/` — Editor UI (`App.tsx`, `SettingsModal.tsx`, `ContentForm.tsx`, `Preview.tsx`, `Exports.tsx`, `Header.tsx`, etc.).
+- `install/install.command` — macOS installer creating `~/Applications/Motion Graphics Maker`.
+- `scripts/release.mjs` — Builds prebuilt `dist/`, runs checks, creates release tarball + `latest.json`.
+- `scripts/leak-check.mjs` — Verifies no institutional or private strings are committed.
+
+## Development & Checks
+
+- **Run dev server:** `npm start` (opens `http://127.0.0.1:3211`; use `PORT=3298 NO_OPEN=1 MGM_DATA_DIR=/tmp/mgm-dev` when testing alongside another copy).
+- **Run production bundle locally:** `cd graphics && npm run build && MGM_USE_DIST=1 PORT=3298 NO_OPEN=1 npm run dev`
+- **Type check:** `cd graphics && npx tsc --noEmit -p .`
+- **Unit tests:** `npm test` (runs `graphics/test/*.test.ts` and `.mjs` via esbuild + Node test runner)
+- **Visual regression check:** `npm run check` (renders fixtures via Headless Chrome and compares before/after in `output/check/report.html`)
+- **Leak check:** `npm run leak-check`
+
+## Design Rules
+
+- **100% MIT dependencies:** Never add GPL or proprietary/source-available rendering libraries.
+- **Deterministic frame rendering:** All animations are pure functions of `useCurrentFrame()` and `interpolate()` using the shared easing curves in `src/mgm/shared.tsx`. No CSS transitions/animations in templates.
+- **Brand-driven styling:** Templates must read colours via `colourById`, `inkOf`, `inkA`, `edgeOf`, `accentOf`, and `BrandFill`, and fonts via `FONT_SANS`/`FONT_SERIF` (or `fontSans()`/`fontSerif()` for canvas). Never hardcode institution colours, logos, or proprietary fonts.
+- **Never overwrite exports:** Always increment `_v01`, `_v02`… via `lib/versions.mjs`. Removing an entry from the Exports list never deletes the video file.
+- **Custom code sandbox:** Keep `customSandbox.ts` sealed (`sandbox="allow-scripts"` without `allow-same-origin`, strict CSP, no network/DOM/filesystem access).
+- **Optional integrations:** DaVinci Resolve and Team Folder features must degrade cleanly and hide their UI when disabled or unconfigured.
+- **Backwards compatibility:** New graphic props must be optional with safe defaults and handled in `upgradeProps` (`src/mgm/registry.ts`).

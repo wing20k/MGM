@@ -1,0 +1,36 @@
+{
+  "name": "motion-graphics-maker-app",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@fontsource/source-sans-3": "^5.2.5",
+    "@fontsource/source-serif-4": "^5.2.5",
+    "d3-geo": "3.1.2",
+    "express": "4.22.3",
+    "jszip": "3.10.1",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "topojson-client": "3.1.0"
+  },
+  "devDependencies": {
+    "@types/d3-geo": "3.1.1",
+    "@types/react": "19.2.7",
+    "@types/topojson-client": "3.1.5",
+    "@types/web": "0.0.166",
+    "@vitejs/plugin-react": "4.5.2",
+    "esbuild": "0.25.0",
+    "prettier": "3.8.1",
+    "topojson-server": "3.0.1",
+    "topojson-simplify": "3.0.3",
+    "typescript": "5.9.3",
+    "vite": "6.4.6"
+  },
+  "scripts": {
+    "build": "vite build"
+  }
+}

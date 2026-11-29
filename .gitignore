@@ -4,5 +4,6 @@ graphics/dist/
 graphics/dev-data/
 graphics/test/.built/
 output/
+desktop/bin/
 .DS_Store
 *.log

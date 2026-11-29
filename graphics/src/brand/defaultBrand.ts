@@ -26,6 +26,8 @@ export const DEFAULT_BRAND: BrandProfile = {
     sans: '"Source Sans 3", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif',
     serif: '"Source Serif 4", Georgia, "Times New Roman", serif',
     files: [],
+    favorites: [],
+    includeSystemFonts: false,
   },
   backgrounds: {
     defaultStyle: "gradient",

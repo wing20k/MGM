@@ -51,6 +51,7 @@ export type CommonProps = {
   colour: ColourId;
   backgroundStyle: BackgroundStyle;
   showWatermark?: boolean;
+  fontOverride?: string;
   textScale: number;
   assetBase: string;
   __brand?: import("../brand").BrandProfile;

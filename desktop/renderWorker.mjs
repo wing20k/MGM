@@ -1,0 +1,134 @@
+// Embedded Chromium render backend for Electron: uses hidden BrowserWindow instances
+// with webContents.debugger (CDP 1.3) so exports render with the exact same Chromium engine
+// as the live preview — zero external Google Chrome installation required.
+
+export const createElectronRenderBackend = (BrowserWindow) => async () => {
+  const openWindows = new Set();
+
+  const openWorker = async (renderUrl, { scale = 1, transparent = false } = {}) => {
+    const win = new BrowserWindow({
+      width: 1920,
+      height: 1080,
+      show: false,
+      frame: false,
+      transparent,
+      enableLargerThanScreen: true,
+      useContentSize: true,
+      webPreferences: {
+        offscreen: true,
+        backgroundThrottling: false,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    openWindows.add(win);
+
+    const wc = win.webContents;
+    wc.setFrameRate(240);
+    const dbg = wc.debugger;
+
+    const close = async () => {
+      openWindows.delete(win);
+      try {
+        if (!win.isDestroyed()) {
+          if (dbg.isAttached()) dbg.detach();
+          win.destroy();
+        }
+      } catch {}
+    };
+
+    try {
+      // Load the render harness FIRST so Electron's renderer process exists before attaching CDP.
+      await win.loadURL(renderUrl);
+
+      dbg.attach("1.3");
+      await dbg.sendCommand("Page.enable");
+      await dbg.sendCommand("Runtime.enable");
+      await dbg.sendCommand("Emulation.setDeviceMetricsOverride", {
+        width: 1920,
+        height: 1080,
+        deviceScaleFactor: scale,
+        mobile: false,
+      });
+      if (transparent) {
+        await dbg.sendCommand("Emulation.setDefaultBackgroundColorOverride", {
+          color: { r: 0, g: 0, b: 0, a: 0 },
+        });
+      }
+
+      let ready = false;
+      const start = Date.now();
+      while (Date.now() - start < 20000) {
+        const res = await dbg.sendCommand("Runtime.evaluate", {
+          expression: "Boolean(window.__MGM_READY__)",
+          returnByValue: true,
+        });
+        if (res?.result?.value === true) {
+          ready = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (!ready) {
+        await close();
+        throw new Error(`Render page (${renderUrl}) did not finish loading within 20s.`);
+      }
+
+      let isPrepared = false;
+      const prepare = async (type, props) => {
+        const expr = `window.__MGM_PREPARE__(${JSON.stringify(type)}, ${JSON.stringify(props)})`;
+        const evalRes = await dbg.sendCommand("Runtime.evaluate", {
+          expression: expr,
+          returnByValue: true,
+        });
+        if (evalRes?.exceptionDetails) {
+          const desc = evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || "Prepare failed";
+          throw new Error(desc);
+        }
+        isPrepared = true;
+        return evalRes?.result?.value ?? { durationInFrames: 240, fps: 30 };
+      };
+
+      const captureFrame = async (type, props, frame) => {
+        const expr = isPrepared
+          ? `window.__MGM_RENDER_FRAME__(${Number(frame)}, 1920, 1080)`
+          : `window.__MGM_RENDER__(${JSON.stringify(type)}, ${JSON.stringify(props)}, ${Number(frame)}, 1920, 1080)`;
+        const evalRes = await dbg.sendCommand("Runtime.evaluate", {
+          expression: expr,
+          awaitPromise: true,
+          returnByValue: true,
+        });
+        if (evalRes?.exceptionDetails) {
+          const desc = evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || "Frame render failed";
+          throw new Error(desc);
+        }
+        const { data } = await dbg.sendCommand("Page.captureScreenshot", {
+          format: "png",
+          fromSurface: true,
+          optimizeForSpeed: true,
+        });
+        return Buffer.from(data, "base64");
+      };
+
+      return { prepare, captureFrame, close };
+    } catch (err) {
+      await close();
+      throw err;
+    }
+  };
+
+  const close = async () => {
+    for (const win of [...openWindows]) {
+      try {
+        if (!win.isDestroyed()) {
+          if (win.webContents.debugger.isAttached()) win.webContents.debugger.detach();
+          win.destroy();
+        }
+      } catch {}
+    }
+    openWindows.clear();
+  };
+
+  return { openWorker, close };
+};

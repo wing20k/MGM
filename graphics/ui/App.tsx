@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { BrandProvider, DEFAULT_BRAND, setActiveBrand, type BrandProfile } from "../src/brand";
+import { brandFavoriteFonts, brandIncludesSystemFonts, BrandProvider, BUNDLED_FONTS, DEFAULT_BRAND, primaryFontFamily, setActiveBrand, type BrandProfile } from "../src/brand";
 import { hasTimelineTimes, onlyMarks } from "../src/mgm/beats";
 import { applyLook, asText, contentOf, durationInFrames, examplesOf, GRAPHIC_TYPES, GRAPHICS, type GraphicType, hasContent, isOverlay, PAGE_RULES, showsExample, showsTextSize, suggestedName, upgradeProps, withContent } from "../src/mgm/registry";
 import type { Example } from "../src/mgm/examples.mjs";
@@ -30,10 +30,17 @@ import { EditInRebuilder } from "./EditInRebuilder";
 // (the Full-screen slide's own Green no longer shows). The Logo is its own (it starts White, for the corporate intro)
 // and neither follows nor sets it.
 const COLOUR_KEY = "mgm-colour";
+const FONT_KEY = "mgm-font";
 const ownColour = (t: GraphicType) => t === "logo";
 const currentColour = (): string => storage.get(COLOUR_KEY) ?? (GRAPHICS.sidePanel.defaults.colour as string);
+const currentFont = (): string | undefined => storage.get(FONT_KEY) || undefined;
 
-const startingProps = (t: GraphicType) => ({ ...GRAPHICS[t].defaults, ...(ownColour(t) ? {} : { colour: currentColour() }) }) as Props;
+const startingProps = (t: GraphicType) =>
+  ({
+    ...GRAPHICS[t].defaults,
+    ...(ownColour(t) ? {} : { colour: currentColour() }),
+    ...(currentFont() ? { fontOverride: currentFont() } : {}),
+  }) as Props;
 
 // What's saved as the work in progress. Graphics still at their defaults are left out.
 type Draft = {
@@ -62,6 +69,28 @@ const followColour = (all: Record<GraphicType, Props>, colour: string): Record<G
   return Object.fromEntries(
     GRAPHIC_TYPES.map((t) => [t, ownColour(t) || holdsWork(t, all[t]) || all[t].colour === colour ? all[t] : { ...all[t], colour }]),
   ) as Record<GraphicType, Props>;
+};
+
+/**
+ * A font picked in the Stage card follows the same rule as colour: every empty graphic takes it in the same change
+ * (remembered on this Mac), while graphics with work in them keep their own font. Choosing Brand default clears it.
+ */
+const followFont = (all: Record<GraphicType, Props>, font: string | undefined): Record<GraphicType, Props> => {
+  const clean = font?.trim() || undefined;
+  storage.set(FONT_KEY, clean ?? null);
+  return Object.fromEntries(
+    GRAPHIC_TYPES.map((t) => [
+      t,
+      holdsWork(t, all[t]) || (all[t].fontOverride ?? undefined) === clean ? all[t] : { ...all[t], fontOverride: clean },
+    ]),
+  ) as Record<GraphicType, Props>;
+};
+
+const fontAllowedByBrand = (brand: BrandProfile, font: string | undefined): boolean => {
+  if (!font) return true;
+  if (brandIncludesSystemFonts(brand)) return true;
+  const defaults = [primaryFontFamily(brand.fonts?.sans), primaryFontFamily(brand.fonts?.serif)].filter(Boolean);
+  return defaults.includes(font) || brandFavoriteFonts(brand).includes(font);
 };
 
 // The row of graphics, by what each one mostly shows.
@@ -101,6 +130,7 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [brands, setBrands] = useState<BrandProfile[]>([DEFAULT_BRAND]);
   const [activeBrand, setActiveBrandState] = useState<BrandProfile>(DEFAULT_BRAND);
+  const [systemFonts, setSystemFonts] = useState<string[]>([]);
   const [origins, setOrigins] = useState<Record<string, { by?: string; at?: string }>>({});
   const [config, setConfig] = useState<Config | null>(null);
   // What each graphic had before Show example, for putting back.
@@ -168,11 +198,22 @@ export const App: React.FC = () => {
     setBrands(br.brands);
     setActiveBrand(br.active);
     setActiveBrandState(br.active);
+    if (!fontAllowedByBrand(br.active, currentFont())) {
+      setPropsByType((all) => followFont(all, undefined));
+    }
   }, []);
 
   useEffect(() => {
     void refreshAppState().catch(() => {});
   }, [refreshAppState]);
+
+  useEffect(() => {
+    if (!brandIncludesSystemFonts(activeBrand)) return;
+    if (systemFonts.length) return;
+    api<{ fonts: string[] }>("/api/system-fonts")
+      .then((r) => setSystemFonts(r.fonts ?? []))
+      .catch(() => {});
+  }, [activeBrand, systemFonts.length]);
 
   const switchBrand = async (value: string) => {
     const [scope, id] = value.split(":");
@@ -180,6 +221,7 @@ export const App: React.FC = () => {
     if (!found) return;
     setActiveBrand(found);
     setActiveBrandState(found);
+    setPropsByType((all) => followFont(all, undefined));
     await api("/api/settings", { activeBrandId: found.id, activeBrandScope: found.scope ?? "builtin" }).catch(() => {});
     await refreshAppState().catch(() => {});
     setTemplateNote(`Switched brand to “${found.name}”.`);
@@ -216,7 +258,7 @@ export const App: React.FC = () => {
       history.forget();
       setPropsByType((all) => {
         const back = { ...all, ...Object.fromEntries(kept.map((t) => [t, { ...GRAPHICS[t].defaults, ...upgradeProps(t, saved.propsByType[t]!) }])) };
-        return followColour(back, currentColour());
+        return followFont(followColour(back, currentColour()), currentFont());
       });
       setNames(saved.names ?? {});
       setBeforeExample(saved.beforeExample ?? {});
@@ -271,8 +313,10 @@ export const App: React.FC = () => {
     setType(t);
     // It keeps its own colour, and the graphics with nothing in them follow it.
     setPropsByType((all) => {
-      const next = { ...all, [t]: { ...GRAPHICS[t].defaults, ...p } };
-      return p.colour && !ownColour(t) ? followColour(next, p.colour) : next;
+      let next = { ...all, [t]: { ...GRAPHICS[t].defaults, ...p } };
+      if (p.colour && !ownColour(t)) next = followColour(next, p.colour);
+      if (p.fontOverride && fontAllowedByBrand(activeBrand, p.fontOverride)) next = followFont(next, p.fontOverride);
+      return next;
     });
     setNames((n) => ({ ...n, [t]: e.name }));
     setBeforeExample((b) => ({ ...b, [t]: undefined }));
@@ -324,8 +368,10 @@ export const App: React.FC = () => {
   const useTemplate = (t: Template) => {
     const { type: to, props } = asText(t.type, upgradeProps(t.type, t.props));
     setPropsByType((all) => {
-      const next = { ...all, [to]: t.includesText ? { ...GRAPHICS[to].defaults, ...props } : applyLook(to, all[to], props) };
-      return next[to].colour && !ownColour(to) ? followColour(next, next[to].colour) : next;
+      let next = { ...all, [to]: t.includesText ? { ...GRAPHICS[to].defaults, ...props } : applyLook(to, all[to], props) };
+      if (next[to].colour && !ownColour(to)) next = followColour(next, next[to].colour);
+      if (next[to].fontOverride && fontAllowedByBrand(activeBrand, next[to].fontOverride)) next = followFont(next, next[to].fontOverride);
+      return next;
     });
     if (t.includesText) setNames((n) => Object.fromEntries(Object.entries(n).filter(([k]) => k !== to)));
     setTemplates(null);
@@ -451,6 +497,58 @@ export const App: React.FC = () => {
     ) : (
       <Slider label="Text size" value={1} min={0.6} max={1.4} step={0.05} fmt={() => ""} onChange={() => {}} disabled title="This graphic has no words of its own to size" />
     ),
+    fontPicker: (() => {
+      if (!showsTextSize(type, props)) return null;
+      const includeSys = brandIncludesSystemFonts(activeBrand);
+      const defaults = [...new Set([primaryFontFamily(activeBrand.fonts?.sans), primaryFontFamily(activeBrand.fonts?.serif)].filter(Boolean))];
+      const favorites = brandFavoriteFonts(activeBrand).filter((f) => !defaults.includes(f));
+      const topSet = new Set([...defaults, ...favorites]);
+      const bundledExtra = includeSys ? BUNDLED_FONTS.map((f) => f.family).filter((f) => !topSet.has(f)) : [];
+      const macFonts = includeSys
+        ? [...bundledExtra, ...systemFonts.filter((f) => !topSet.has(f) && !bundledExtra.includes(f))]
+        : [];
+      const current = String(props.fontOverride ?? "");
+      const known = new Set([...defaults, ...favorites, ...macFonts]);
+      return (
+        <label className="stage-font-row" title="Choose a font for this graphic (follows across empty graphics like colour)">
+          <span className="slider-name">Font</span>
+          <select
+            value={current}
+            onChange={(e) => {
+              const nextFont = e.target.value || undefined;
+              setPropsByType((all) => {
+                const next = { ...all, [type]: { ...all[type], fontOverride: nextFont } };
+                return followFont(next, nextFont);
+              });
+            }}
+          >
+            <option value="">Brand default</option>
+            {current && !known.has(current) && <option value={current}>{current}</option>}
+            {defaults.length > 0 && (
+              <optgroup label="Brand defaults">
+                {defaults.map((f) => (
+                  <option key={`d:${f}`} value={f}>{f}</option>
+                ))}
+              </optgroup>
+            )}
+            {favorites.length > 0 && (
+              <optgroup label="Favourites">
+                {favorites.map((f) => (
+                  <option key={`f:${f}`} value={f}>{f}</option>
+                ))}
+              </optgroup>
+            )}
+            {macFonts.length > 0 && (
+              <optgroup label="Installed on this Mac">
+                {macFonts.map((f) => (
+                  <option key={`m:${f}`} value={f}>{f}</option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
+      );
+    })(),
     place: canPlace && (
       <>
         <label>
@@ -502,7 +600,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <BrandProvider brand={activeBrand}>
+    <BrandProvider brand={activeBrand} fontOverride={props.fontOverride}>
     <FeaturesContext.Provider value={{ resolveEnabled, teamConfigured, teamAvailable: !!config?.teamAvailable }}>
     <div className="app">
       <Header

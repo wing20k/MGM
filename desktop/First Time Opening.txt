@@ -1,0 +1,15 @@
+Motion Graphics Maker — First Time Opening on macOS
+===================================================
+
+1. Drag "Motion Graphics Maker" into your Applications folder.
+2. Double-click it in Applications.
+
+Because this is a free, open-source app distributed without a paid Apple
+Developer certificate, macOS may show a warning the very first time you open it:
+
+  • Click "Done" (or "OK") on the warning dialog.
+  • Open System Settings → Privacy & Security.
+  • Scroll down to Security and click "Open Anyway" next to Motion Graphics Maker.
+
+You only need to do this once — after that, it opens like any other Mac app
+from Applications, Spotlight, or your Dock.

@@ -3,15 +3,20 @@
 import React, { useEffect, useState } from "react";
 import {
   type BrandColour,
+  brandFavoriteFonts,
+  brandIncludesSystemFonts,
   type BrandLogoSlot,
   type BrandProfile,
+  BUNDLED_FONTS,
   DEFAULT_BRAND,
   isLightColour,
+  makeFontStack,
+  primaryFontFamily,
 } from "../src/brand";
 import { api } from "./api";
 import { Segmented, Slider } from "./controls";
 
-type SettingsTab = "brands" | "export" | "team" | "integrations";
+type SettingsTab = "brands" | "export" | "team" | "integrations" | "updates";
 
 export type AppSettings = {
   activeBrandId: string;
@@ -25,7 +30,19 @@ export type AppSettings = {
   resolveEnabled: "auto" | "off";
   updateSource: "github" | "team" | "off";
   githubRepo: string;
+  skippedVersion?: string;
   supportContact: string;
+};
+
+type UpdateCheckResult = {
+  current: string;
+  latest: string | null;
+  available: boolean;
+  configured: boolean;
+  source: "github" | "team" | "off";
+  skipped?: boolean;
+  url?: string | null;
+  downloadUrl?: string | null;
 };
 
 type BrandListResponse = {
@@ -119,6 +136,169 @@ const uploadBrandAsset = async (scope: string, brandId: string, file: File): Pro
   return data.url as string;
 };
 
+const BrandFontsEditor: React.FC<{
+  fonts: BrandProfile["fonts"];
+  systemFonts: string[];
+  onChange: (next: BrandProfile["fonts"]) => void;
+}> = ({ fonts, systemFonts, onChange }) => {
+  const [search, setSearch] = useState("");
+  const bundledFamilies = BUNDLED_FONTS.map((f) => f.family);
+  const macFonts = systemFonts.filter((f) => !bundledFamilies.includes(f));
+  const allFonts = [...bundledFamilies, ...macFonts];
+  const known = new Set(allFonts);
+  const sansPrimary = primaryFontFamily(fonts.sans);
+  const serifPrimary = primaryFontFamily(fonts.serif);
+  const favorites = fonts.favorites ?? fonts.allowedFonts ?? [];
+  const includeSystemFonts =
+    fonts.includeSystemFonts !== undefined ? Boolean(fonts.includeSystemFonts) : fonts.pickerMode === "all";
+  const query = search.trim().toLowerCase();
+  const filteredFonts = query ? allFonts.filter((f) => f.toLowerCase().includes(query)) : allFonts;
+
+  const toggleFavorite = (family: string) => {
+    const exists = favorites.includes(family);
+    const next = exists ? favorites.filter((f) => f !== family) : [...favorites, family];
+    onChange({ ...fonts, favorites: next, allowedFonts: undefined, pickerMode: undefined });
+  };
+
+  const renderFontOptions = (currentPrimary: string) => (
+    <>
+      {currentPrimary && !known.has(currentPrimary) && (
+        <option value={currentPrimary}>{currentPrimary} (current)</option>
+      )}
+      <optgroup label="Bundled fonts">
+        {bundledFamilies.map((f) => (
+          <option key={`b:${f}`} value={f}>{f}</option>
+        ))}
+      </optgroup>
+      {macFonts.length > 0 && (
+        <optgroup label="Installed on this Mac">
+          {macFonts.map((f) => (
+            <option key={`m:${f}`} value={f}>{f}</option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+
+  return (
+    <>
+      <p className="hint" style={{ marginTop: 4 }}>
+        Uses fonts already installed on your Mac (no font files to upload).
+      </p>
+      <div className="row">
+        <div>
+          <label>Default Sans font (headings, panels, charts)</label>
+          <select
+            value={sansPrimary}
+            onChange={(e) => onChange({ ...fonts, sans: makeFontStack(e.target.value, "sans") })}
+          >
+            {renderFontOptions(sansPrimary)}
+          </select>
+        </div>
+        <div>
+          <label>Default Serif font (lower thirds, quotes, logo URL)</label>
+          <select
+            value={serifPrimary}
+            onChange={(e) => onChange({ ...fonts, serif: makeFontStack(e.target.value, "serif") })}
+          >
+            {renderFontOptions(serifPrimary)}
+          </select>
+        </div>
+      </div>
+
+      <div className="font-specimen-grid">
+        <div className="font-specimen">
+          <span className="font-specimen-tag">Sans · {sansPrimary || "Default"}</span>
+          <div className="font-specimen-sample" style={{ fontFamily: fonts.sans }}>
+            <strong>Motion Graphics Maker</strong> — Clear, readable titles and data.
+          </div>
+        </div>
+        <div className="font-specimen">
+          <span className="font-specimen-tag">Serif · {serifPrimary || "Default"}</span>
+          <div className="font-specimen-sample" style={{ fontFamily: fonts.serif }}>
+            <strong>Dr. Alex Morgan</strong> · Professor of Media Production
+          </div>
+        </div>
+      </div>
+
+      <div className="font-multi-picker" style={{ marginTop: 10 }}>
+        <div className="font-multi-head">
+          <span className="hint" style={{ margin: 0 }}>
+            <strong>Favourite fonts</strong> — pinned at the top of the Font picker alongside your defaults ({favorites.length} selected)
+          </span>
+          {favorites.length > 0 && (
+            <button
+              className="link"
+              onClick={() => onChange({ ...fonts, favorites: [], allowedFonts: undefined, pickerMode: undefined })}
+            >
+              Clear all
+            </button>
+          )}
+        </div>
+
+        {favorites.length > 0 && (
+          <div className="font-chip-list">
+            {favorites.map((f) => (
+              <span key={f} className="font-chip" style={{ fontFamily: makeFontStack(f, "sans") }}>
+                {f}
+                <button type="button" title={`Remove ${f}`} onClick={() => toggleFavorite(f)}>
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <input
+          type="search"
+          placeholder={`Search ${allFonts.length} installed fonts to add favourites…`}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+
+        <div className="font-multi-list" role="listbox" aria-multiselectable="true">
+          {filteredFonts.map((f) => {
+            const checked = favorites.includes(f);
+            return (
+              <label key={f} className={`font-multi-item${checked ? " on" : ""}`}>
+                <input type="checkbox" checked={checked} onChange={() => toggleFavorite(f)} />
+                <span className="font-multi-name" style={{ fontFamily: makeFontStack(f, "sans") }}>
+                  {f}
+                </span>
+              </label>
+            );
+          })}
+          {filteredFonts.length === 0 && (
+            <div className="hint" style={{ padding: "10px 12px", margin: 0 }}>
+              No installed fonts match “{search}”.
+            </div>
+          )}
+        </div>
+      </div>
+
+      <label className="integration-item compact" style={{ marginTop: 8 }}>
+        <input
+          type="checkbox"
+          checked={includeSystemFonts}
+          onChange={(e) =>
+            onChange({
+              ...fonts,
+              includeSystemFonts: e.target.checked,
+              pickerMode: undefined,
+            })
+          }
+        />
+        <div className="integration-meta">
+          <strong>Include all installed Mac fonts in the Font picker</strong>
+          <span>
+            Off: the Font picker only shows your brand defaults and favourites. On: defaults and favourites stay pinned at the top with all installed Mac fonts listed below.
+          </span>
+        </div>
+      </label>
+    </>
+  );
+};
+
 export const SettingsModal: React.FC<{
   initialTab?: SettingsTab;
   onChanged: () => Promise<void>;
@@ -131,8 +311,9 @@ export const SettingsModal: React.FC<{
   const [teamAvailable, setTeamAvailable] = useState(false);
   const [editing, setEditing] = useState<BrandProfile | null>(null);
   const [editScope, setEditScope] = useState<"local" | "team">("local");
-  const [newFontFamily, setNewFontFamily] = useState("");
-  const [newFontWeight, setNewFontWeight] = useState("400");
+  const [systemFonts, setSystemFonts] = useState<string[]>([]);
+  const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -151,11 +332,42 @@ export const SettingsModal: React.FC<{
 
   useEffect(() => {
     void loadAll();
+    api<{ fonts: string[] }>("/api/system-fonts")
+      .then((r) => setSystemFonts(r.fonts ?? []))
+      .catch(() => {});
   }, []);
 
   const flash = (msg: string) => {
     setError("");
     setNote(msg);
+  };
+
+  const updateActiveBrandFonts = async (nextFonts: BrandProfile["fonts"]) => {
+    const updatedBrand = { ...activeBrand, fonts: nextFonts };
+    setActiveBrand(updatedBrand);
+    setBrands((prev) =>
+      prev.map((b) =>
+        b.id === activeBrand.id && (b.scope ?? "builtin") === (activeBrand.scope ?? "builtin")
+          ? updatedBrand
+          : b,
+      ),
+    );
+    setError("");
+    try {
+      if (!activeBrand.scope || activeBrand.scope === "builtin") {
+        await api("/api/settings", { defaultFonts: nextFonts });
+      } else {
+        await api("/api/brands", {
+          brand: updatedBrand,
+          scope: activeBrand.scope === "team" ? "team" : "local",
+          activate: true,
+        });
+      }
+      await onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+      await loadAll();
+    }
   };
 
   const activateBrand = async (b: BrandProfile) => {
@@ -325,24 +537,6 @@ export const SettingsModal: React.FC<{
     }
   };
 
-  const handleFontUpload = async (file: File) => {
-    if (!editing) return;
-    setBusy(true);
-    setError("");
-    try {
-      const url = await uploadBrandAsset(editScope, editing.id, file);
-      const family = newFontFamily.trim() || file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
-      const files = [...(editing.fonts?.files ?? []), { family, weight: newFontWeight, style: "normal", file: url }];
-      setEditing({ ...editing, fonts: { ...editing.fonts, files } });
-      setNewFontFamily("");
-      flash(`Uploaded font “${family}”. Set it in Sans or Serif below and click Save brand.`);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleCustomBgUpload = async (file: File) => {
     if (!editing) return;
     setBusy(true);
@@ -406,6 +600,7 @@ export const SettingsModal: React.FC<{
                 ["export", "Export"],
                 ["team", "Team Folder"],
                 ["integrations", "Integrations"],
+                ["updates", "Updates"],
               ] as [SettingsTab, string][]
             ).map(([id, label]) => (
               <button
@@ -475,8 +670,8 @@ export const SettingsModal: React.FC<{
                     return (
                       <div key={`${b.scope}:${b.id}`} className={`brand-card${isActive ? " on" : ""}`}>
                         <div className="brand-card-head">
-                          <div>
-                            <strong>{b.name}</strong>{" "}
+                          <div className="brand-card-title">
+                            <strong>{b.name}</strong>
                             <span className="tag">{b.scope === "builtin" ? "Built-in" : b.scope === "team" ? "Team" : "Local"}</span>
                             {isActive && <span className="tag active-tag">Active</span>}
                           </div>
@@ -506,10 +701,24 @@ export const SettingsModal: React.FC<{
                             <span key={c.id} title={`${c.name} (${c.hex})`} style={{ background: c.hex }} />
                           ))}
                         </div>
+                        <div className="brand-card-meta">
+                          Fonts: {primaryFontFamily(b.fonts?.sans) || "Source Sans 3"} / {primaryFontFamily(b.fonts?.serif) || "Source Serif 4"}
+                          {brandFavoriteFonts(b).length > 0 ? ` · ${brandFavoriteFonts(b).length} favourite${brandFavoriteFonts(b).length === 1 ? "" : "s"}` : ""}
+                          {brandIncludesSystemFonts(b) ? " · + all Mac fonts" : ""}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
+
+                <div className="sub-head" style={{ marginTop: 14 }}>
+                  Fonts ({activeBrand.name})
+                </div>
+                <BrandFontsEditor
+                  fonts={activeBrand.fonts ?? DEFAULT_BRAND.fonts}
+                  systemFonts={systemFonts}
+                  onChange={(next) => void updateActiveBrandFonts(next)}
+                />
               </>
             ) : (
               <div className="brand-editor">
@@ -606,86 +815,12 @@ export const SettingsModal: React.FC<{
                   </button>
                 )}
 
-                <div className="sub-head">Typography</div>
-                <div className="row">
-                  <div>
-                    <label>Sans-serif font stack</label>
-                    <input
-                      value={editing.fonts.sans}
-                      onChange={(e) => setEditing({ ...editing, fonts: { ...editing.fonts, sans: e.target.value } })}
-                    />
-                  </div>
-                  <div>
-                    <label>Serif font stack (Lower third, quotes, logo URL)</label>
-                    <input
-                      value={editing.fonts.serif}
-                      onChange={(e) => setEditing({ ...editing, fonts: { ...editing.fonts, serif: e.target.value } })}
-                    />
-                  </div>
-                </div>
-                <div className="tool-row" style={{ marginTop: 8 }}>
-                  <input
-                    style={{ width: 180 }}
-                    placeholder="Font family name"
-                    value={newFontFamily}
-                    onChange={(e) => setNewFontFamily(e.target.value)}
-                  />
-                  <select style={{ width: 110 }} value={newFontWeight} onChange={(e) => setNewFontWeight(e.target.value)}>
-                    <option value="400">Regular (400)</option>
-                    <option value="600">Semibold (600)</option>
-                    <option value="700">Bold (700)</option>
-                  </select>
-                  <label className="filebtn" style={{ margin: 0 }}>
-                    Upload font (.woff2 / .ttf / .otf)…
-                    <input
-                      type="file"
-                      accept=".woff2,.woff,.ttf,.otf"
-                      hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f) void handleFontUpload(f);
-                      }}
-                    />
-                  </label>
-                </div>
-                {(editing.fonts.files ?? []).length > 0 && (
-                  <div className="brand-font-list">
-                    {(editing.fonts.files ?? []).map((f, i) => (
-                      <div key={i} className="brand-asset-row">
-                        <span>
-                          <strong>{f.family}</strong> ({f.weight ?? "400"})
-                        </span>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          <button
-                            onClick={() =>
-                              setEditing({ ...editing, fonts: { ...editing.fonts, sans: `"${f.family}", ${DEFAULT_BRAND.fonts.sans}` } })
-                            }
-                          >
-                            Use as Sans
-                          </button>
-                          <button
-                            onClick={() =>
-                              setEditing({ ...editing, fonts: { ...editing.fonts, serif: `"${f.family}", ${DEFAULT_BRAND.fonts.serif}` } })
-                            }
-                          >
-                            Use as Serif
-                          </button>
-                          <button
-                            onClick={() =>
-                              setEditing({
-                                ...editing,
-                                fonts: { ...editing.fonts, files: (editing.fonts.files ?? []).filter((_, k) => k !== i) },
-                              })
-                            }
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="sub-head">Fonts</div>
+                <BrandFontsEditor
+                  fonts={editing.fonts}
+                  systemFonts={systemFonts}
+                  onChange={(next) => setEditing({ ...editing, fonts: next })}
+                />
 
                 <div className="sub-head">Backgrounds & corner watermark</div>
                 <label>Default background style</label>
@@ -1040,6 +1175,97 @@ export const SettingsModal: React.FC<{
             <p className="hint" style={{ marginTop: 6 }}>
               Exports in ProRes (.mov) and H.264 (.mp4) work in any editor — including Adobe Premiere Pro, Final Cut Pro, and Avid Media Composer. Direct integrations for additional editors can be added here in future releases.
             </p>
+          </div>
+        )}
+
+        {tab === "updates" && settings && (
+          <div className="settings-pane">
+            <h4 className="settings-pane-title">Updates</h4>
+            <p className="hint" style={{ marginTop: 0 }}>
+              Motion Graphics Maker can check quietly for new releases when it opens. Updates are never installed automatically — you always choose whether to download or skip a version.
+            </p>
+
+            <div className="integration-list">
+              <label className="integration-item">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={settings.updateSource !== "off"}
+                  onChange={(e) => {
+                    const next: "github" | "off" = e.target.checked ? "github" : "off";
+                    setSettings({ ...settings, updateSource: next });
+                    void saveSettings(
+                      { updateSource: next },
+                      e.target.checked ? "Automatic update checks enabled." : "Automatic update checks turned off.",
+                    );
+                  }}
+                />
+                <div className="integration-meta">
+                  <strong>Automatically check for updates</strong>
+                  <span>Show a banner with release notes when a newer version is available, so you can choose to download it or skip it.</span>
+                </div>
+              </label>
+            </div>
+
+            {settings.skippedVersion && (
+              <div className="brand-asset-row" style={{ marginTop: 8 }}>
+                <span>Skipped version: <strong>{settings.skippedVersion}</strong></span>
+                <button
+                  disabled={busy}
+                  onClick={() => void saveSettings({ skippedVersion: "" }, "Cleared skipped version.")}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
+            <div className="deck-actions" style={{ marginTop: 12 }}>
+              <button
+                disabled={busy || checkingUpdate}
+                onClick={async () => {
+                  setCheckingUpdate(true);
+                  setError("");
+                  try {
+                    const r = await api<UpdateCheckResult>("/api/update?includeSkipped=1");
+                    setUpdateCheck(r);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setCheckingUpdate(false);
+                  }
+                }}
+              >
+                {checkingUpdate ? "Checking…" : "Check for updates now"}
+              </button>
+            </div>
+
+            {updateCheck && (
+              <div className="brand-asset-row" style={{ marginTop: 10 }}>
+                <span>
+                  {!updateCheck.configured
+                    ? updateCheck.source === "off"
+                      ? `Update checks are turned off (installed: v${updateCheck.current}).`
+                      : `You're running v${updateCheck.current} (release feed will activate once published).`
+                    : updateCheck.available && updateCheck.latest
+                      ? `Version ${updateCheck.latest} is available (you have ${updateCheck.current}).`
+                      : `You're up to date (v${updateCheck.current}).`}
+                </span>
+                {updateCheck.available && updateCheck.latest && (
+                  <button
+                    onClick={async () => {
+                      try {
+                        await api("/api/update/download", {});
+                        flash(`Downloading version ${updateCheck.latest} to your Downloads folder…`);
+                      } catch (e) {
+                        setError((e as Error).message);
+                      }
+                    }}
+                  >
+                    {updateCheck.downloadUrl ? "Download update" : "View release"}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
           </div>

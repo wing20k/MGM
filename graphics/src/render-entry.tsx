@@ -10,7 +10,7 @@ import "@fontsource/source-serif-4/400.css";
 import "@fontsource/source-serif-4/600.css";
 import "@fontsource/source-serif-4/700.css";
 import { FrameProvider, resetRenderGates, setRenderingMode, waitForRenderGates } from "./engine";
-import { BrandProvider, DEFAULT_BRAND, setActiveBrand, type BrandProfile } from "./brand";
+import { BrandProvider, DEFAULT_BRAND, setActiveBrand, setActiveFontOverride, type BrandProfile } from "./brand";
 import { durationInFrames, GRAPHICS, type GraphicType, upgradeProps } from "./mgm/registry";
 
 setRenderingMode(true);
@@ -64,7 +64,7 @@ const Harness: React.FC = () => {
   const Comp = g.component;
 
   return (
-    <BrandProvider brand={job.brand} assetBase={job.merged.assetBase ?? ""}>
+    <BrandProvider brand={job.brand} assetBase={job.merged.assetBase ?? ""} fontOverride={job.merged.fontOverride ?? ""}>
       <FrameProvider value={{ frame: job.frame, fps: job.fps, durationInFrames: job.frames, width: job.width, height: job.height, rendering: true }}>
         <div style={{ position: "relative", width: job.width, height: job.height, overflow: "hidden", background: "transparent" }}>
           <Comp {...job.merged} />
@@ -80,6 +80,7 @@ window.__MGM_PREPARE__ = (type, props) => {
   const brand: BrandProfile = props?.__brand ?? DEFAULT_BRAND;
   setActiveBrand(brand);
   const merged = mergeProps(type, props);
+  setActiveFontOverride(merged.fontOverride ?? "");
   const fps = merged.fps ?? 30;
   const frames = durationInFrames(merged as { durationInSeconds: number; fps: number });
   prepared = { type, merged, brand, fps, frames, renderedCount: 0 };

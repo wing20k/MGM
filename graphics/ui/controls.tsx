@@ -161,6 +161,8 @@ export const SectionsContext = createContext<{
   /** Background and duration, on one line; the drawer's button goes at its end. */
   stageRow?: React.ReactNode;
   textSize?: React.ReactNode;
+  /** Optional per-graphic Font selector when enabled by the active Brand Profile. */
+  fontPicker?: React.ReactNode;
   /** Move and size, in the drawer. */
   place?: React.ReactNode;
   moreOpen?: boolean;
@@ -247,6 +249,7 @@ export const Sections: React.FC<{ content: React.ReactNode; timing?: React.React
             </button>
           </div>
           {shared.textSize}
+          {shared.fontPicker}
           {stage && <div className="stage-own props">{stage}</div>}
           {open && (
             <div className="stage-more props">

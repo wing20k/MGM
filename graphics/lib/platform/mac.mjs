@@ -37,6 +37,56 @@ export const revealInFileManager = async (file) => {
   await run("open", ["-R", file]);
 };
 
+export const openFileOrUrl = async (target) => {
+  await run("open", [target]);
+};
+
+const FALLBACK_MAC_FONTS = [
+  "American Typewriter",
+  "Arial",
+  "Avenir",
+  "Avenir Next",
+  "Baskerville",
+  "Charter",
+  "Courier New",
+  "Didot",
+  "Futura",
+  "Georgia",
+  "Gill Sans",
+  "Helvetica",
+  "Helvetica Neue",
+  "Hoefler Text",
+  "Impact",
+  "Iowan Old Style",
+  "Lucida Grande",
+  "Menlo",
+  "Optima",
+  "Palatino",
+  "Rockwell",
+  "SF Pro",
+  "Times New Roman",
+  "Trebuchet MS",
+  "Verdana",
+];
+
+let cachedSystemFonts = null;
+export const listSystemFonts = async () => {
+  if (cachedSystemFonts) return cachedSystemFonts;
+  if (process.platform !== "darwin") return (cachedSystemFonts = FALLBACK_MAC_FONTS);
+  try {
+    const jxa =
+      'ObjC.import("AppKit"); const f = ObjC.deepUnwrap($.NSFontManager.sharedFontManager.availableFontFamilies); JSON.stringify(f.filter(n => n && !n.startsWith(".")).sort((a, b) => a.localeCompare(b)))';
+    const { stdout } = await run("osascript", ["-l", "JavaScript", "-e", jxa], { timeout: 5000 });
+    const parsed = JSON.parse(stdout.trim());
+    if (Array.isArray(parsed) && parsed.length) {
+      cachedSystemFonts = [...new Set(parsed.map(String))];
+      return cachedSystemFonts;
+    }
+  } catch {}
+  cachedSystemFonts = FALLBACK_MAC_FONTS;
+  return cachedSystemFonts;
+};
+
 export const openAppWindow = (origin, hasOpenPages) => {
   const chrome = findChromeApp();
   if (!chrome) return execFile("open", [origin]);

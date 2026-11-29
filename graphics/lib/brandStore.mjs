@@ -43,6 +43,8 @@ export const BUILTIN_BRAND = {
     sans: '"Source Sans 3", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif',
     serif: '"Source Serif 4", Georgia, "Times New Roman", serif',
     files: [],
+    favorites: [],
+    includeSystemFonts: false,
   },
   backgrounds: {
     defaultStyle: "gradient",
@@ -78,7 +80,13 @@ export const brandStore = ({ localDir, getTeamDir }) => {
       try {
         const data = JSON.parse(await fsp.readFile(jsonFile, "utf8"));
         if (data?.name && Array.isArray(data.colours) && data.colours.length) {
-          out.push({ ...BUILTIN_BRAND, ...data, id: ent.name, scope });
+          out.push({
+            ...BUILTIN_BRAND,
+            ...data,
+            fonts: { ...BUILTIN_BRAND.fonts, ...(data.fonts ?? {}) },
+            id: ent.name,
+            scope,
+          });
         }
       } catch {}
     }
@@ -103,6 +111,7 @@ export const brandStore = ({ localDir, getTeamDir }) => {
     const clean = {
       ...BUILTIN_BRAND,
       ...profile,
+      fonts: { ...BUILTIN_BRAND.fonts, ...(profile.fonts ?? {}) },
       id,
       scope,
       name: String(profile.name ?? "Untitled Brand").trim() || "Untitled Brand",

@@ -37,27 +37,37 @@ Runs completely locally on your Mac with zero cloud accounts, zero subscription 
 
 Every graphic also supports **Extras** (overlay shapes, arrows, hand-drawn circles, labels, and pictures) and **Maps** (built-in Natural Earth vector atlas with custom pins and animated routes inside any picture slot).
 
-## Requirements (v1)
+## Requirements
 
-- **macOS** (Apple Silicon recommended; Intel supported)
-- **Google Chrome** (or Chromium / Brave / Edge) installed in `/Applications`
-- **ffmpeg** installed (e.g. `brew install ffmpeg`)
-- **Node.js 22+** (for running from source; the macOS installer installs a private copy automatically if needed)
+- **macOS (Apple Silicon)** — the packaged `.dmg` bundles Electron's Chromium, Node.js, and a pure-LGPL `ffmpeg` build, so **no Terminal, Homebrew, Chrome, or Node install is needed**.
+- **Running from source (dev):** macOS, Node.js 22+, Google Chrome (or Chromium), and `ffmpeg`.
+
+## Installing the Mac App (`.dmg`)
+
+1. Download the latest `Motion Graphics Maker-<version>-arm64.dmg` from GitHub Releases.
+2. Open the `.dmg` and drag **Motion Graphics Maker** into your **Applications** folder.
+3. Double-click it to launch (no Terminal window). Because this is an unsigned open-source app, macOS will ask you to approve it once in **System Settings › Privacy & Security › Open Anyway**.
+
+The app can quietly check GitHub Releases for updates (configurable in **Settings › Updates**) and always lets you choose whether to download or skip an update.
 
 ## Quick Start (from source)
 
 ```bash
 git clone <repository-url> motion-graphics-maker
 cd motion-graphics-maker
-cd graphics && npm install && cd ..
+npm run setup
 npm start
 ```
 
-The app opens in your browser at `http://127.0.0.1:3211`.
+The dev server opens at `http://127.0.0.1:3211`.
 
-### Installing as a macOS App
+### Building the macOS `.dmg` locally
 
-Run `./install/install.command` (or double-click it in Finder). It builds the frontend bundle, installs into `~/Applications/Motion Graphics Maker`, and creates a `Motion Graphics Maker.app` launcher you can drag to your Dock.
+```bash
+npm run dist:mac
+```
+
+This runs TypeScript checks, unit tests, leak checks, builds `graphics/dist/`, compiles a self-contained pure-LGPL Apple Silicon `ffmpeg` + `ffprobe` from official FFmpeg source (cached in `desktop/bin/`), and outputs `output/release/Motion Graphics Maker-<version>-arm64.dmg`.
 
 ## Documentation
 

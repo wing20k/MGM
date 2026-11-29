@@ -21,10 +21,10 @@ import { CONVERT_IMAGE, convertToPng, gifIsAnimated, KEEP_IMAGE } from "./lib/co
 import { deckImages } from "./lib/deck-images.mjs";
 import { findMade, keepMade, madeIndex, readEditRequest, tidyMade } from "./lib/made.mjs";
 import { slideKeys } from "./lib/panelSlide.mjs";
-import { chooseFolder, DEFAULT_DATA_DIR, getOsVersion, openAppWindow, revealInFileManager } from "./lib/platform/mac.mjs";
+import { chooseFolder, DEFAULT_DATA_DIR, getOsVersion, listSystemFonts, openAppWindow, openFileOrUrl, revealInFileManager } from "./lib/platform/mac.mjs";
 import { readCharts, readDeck, readSlides } from "./lib/pptx.mjs";
 import { pruneUploads } from "./lib/prune-uploads.mjs";
-import { findChrome, findFfmpeg, findFfprobe, renderStillFrame, renderVideo } from "./lib/renderer.mjs";
+import { findChrome, findFfmpeg, findFfprobe, hasRenderBackend, renderStillFrame, renderVideo } from "./lib/renderer.mjs";
 import {
   addToResolve,
   placedNote,
@@ -59,11 +59,17 @@ const INSTALL = (() => {
   }
 })();
 
-const DEV = !INSTALL;
-const PORT = Number(process.env.PORT ?? (DEV ? 3211 : 3210));
-const ORIGIN = `http://127.0.0.1:${PORT}`;
+const ELECTRON = process.env.MGM_ELECTRON === "1";
+const DEV = !INSTALL && !ELECTRON && process.env.MGM_INSTALLED !== "1";
+let PORT = Number(process.env.PORT ?? process.env.MGM_PORT ?? (DEV ? 3211 : 3210));
+let ORIGIN = `http://127.0.0.1:${PORT}`;
 const DIST = path.join(here, "dist");
 const USE_DIST = (!DEV || process.env.MGM_USE_DIST === "1") && fs.existsSync(path.join(DIST, "index.html"));
+
+let desktopHooks = {};
+export const setDesktopHooks = (hooks = {}) => {
+  desktopHooks = { ...desktopHooks, ...hooks };
+};
 
 const DATA = process.env.MGM_DATA_DIR ?? (DEV ? path.join(here, "dev-data") : DEFAULT_DATA_DIR);
 const UPLOADS = path.join(DATA, "uploads");
@@ -80,7 +86,15 @@ const TO_SHARE = path.join(DATA, "to-share");
 const NO_OPEN_ONCE = path.join(DATA, ".no-open-once");
 
 const run = promisify(execFile);
-const VERSION = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8")).version;
+const ROOT_PKG = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8"));
+const VERSION = ROOT_PKG.version;
+const DEFAULT_GITHUB_REPO = (() => {
+  const explicit = ROOT_PKG.mgm?.githubRepo;
+  if (typeof explicit === "string" && /^[^/\s]+\/[^/\s]+$/.test(explicit.trim())) return explicit.trim();
+  const repoUrl = typeof ROOT_PKG.repository === "string" ? ROOT_PKG.repository : ROOT_PKG.repository?.url ?? "";
+  const m = String(repoUrl).match(/github\.com[:/]([^/\s]+\/[^/\s.]+?)(?:\.git)?$/i);
+  return m ? m[1] : "";
+})();
 const TYPES = GRAPHIC_KINDS;
 
 await fsp.mkdir(DATA, { recursive: true });
@@ -117,6 +131,7 @@ const DEFAULT_SETTINGS = {
   recentTemplates: [],
   activeBrandId: "default",
   activeBrandScope: "builtin",
+  defaultFonts: null,
   teamFolder: "",
   defaultExportFolder: "",
   defaultFormat: "prores", // "prores" | "mp4"
@@ -125,6 +140,7 @@ const DEFAULT_SETTINGS = {
   resolveEnabled: "auto", // "auto" | "off"
   updateSource: "github", // "github" | "team" | "off"
   githubRepo: "",
+  skippedVersion: "",
   supportContact: "",
 };
 
@@ -316,10 +332,15 @@ const readComment = async (file) => {
 
 const brands = brandStore({ localDir: BRANDS, getTeamDir: teamBrandsDir });
 
+const applyDefaultFonts = (brand, s) => {
+  if (!brand || brand.scope !== "builtin" || !s?.defaultFonts) return brand;
+  return { ...brand, fonts: { ...brand.fonts, ...s.defaultFonts } };
+};
+
 const activeBrandForRender = async (props) => {
   if (props?.__brand) return props.__brand;
   const s = await readSettings();
-  return brands.get(s.activeBrandId, s.activeBrandScope);
+  return applyDefaultFonts(await brands.get(s.activeBrandId, s.activeBrandScope), s);
 };
 
 let shared;
@@ -398,8 +419,10 @@ const pump = async () => {
       signal: controller.signal,
       onProgress: (p) => {
         job.progress = p;
+        desktopHooks.onExportProgress?.(p);
       },
     });
+    desktopHooks.onExportProgress?.(-1);
     job.renderSeconds = Math.round((Date.now() - started) / 100) / 10;
     if (job.cancelled) throw new Error("cancelled");
 
@@ -451,6 +474,7 @@ const pump = async () => {
     if (job.cancelled) job.wasCancelled = true;
     console.error(`Export ${job.cancelled ? "cancelled" : `failed: ${job.error}`}`);
   } finally {
+    desktopHooks.onExportProgress?.(-1);
     delete job.cancel;
     delete job.cancelled;
     await fsp.rm(tmp, { force: true });
@@ -463,13 +487,13 @@ const pump = async () => {
 
 const app = express();
 
-const OWN_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const isOwnHost = (host) => host === `127.0.0.1:${PORT}` || host === `localhost:${PORT}`;
 const FOR_EXPORTS = /^\/(brand-assets|maps|uploads|decks)\//;
 app.use((req, res, next) => {
-  if (!OWN_HOSTS.has(req.headers.host)) return res.status(403).json({ error: "Not allowed." });
+  if (!isOwnHost(req.headers.host)) return res.status(403).json({ error: "Not allowed." });
   const origin = req.headers.origin;
   const fromAPage = origin
-    ? !OWN_HOSTS.has(origin.replace(/^http:\/\//, ""))
+    ? !isOwnHost(origin.replace(/^http:\/\//, ""))
     : !["same-origin", "none", undefined].includes(req.headers["sec-fetch-site"]);
   const reads = req.method === "GET" || req.method === "HEAD";
   if (fromAPage && !(reads && FOR_EXPORTS.test(req.path))) return res.status(403).json({ error: "Not allowed." });
@@ -541,7 +565,8 @@ app.get("/api/settings", async (_req, res) => {
     defaultFps: s.defaultFps,
     resolveEnabled: s.resolveEnabled,
     updateSource: s.updateSource,
-    githubRepo: s.githubRepo,
+    githubRepo: s.githubRepo || DEFAULT_GITHUB_REPO,
+    skippedVersion: s.skippedVersion || "",
     supportContact: s.supportContact,
   });
 });
@@ -551,6 +576,7 @@ app.post("/api/settings", async (req, res) => {
   const allowed = [
     "activeBrandId",
     "activeBrandScope",
+    "defaultFonts",
     "teamFolder",
     "defaultExportFolder",
     "defaultFormat",
@@ -559,6 +585,7 @@ app.post("/api/settings", async (req, res) => {
     "resolveEnabled",
     "updateSource",
     "githubRepo",
+    "skippedVersion",
     "supportContact",
   ];
   await updateSettings((s) => {
@@ -572,10 +599,14 @@ app.post("/api/settings", async (req, res) => {
   res.json({ ok: true, teamAvailable: Boolean(teamRoot() && fs.existsSync(teamRoot())) });
 });
 
+app.get("/api/system-fonts", async (_req, res) => {
+  res.json({ fonts: await listSystemFonts() });
+});
+
 app.get("/api/brands", async (_req, res) => {
   const s = await refreshSettings();
-  const list = await brands.list();
-  const active = await brands.get(s.activeBrandId, s.activeBrandScope);
+  const list = (await brands.list()).map((b) => applyDefaultFonts(b, s));
+  const active = applyDefaultFonts(await brands.get(s.activeBrandId, s.activeBrandScope), s);
   res.json({ brands: list, active, teamAvailable: Boolean(teamRoot() && fs.existsSync(teamRoot())) });
 });
 
@@ -715,7 +746,7 @@ app.get("/api/debug-info", async (_req, res) => {
   const lines = [
     `Version: ${VERSION}${DEV ? " (dev copy)" : ""}`,
     `OS: ${osVer} (${os.arch()}), Node ${process.versions.node}`,
-    `Chrome: ${findChrome() ?? "not found"}`,
+    `Chrome: ${hasRenderBackend() ? "Built-in Chromium (Electron)" : findChrome() ?? "not found"}`,
     `ffmpeg: ${findFfmpeg()}`,
     `Resolve: ${!resolve ? "didn't answer" : resolve.ok ? `connected${resolve.project ? `, project "${resolve.project.name}"` : ""}` : `${resolve.reason} (${resolve.state})`}`,
     `Team folder: ${teamRoot() ? (fs.existsSync(teamRoot()) ? "connected" : "not reachable") : "not configured"}`,
@@ -947,7 +978,7 @@ app.post("/api/deck-images", async (req, res) => {
 app.post("/api/choose-folder", async (req, res) => {
   const s = await readSettings();
   const start = [req.body?.current, s.defaultExportFolder, os.homedir()].find((f) => f && fs.existsSync(f));
-  const folder = await chooseFolder(start, String(req.body?.prompt || "Choose folder:"));
+  const folder = await (desktopHooks.chooseFolder ?? chooseFolder)(start, String(req.body?.prompt || "Choose folder:"));
   res.json({ folder });
 });
 
@@ -1351,13 +1382,21 @@ const quit = async (reason) => {
   while (jobs.some((j) => j.status === "copying" || j.status === "adding") && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 250));
   }
+  if (desktopHooks.onQuit) {
+    await desktopHooks.onQuit(reason);
+    return;
+  }
   process.exit(0);
 };
-process.on("SIGHUP", () => quit("Terminal window closed: stopping."));
-process.on("SIGTERM", () => quit("Stopping."));
-process.on("SIGINT", () => quit("Stopping."));
+export const isExporting = () => exporting();
+export const stopServer = (reason = "Stopping.") => quit(reason);
+if (!ELECTRON) {
+  process.on("SIGHUP", () => quit("Terminal window closed: stopping."));
+  process.on("SIGTERM", () => quit("Stopping."));
+  process.on("SIGINT", () => quit("Stopping."));
+}
 
-const QUIT_ON_CLOSE = !DEV || process.env.MGM_QUIT_ON_CLOSE === "1";
+const QUIT_ON_CLOSE = (!DEV && !ELECTRON) || process.env.MGM_QUIT_ON_CLOSE === "1";
 const GRACE = 15_000;
 let pages = 0;
 let closeTimer = null;
@@ -1391,7 +1430,8 @@ app.get("/api/presence", (req, res) => {
 });
 
 app.post("/api/show", (_req, res) => {
-  openAppWindow(ORIGIN, pages > 0);
+  if (desktopHooks.showWindow) desktopHooks.showWindow();
+  else openAppWindow(ORIGIN, pages > 0);
   res.json({ ok: true });
 });
 
@@ -1401,31 +1441,67 @@ app.post("/api/quit", (req, res) => {
   setTimeout(() => quit("Quit from the page."), 100);
 });
 
-const readLatest = async () => {
+const GITHUB_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const effectiveGithubRepo = (s) => {
+  const raw = String(s?.githubRepo || DEFAULT_GITHUB_REPO || "").trim();
+  return GITHUB_REPO_RE.test(raw) ? raw : "";
+};
+
+const pickDmgAsset = (assets) => {
+  if (!Array.isArray(assets)) return null;
+  const dmgs = assets.filter((a) => typeof a?.name === "string" && /\.dmg$/i.test(a.name) && typeof a?.browser_download_url === "string");
+  return dmgs.find((a) => /arm64/i.test(a.name)) ?? dmgs[0] ?? null;
+};
+
+let updateDownload = {
+  active: false,
+  version: null,
+  file: null,
+  received: 0,
+  total: 0,
+  done: false,
+  error: null,
+};
+
+const readLatest = async (opts = {}) => {
   const s = await readSettings();
-  if (s.updateSource === "off") return null;
-  if (s.updateSource === "team" && INSTALL?.releaseDir) {
+  const source = opts.source ?? s.updateSource;
+  if (source === "off") return null;
+  if (source === "team") {
+    const dir = INSTALL?.releaseDir || teamRoot();
+    if (!dir) return null;
     try {
-      return JSON.parse(await fsp.readFile(path.join(INSTALL.releaseDir, "latest.json"), "utf8"));
+      return JSON.parse(await fsp.readFile(path.join(dir, "latest.json"), "utf8"));
     } catch {
       return null;
     }
   }
-  if (s.updateSource === "github" && s.githubRepo) {
+  if (source === "github") {
+    const repo = effectiveGithubRepo(s);
+    if (!repo) return null;
     try {
-      const r = await fetch(`https://api.github.com/repos/${s.githubRepo}/releases/latest`, {
+      const r = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
         headers: { Accept: "application/vnd.github+json", "User-Agent": "MotionGraphicsMaker" },
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(8000),
       });
       if (!r.ok) return null;
       const rel = await r.json();
-      const version = String(rel.tag_name ?? "").replace(/^v/, "");
-      if (!/^\d+\.\d+\.\d+$/.test(version)) return null;
+      const version = String(rel.tag_name ?? "").replace(/^v/i, "").trim();
+      if (!/^\d+\.\d+\.\d+/.test(version)) return null;
       const lines = String(rel.body ?? "")
         .split("\n")
-        .map((l) => l.replace(/^[-*]\s+/, "").trim())
-        .filter(Boolean);
-      return { version, notes: { [version]: lines }, url: rel.html_url };
+        .map((l) => l.replace(/^[-*#>\s]+/, "").trim())
+        .filter(Boolean)
+        .slice(0, 12);
+      const dmg = pickDmgAsset(rel.assets);
+      return {
+        version,
+        notes: { [version]: lines },
+        url: typeof rel.html_url === "string" ? rel.html_url : `https://github.com/${repo}/releases`,
+        downloadUrl: dmg?.browser_download_url ?? null,
+        downloadName: dmg?.name ?? null,
+        downloadSize: typeof dmg?.size === "number" ? dmg.size : 0,
+      };
     } catch {
       return null;
     }
@@ -1445,21 +1521,119 @@ const previousVersion = () => {
   }
 };
 
-app.get("/api/update", async (_req, res) => {
+app.get("/api/update", async (req, res) => {
+  const s = await refreshSettings();
+  const includeSkipped = req.query.includeSkipped === "1";
+  const repo = effectiveGithubRepo(s);
   const latest = await readLatest();
   const notes = Object.entries(latest?.notes ?? {})
     .filter(([v]) => newer(v, VERSION) && !newer(v, latest.version))
     .sort(([a], [b]) => (newer(a, b) ? -1 : 1))
     .map(([version, lines]) => ({ version, lines }));
+  const isNewer = Boolean(latest && newer(latest.version, VERSION));
+  const skipped = Boolean(latest?.version && s.skippedVersion === latest.version);
   res.json({
     installed: Boolean(INSTALL),
+    source: s.updateSource,
+    githubRepo: repo,
+    configured: s.updateSource === "github" ? Boolean(repo) : s.updateSource === "team" ? Boolean(INSTALL?.releaseDir || teamRoot()) : false,
     current: VERSION,
     latest: latest?.version ?? null,
-    available: Boolean(latest && newer(latest.version, VERSION)),
+    available: isNewer && (includeSkipped || !skipped),
+    skipped,
+    skippedVersion: s.skippedVersion || "",
     notes,
     url: latest?.url ?? null,
+    downloadUrl: latest?.downloadUrl ?? null,
+    downloadName: latest?.downloadName ?? null,
+    downloadSize: latest?.downloadSize ?? 0,
+    canInAppUpdate: Boolean(INSTALL?.releaseDir && s.updateSource === "team"),
+    download: updateDownload,
     previous: previousVersion(),
   });
+});
+
+app.get("/api/update/status", (_req, res) => {
+  res.json({ download: updateDownload });
+});
+
+app.post("/api/update/skip", async (req, res) => {
+  const version = String(req.body?.version ?? "").trim();
+  await updateSettings((s) => {
+    s.skippedVersion = version;
+  });
+  await refreshSettings();
+  res.json({ ok: true, skippedVersion: version });
+});
+
+app.post("/api/update/download", async (req, res) => {
+  if (updateDownload.active) return res.json({ ok: true, download: updateDownload });
+  const latest = await readLatest({ source: "github" });
+  if (!latest || !newer(latest.version, VERSION)) {
+    return res.status(400).json({ error: "No newer GitHub release found." });
+  }
+  if (!latest.downloadUrl || !/^https:\/\/(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com)\//i.test(latest.downloadUrl)) {
+    if (latest.url) await openFileOrUrl(latest.url).catch(() => {});
+    return res.json({ ok: true, openedUrl: latest.url ?? null });
+  }
+  const safeName = path.basename(latest.downloadName || `Motion-Graphics-Maker-${latest.version}.dmg`).replace(/[^a-z0-9._ -]/gi, "-");
+  const downloadsDir = path.join(os.homedir(), "Downloads");
+  await fsp.mkdir(downloadsDir, { recursive: true });
+  let dest = path.join(downloadsDir, safeName);
+  if (fs.existsSync(dest)) {
+    const ext = path.extname(safeName);
+    const stem = safeName.slice(0, -ext.length);
+    dest = path.join(downloadsDir, `${stem}-${Date.now()}${ext}`);
+  }
+  updateDownload = {
+    active: true,
+    version: latest.version,
+    file: dest,
+    received: 0,
+    total: latest.downloadSize || 0,
+    done: false,
+    error: null,
+  };
+  res.json({ ok: true, download: updateDownload });
+
+  (async () => {
+    const part = `${dest}.partial`;
+    try {
+      const r = await fetch(latest.downloadUrl, {
+        headers: { "User-Agent": "MotionGraphicsMaker" },
+        redirect: "follow",
+      });
+      if (!r.ok || !r.body) throw new Error(`Download failed (HTTP ${r.status}).`);
+      const total = Number(r.headers.get("content-length") || 0) || latest.downloadSize || 0;
+      updateDownload.total = total;
+      const out = fs.createWriteStream(part);
+      for await (const chunk of r.body) {
+        updateDownload.received += chunk.length;
+        if (!out.write(chunk)) await new Promise((resolve) => out.once("drain", resolve));
+      }
+      await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+      await fsp.rename(part, dest);
+      updateDownload = { ...updateDownload, active: false, done: true, error: null };
+      await openFileOrUrl(dest).catch(() => revealInFileManager(dest).catch(() => {}));
+    } catch (err) {
+      await fsp.rm(part, { force: true }).catch(() => {});
+      updateDownload = { ...updateDownload, active: false, done: false, error: err.message || "Download failed." };
+    }
+  })();
+});
+
+app.post("/api/update/open", async (req, res) => {
+  const file = String(req.body?.file ?? updateDownload.file ?? "");
+  if (file && fs.existsSync(file)) {
+    await openFileOrUrl(file).catch(() => revealInFileManager(file).catch(() => {}));
+    return res.json({ ok: true });
+  }
+  const url = String(req.body?.url ?? "");
+  if (/^https:\/\/github\.com\//i.test(url)) {
+    await openFileOrUrl(url).catch(() => {});
+    return res.json({ ok: true });
+  }
+  res.status(400).json({ error: "Nothing to open." });
 });
 
 app.post("/api/update", async (_req, res) => {
@@ -1534,9 +1708,26 @@ if (USE_DIST) {
   app.use(vite.middlewares);
 }
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`Motion Graphics Maker running at ${ORIGIN}${USE_DIST ? " (prebuilt)" : " (dev)"}`);
-  const reopened = fs.existsSync(NO_OPEN_ONCE);
-  fs.rmSync(NO_OPEN_ONCE, { force: true });
-  if (!process.env.NO_OPEN && !reopened) openAppWindow(ORIGIN, pages > 0);
+export const serverReady = new Promise((resolve, reject) => {
+  const onListening = () => {
+    const addr = server.address();
+    if (addr && typeof addr === "object") {
+      PORT = addr.port;
+      ORIGIN = `http://127.0.0.1:${PORT}`;
+    }
+    console.log(`Motion Graphics Maker running at ${ORIGIN}${USE_DIST ? " (prebuilt)" : " (dev)"}`);
+    const reopened = fs.existsSync(NO_OPEN_ONCE);
+    fs.rmSync(NO_OPEN_ONCE, { force: true });
+    if (!process.env.NO_OPEN && !ELECTRON && !reopened) openAppWindow(ORIGIN, pages > 0);
+    resolve({ port: PORT, origin: ORIGIN });
+  };
+  server.once("listening", onListening);
+  server.once("error", (err) => {
+    if (err.code === "EADDRINUSE" && ELECTRON && PORT !== 0) {
+      server.listen(0, "127.0.0.1");
+    } else {
+      reject(err);
+    }
+  });
+  server.listen(PORT, "127.0.0.1");
 });

@@ -8,12 +8,28 @@ import { api, type Config, storage } from "./api";
 const shortVersion = (v: string) => v.replace(/\.0$/, "");
 
 type Notes = { version: string; lines: string[] }[];
+type UpdateDownload = {
+  active: boolean;
+  version: string | null;
+  file: string | null;
+  received: number;
+  total: number;
+  done: boolean;
+  error: string | null;
+};
+
 type UpdateInfo = {
   installed: boolean;
+  source?: "github" | "team" | "off";
   current: string;
   latest: string | null;
   available: boolean;
   notes: Notes;
+  url?: string | null;
+  downloadUrl?: string | null;
+  downloadName?: string | null;
+  canInAppUpdate?: boolean;
+  download?: UpdateDownload;
   previous?: string | null;
 };
 
@@ -78,6 +94,8 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
   const dev = !!config?.dev;
   const support = config?.supportContact?.trim() || "";
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
+  const [download, setDownload] = useState<UpdateDownload | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "running" });
   const [justUpdated, setJustUpdated] = useState<Notes | null>(null);
   const [versionMenu, setVersionMenu] = useState(false);
@@ -174,11 +192,45 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
 
   // Check configured update source (GitHub Releases or Team Folder) now and every half hour.
   useEffect(() => {
-    const check = () => api<UpdateInfo>("/api/update").then(setUpdate).catch(() => {});
+    const check = () =>
+      api<UpdateInfo>("/api/update")
+        .then((info) => {
+          setUpdate(info);
+          if (info.download?.active || info.download?.done || info.download?.error) setDownload(info.download);
+        })
+        .catch(() => {});
     check();
     const id = setInterval(check, 30 * 60_000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (!download?.active) return;
+    const id = setInterval(() => {
+      api<{ download: UpdateDownload }>("/api/update/status")
+        .then((r) => setDownload(r.download))
+        .catch(() => {});
+    }, 500);
+    return () => clearInterval(id);
+  }, [download?.active]);
+
+  const downloadUpdate = async () => {
+    if (!update?.latest) return;
+    try {
+      const r = await api<{ ok: boolean; download?: UpdateDownload; openedUrl?: string | null }>("/api/update/download", {});
+      if (r.download) setDownload(r.download);
+    } catch (err) {
+      window.alert((err as Error).message);
+    }
+  };
+
+  const skipUpdate = async () => {
+    if (!update?.latest) return;
+    const v = update.latest;
+    setDismissedVersion(v);
+    await api("/api/update/skip", { version: v }).catch(() => {});
+    setUpdate((u) => (u ? { ...u, available: false } : u));
+  };
 
   const quit = async () => {
     if (!window.confirm("Quit the Motion Graphics Maker?")) return;
@@ -292,13 +344,29 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
         </button>
       </header>
 
-      {update?.available && (
+      {update?.available && dismissedVersion !== update.latest && (
         <div className="banner update">
           <div className="banner-row">
             <span>
               Version {shortVersion(update.latest!)} is available (you have {shortVersion(update.current)}).
+              {download?.active &&
+                ` Downloading… ${download.total > 0 ? `${Math.min(100, Math.round((download.received / download.total) * 100))}%` : `${Math.round(download.received / (1024 * 1024))} MB`}`}
+              {download?.done && " Downloaded — drag the new app into Applications to finish updating."}
+              {download?.error && ` (${download.error})`}
             </span>
-            <button onClick={startUpdate}>Update and restart</button>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {update.canInAppUpdate ? (
+                <button onClick={startUpdate}>Update and restart</button>
+              ) : download?.done ? (
+                <button onClick={() => void api("/api/update/open", { file: download.file })}>Open installer</button>
+              ) : (
+                <button disabled={download?.active} onClick={downloadUpdate}>
+                  {download?.active ? "Downloading…" : update.downloadUrl ? "Download update" : "View release"}
+                </button>
+              )}
+              <button onClick={() => setDismissedVersion(update.latest)}>Later</button>
+              <button onClick={skipUpdate}>Skip this version</button>
+            </div>
           </div>
           {update.notes.length > 0 && <WhatsNew notes={update.notes} />}
         </div>

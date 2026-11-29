@@ -39,7 +39,14 @@ export type BrandProfile = {
   fonts: {
     sans: string;
     serif: string;
-    files: BrandFontFile[];
+    files?: BrandFontFile[];
+    /** Favourite fonts pinned to the top of the graphic Font picker alongside the brand defaults. */
+    favorites?: string[];
+    /** When true, also list all other installed Mac fonts below Defaults & Favourites in the graphic Font picker. */
+    includeSystemFonts?: boolean;
+    /** Legacy fields kept optional for backwards compatibility. */
+    pickerMode?: "off" | "selected" | "all";
+    allowedFonts?: string[];
   };
   backgrounds: {
     defaultStyle: "gradient" | "solid" | "custom";

@@ -1,55 +1,95 @@
-// In-house MIT renderer: drives installed Google Chrome / Chromium over native WebSocket CDP
-// in parallel worker tabs and pipes lossless PNG frames directly into ffmpeg.
-// Supports ProRes 4444 (alpha), ProRes 422 HQ, H.264 MP4, and single PNG stills — zero Remotion dependency.
-import { spawn } from "node:child_process";
+// In-house MIT renderer: drives Electron's built-in Chromium or installed Google Chrome / Chromium
+// over CDP in parallel worker tabs and pipes lossless PNG frames directly into ffmpeg.
+// Supports ProRes 4444 (alpha), ProRes 422 HQ, H.264 MP4 (libx264 or macOS VideoToolbox), and PNG stills.
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const CHROME_CANDIDATES = [
-  process.env.MGM_CHROME,
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Chromium.app/Contents/MacOS/Chromium",
-  "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-].filter(Boolean);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "..", "..");
 
-const FFMPEG_CANDIDATES = [
-  process.env.MGM_FFMPEG,
-  "/opt/homebrew/bin/ffmpeg",
-  "/usr/local/bin/ffmpeg",
-  "ffmpeg",
-].filter(Boolean);
+let customBackend = null;
 
-const FFPROBE_CANDIDATES = [
-  process.env.MGM_FFPROBE,
-  "/opt/homebrew/bin/ffprobe",
-  "/usr/local/bin/ffprobe",
-  "ffprobe",
-].filter(Boolean);
+/**
+ * Registers an embedded browser render backend (used by the Electron desktop shell so exports
+ * run on Electron's built-in Chromium with zero external Chrome install required).
+ * Factory signature: `async () => ({ openWorker(renderUrl, { scale, transparent }), close() })`
+ */
+export const setRenderBackend = (factory) => {
+  customBackend = typeof factory === "function" ? factory : null;
+};
+
+export const hasRenderBackend = () => Boolean(customBackend);
+
+const CHROME_CANDIDATES = () =>
+  [
+    process.env.MGM_CHROME,
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  ].filter(Boolean);
+
+const bundledBin = (name) => {
+  const candidates = [];
+  if (process.resourcesPath) candidates.push(path.join(process.resourcesPath, "bin", name));
+  candidates.push(path.join(repoRoot, "desktop", "bin", name));
+  return candidates;
+};
 
 export const findChrome = () => {
-  for (const p of CHROME_CANDIDATES) {
+  for (const p of CHROME_CANDIDATES()) {
     if (p && fs.existsSync(p)) return p;
   }
   return null;
 };
 
 export const findFfmpeg = () => {
-  for (const p of FFMPEG_CANDIDATES) {
-    if (!p) continue;
+  const candidates = [
+    process.env.MGM_FFMPEG,
+    ...bundledBin("ffmpeg"),
+    "/opt/homebrew/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+    "ffmpeg",
+  ].filter(Boolean);
+  for (const p of candidates) {
     if (p === "ffmpeg" || fs.existsSync(p)) return p;
   }
   return "ffmpeg";
 };
 
 export const findFfprobe = () => {
-  for (const p of FFPROBE_CANDIDATES) {
-    if (!p) continue;
+  const candidates = [
+    process.env.MGM_FFPROBE,
+    ...bundledBin("ffprobe"),
+    "/opt/homebrew/bin/ffprobe",
+    "/usr/local/bin/ffprobe",
+    "ffprobe",
+  ].filter(Boolean);
+  for (const p of candidates) {
     if (p === "ffprobe" || fs.existsSync(p)) return p;
   }
   return "ffprobe";
+};
+
+const h264Cache = new Map();
+export const detectH264Encoder = (ffmpegBin = findFfmpeg()) => {
+  if (process.env.MGM_H264_ENCODER) return process.env.MGM_H264_ENCODER;
+  if (h264Cache.has(ffmpegBin)) return h264Cache.get(ffmpegBin);
+  let chosen = "libx264";
+  try {
+    const out = execFileSync(ffmpegBin, ["-hide_banner", "-encoders"], { encoding: "utf8", timeout: 5000 });
+    const hasX264 = /\blibx264\b/.test(out);
+    const hasVt = /\bh264_videotoolbox\b/.test(out);
+    if (!hasX264 && hasVt) chosen = "h264_videotoolbox";
+    else if (hasX264) chosen = "libx264";
+    else if (hasVt) chosen = "h264_videotoolbox";
+  } catch {}
+  h264Cache.set(ffmpegBin, chosen);
+  return chosen;
 };
 
 /* ---------------- Minimal CDP client over Node 22 native WebSocket ---------------- */
@@ -159,7 +199,7 @@ export const launchChrome = async () => {
     await fsp.rm(userDataDir, { recursive: true, force: true }).catch(() => {});
   };
 
-  return { cdp, close };
+  return { cdp, openWorker: (renderUrl, opts) => openWorker(cdp, renderUrl, opts), close };
 };
 
 /** Opens one worker tab navigated to `/render.html`, sized to 1920x1080 at `scale` (1 = 1080p, 2 = 4K). */
@@ -235,6 +275,22 @@ const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false }) =>
   return { prepare, captureFrame, close };
 };
 
+const acquireBrowser = async (browser) => {
+  if (browser) {
+    return {
+      own: false,
+      openWorker: browser.openWorker ?? ((url, opts) => openWorker(browser.cdp, url, opts)),
+      close: async () => {},
+    };
+  }
+  if (customBackend) {
+    const b = await customBackend();
+    return { own: true, openWorker: b.openWorker, close: b.close };
+  }
+  const b = await launchChrome();
+  return { own: true, openWorker: b.openWorker, close: b.close };
+};
+
 /**
  * Renders a single PNG still frame.
  * Optionally accepts an existing `{ cdp }` browser instance (used by `npm run check` to avoid relaunching Chrome).
@@ -249,10 +305,9 @@ export const renderStillFrame = async ({
   transparent = false,
   browser = null,
 }) => {
-  const own = !browser;
-  const chrome = browser ?? (await launchChrome());
+  const host = await acquireBrowser(browser);
   try {
-    const worker = await openWorker(chrome.cdp, renderUrl, { scale, transparent });
+    const worker = await host.openWorker(renderUrl, { scale, transparent });
     try {
       const meta = await worker.prepare(type, props);
       const clampedFrame = Math.min(Math.max(0, meta.durationInFrames - 1), Math.max(0, Math.round(frame)));
@@ -263,7 +318,7 @@ export const renderStillFrame = async ({
       await worker.close();
     }
   } finally {
-    if (own) await chrome.close();
+    if (host.own) await host.close();
   }
 };
 
@@ -299,14 +354,14 @@ export const renderVideo = async ({
   const transparent = overlay && format === "prores";
 
   await fsp.mkdir(path.dirname(output), { recursive: true });
-  const chrome = await launchChrome();
-  const firstWorker = await openWorker(chrome.cdp, renderUrl, { scale, transparent });
+  const host = await acquireBrowser(null);
+  const firstWorker = await host.openWorker(renderUrl, { scale, transparent });
   let meta;
   try {
     meta = await firstWorker.prepare(type, props);
   } catch (err) {
     await firstWorker.close();
-    await chrome.close();
+    await host.close();
     throw err;
   }
   const fps = givenFps || meta.fps || 30;
@@ -330,15 +385,21 @@ export const renderVideo = async ({
   const bt709Filter = "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv";
 
   if (format === "mp4") {
+    const h264 = detectH264Encoder(ffmpegBin);
+    ffArgs.push("-vf", bt709Filter, "-c:v", h264);
+    if (h264 === "h264_videotoolbox") {
+      ffArgs.push(
+        "-profile:v",
+        "high",
+        "-b:v",
+        scale >= 2 ? "24M" : "12M",
+        "-allow_sw",
+        "1",
+      );
+    } else {
+      ffArgs.push("-crf", "16", "-preset", "medium");
+    }
     ffArgs.push(
-      "-vf",
-      bt709Filter,
-      "-c:v",
-      "libx264",
-      "-crf",
-      "16",
-      "-preset",
-      "medium",
       "-pix_fmt",
       "yuv420p",
       "-color_range",
@@ -406,13 +467,25 @@ export const renderVideo = async ({
   ffArgs.push(output);
 
   const ff = spawn(ffmpegBin, ffArgs, { stdio: ["pipe", "ignore", "pipe"] });
+  ff.stdin.on("error", () => {});
   let ffErr = "";
   ff.stderr.on("data", (d) => (ffErr += String(d)));
 
+  let ffFailed = null;
   const ffDone = new Promise((resolve, reject) => {
-    ff.once("error", (err) => reject(new Error(`ffmpeg failed to start (${err.message}). Install ffmpeg (e.g. brew install ffmpeg).`)));
-    ff.once("close", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}: ${ffErr.trim()}`))));
+    ff.once("error", (err) => {
+      ffFailed = new Error(`ffmpeg failed to start (${err.message}). Install ffmpeg (e.g. brew install ffmpeg).`);
+      reject(ffFailed);
+    });
+    ff.once("close", (code) => {
+      if (code === 0) resolve();
+      else {
+        ffFailed = new Error(`ffmpeg exited ${code}: ${ffErr.trim()}`);
+        reject(ffFailed);
+      }
+    });
   });
+  ffDone.catch(() => {});
 
   const onAbort = () => {
     try {
@@ -427,7 +500,7 @@ export const renderVideo = async ({
     if (workerCount > 1) {
       const extra = await Promise.all(
         Array.from({ length: workerCount - 1 }, async () => {
-          const w = await openWorker(chrome.cdp, renderUrl, { scale, transparent });
+          const w = await host.openWorker(renderUrl, { scale, transparent });
           await w.prepare(type, props);
           return w;
         }),
@@ -465,9 +538,11 @@ export const renderVideo = async ({
     const runWorker = async (w) => {
       while (!fatal) {
         checkCancelled();
+        if (ffFailed) throw ffFailed;
         // Backpressure so we don't hoard RAM if ffmpeg lags behind Chrome
         while (ready.size >= MAX_BUFFER && !fatal) {
           checkCancelled();
+          if (ffFailed) throw ffFailed;
           await new Promise((r) => setTimeout(r, 15));
         }
         const f = nextToAssign++;
@@ -502,6 +577,6 @@ export const renderVideo = async ({
   } finally {
     signal?.removeEventListener("abort", onAbort);
     await Promise.all(workers.map((w) => w.close()));
-    await chrome.close();
+    await host.close();
   }
 };

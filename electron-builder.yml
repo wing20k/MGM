@@ -1,0 +1,48 @@
+appId: org.mgm.motion-graphics-maker
+productName: Motion Graphics Maker
+asar: false
+afterPack: scripts/after-pack-adhoc.cjs
+copyright: Copyright © Motion Graphics Maker Contributors (MIT)
+
+files:
+  - "**/*"
+  - "node_modules/**/*"
+
+directories:
+  output: output/release
+
+mac:
+  category: public.app-category.video
+  icon: install/AppIcon.icns
+  identity: null
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch:
+        - arm64
+
+dmg:
+  title: Motion Graphics Maker
+  icon: install/AppIcon.icns
+  contents:
+    - x: 140
+      y: 170
+      type: file
+    - x: 420
+      y: 170
+      type: link
+      path: /Applications
+    - x: 280
+      y: 330
+      type: file
+      path: desktop/First Time Opening.txt
+  window:
+    width: 560
+    height: 410
+
+extraResources:
+  - from: desktop/bin
+    to: bin
+    filter:
+      - ffmpeg
+      - ffprobe

@@ -61,17 +61,20 @@ export const isRendering = () => renderingFlag;
 
 let nextHandle = 1;
 const pending = new Map<number, { label?: string; created: number }>();
+let gatesOpenedSinceReset = false;
 let cancelledError: Error | null = null;
 const gateListeners = new Set<() => void>();
 const notifyGates = () => gateListeners.forEach((fn) => fn());
 
 export const resetRenderGates = () => {
   pending.clear();
+  gatesOpenedSinceReset = false;
   cancelledError = null;
 };
 
 export const delayRender = (label?: string, _opts?: { timeoutInMilliseconds?: number }): number => {
   const id = nextHandle++;
+  gatesOpenedSinceReset = true;
   pending.set(id, { label, created: Date.now() });
   notifyGates();
   return id;
@@ -88,7 +91,7 @@ export const cancelRender = (err: unknown) => {
 };
 
 /** Waits for React effects, fonts, and all pending delayRender handles to settle before capturing a frame. */
-export const waitForRenderGates = (timeoutMs = 20000): Promise<void> =>
+export const waitForRenderGates = (timeoutMs = 20000, fast = false): Promise<void> =>
   new Promise((resolve, reject) => {
     const start = Date.now();
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -126,7 +129,7 @@ export const waitForRenderGates = (timeoutMs = 20000): Promise<void> =>
         cb();
       };
       const r = requestAnimationFrame(run);
-      const t = setTimeout(run, 34);
+      const t = setTimeout(run, fast ? 18 : 34);
       if (slot === 1) {
         raf1 = r;
         tick1 = t;
@@ -140,12 +143,15 @@ export const waitForRenderGates = (timeoutMs = 20000): Promise<void> =>
       if (done) return;
       if (cancelledError) return finish(cancelledError);
       if (pending.size > 0) return;
-      // Wait two paint ticks (rAF with timer fallback for headless tabs) so layout and chained effects settle.
+      // Fast path for subsequent pure DOM frames with no delayRender gates and fonts already loaded:
+      // one paint tick is enough before CDP Page.captureScreenshot syncs with the compositor.
+      const singleTick = fast && !gatesOpenedSinceReset && (typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded");
       clearTicks();
       nextPaint(() => {
         if (done) return;
         if (cancelledError) return finish(cancelledError);
         if (pending.size > 0) return;
+        if (singleTick && !gatesOpenedSinceReset) return finish();
         nextPaint(() => {
           if (done) return;
           if (cancelledError) return finish(cancelledError);
@@ -161,8 +167,11 @@ export const waitForRenderGates = (timeoutMs = 20000): Promise<void> =>
     }, timeoutMs);
 
     gateListeners.add(check);
-    const fonts = typeof document !== "undefined" && document.fonts ? document.fonts.ready : Promise.resolve();
-    fonts.then(check, check);
+    if (typeof document !== "undefined" && document.fonts && document.fonts.status !== "loaded") {
+      document.fonts.ready.then(check, check);
+    } else {
+      check();
+    }
   });
 
 /* ---------------- Easing (exact cubic-bezier solver) ---------------- */

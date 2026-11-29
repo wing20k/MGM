@@ -54,7 +54,7 @@ export const isOverlay = (type, props) => {
  * frame's width, or null if it has none. Every panel slides in and out the same way (`moves()` in shared.tsx).
  */
 export const panelOf = (type, p) => {
-  if (type === "sidePanel") return { side: p?.side ?? "left", share: (p?.widthPct ?? 36) / 100 };
+  if (type === "sidePanel") return p?.backdrop === "footage" ? null : { side: p?.side ?? "left", share: (p?.widthPct ?? 36) / 100 };
   if (p?.layout !== "panel" || !["quote", "stats", "chart", "table", "timeline", "flowchart", "rebuilt"].includes(type)) return null;
   // The Slide Rebuilder keeps its panel between 20% and 100% (frameWidth in rebuilt.tsx).
   const pct = type === "rebuilt" ? Math.min(100, Math.max(20, p?.panelWidthPct ?? 36)) : p?.panelWidthPct ?? 36;

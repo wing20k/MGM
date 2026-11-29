@@ -53,6 +53,23 @@ describe("older saved graphics open", () => {
     assert.equal(upgradeProps("custom", { freeRein: true }).freeRein, true);
   });
 
+  test("a Lower third from before styles keeps the classic solid block", () => {
+    assert.equal(upgradeProps("lowerThird", { name: "Alex" }).style, "classic");
+    assert.equal(upgradeProps("lowerThird", { name: "Alex", style: "split" }).style, "split");
+    assert.equal(GRAPHICS.lowerThird.defaults.style, "bar");
+  });
+
+  test("Side panel over footage has no background to pick", () => {
+    assert.equal(PAGE_RULES.sidePanel.background({}), true);
+    assert.equal(PAGE_RULES.sidePanel.background({ backdrop: "panel" }), true);
+    assert.equal(PAGE_RULES.sidePanel.background({ backdrop: "footage" }), false);
+  });
+
+  test("Default brand uses the fresh neutral studio palette", () => {
+    const ids = DEFAULT_BRAND.colours.map((c) => c.id);
+    assert.ok(ids.includes("midnight") && ids.includes("ocean") && ids.includes("sand") && ids.includes("white"));
+  });
+
   test("a Kinetic graphic opens as Text, in the same style, on the background", () => {
     const { type, props } = asText("kinetic", { text: "Hello", style: "pop" });
     assert.equal(type, "framed");

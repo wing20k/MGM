@@ -162,12 +162,43 @@ local function slideUnder(tl, panel, pTrack)
   if copy:GetEnd() > to then copy:SetRightOffset(copy:GetRightOffset() + copy:GetEnd() - to) end
   copy:AddMarker(0, "Cream", "Footage slide", "Moves with the side panel above it (Motion Graphics Maker). Delete this clip to undo it.", 1, "mgm-slide")
   pcall(function() footage:CopyGrades({ copy }) end)
-  -- The move, built here, saved and imported: a composition built in place on the clip has no effect.
-  local comp = copy:AddFusionComp()
-  if not comp then return "slide-comp-failed" end
+  local function wait(sec)
+    if bmd and bmd.wait then bmd.wait(sec) else os.execute("sleep " .. tostring(sec)) end
+  end
+  local function refetchCopy()
+    for _, it in ipairs(tl:GetItemListInTrack("video", cTrack) or {}) do
+      if it:GetStart() == from then return it end
+    end
+    return copy
+  end
+  local function abortSlide(reason, detail)
+    pcall(function() tl:DeleteClips({ refetchCopy() }) end)
+    if detail then out("SLIDE_ERR", detail) end
+    return reason
+  end
+  -- Resolve won't add a Fusion comp to a newly appended clip straight away (often ~1.5s later),
+  -- so retry briefly until the clip is ready.
+  local comp = nil
+  for attempt = 1, 20 do
+    comp = copy:AddFusionComp() or copy:GetFusionCompByIndex(1)
+    if comp then break end
+    wait(0.25)
+    copy = refetchCopy()
+  end
+  if not comp then
+    local page = tostring(resolve:GetCurrentPage() or "?")
+    local ctype = tostring(footage:GetMediaPoolItem():GetClipProperty("Type") or "?")
+    local cname = tostring(footage:GetName() or "?")
+    return abortSlide(page ~= "edit" and page ~= "fusion" and "slide-wrong-page" or "slide-comp-failed", "AddFusionComp nil after retries (page=" .. page .. ", type=" .. ctype .. ", clip=" .. cname .. ")")
+  end
   comp:Lock()
-  local mi, mo = comp:FindTool("MediaIn1"), comp:FindTool("MediaOut1")
+  local mi = comp:FindTool("MediaIn1") or (comp:GetToolList(false, "MediaIn") or {})[1]
+  local mo = comp:FindTool("MediaOut1") or (comp:GetToolList(false, "MediaOut") or {})[1]
   local tr = comp:AddTool("Transform", 1, 1)
+  if not mi or not mo or not tr then
+    comp:Unlock()
+    return abortSlide("slide-comp-failed", "missing Fusion tools (mi=" .. tostring(mi ~= nil) .. ", mo=" .. tostring(mo ~= nil) .. ", tr=" .. tostring(tr ~= nil) .. ")")
+  end
   tr.Input = mi.Output
   mo.Input = tr.Output
   tr:AddModifier("Center", "XYPath")
@@ -179,7 +210,13 @@ local function slideUnder(tl, panel, pTrack)
     tr.Center[rs + math.floor((at - from) * (re - rs) / span * 100 + 0.5) / 100] = { k[2], 0.5 }
   end
   comp:Unlock()
-  if not comp:Save(os.getenv("MGM_COMP")) or not copy:ImportFusionComp(os.getenv("MGM_COMP")) then return "slide-comp-failed" end
+  local compPath = os.getenv("MGM_COMP")
+  if not comp:Save(compPath) then
+    return abortSlide("slide-save-failed", "comp:Save failed for " .. tostring(compPath))
+  end
+  if not copy:ImportFusionComp(compPath) then
+    return abortSlide("slide-import-failed", "ImportFusionComp failed for " .. tostring(compPath))
+  end
   return "ok"
 end
 -- Any slide copies under a panel (on tracks below it, starting where it starts), removed so a new one can be made.
@@ -582,7 +619,10 @@ const REASONS = {
   "slide-footage-changes": "The footage under it changes before the panel ends, so it wasn't slid.",
   "slide-no-track": "There's no free track between the footage and the panel, so it wasn't slid.",
   "slide-copy-failed": "Resolve couldn't copy the footage to slide it.",
-  "slide-comp-failed": "Resolve couldn't add the slide's Fusion composition.",
+  "slide-wrong-page": "Switch Resolve to the Edit page so it can add the slide's Fusion composition.",
+  "slide-comp-failed": "Resolve couldn't add the slide's Fusion composition (check that the clip under it isn't a compound/multicam clip).",
+  "slide-save-failed": "Resolve couldn't save the temporary Fusion composition for the footage slide.",
+  "slide-import-failed": "Resolve couldn't import the slide's Fusion composition onto the copied clip.",
   "no-track": "Resolve couldn't add a track for it.",
   "no-answer": "Resolve didn't answer. Press play in Resolve for a moment (after it's opened it can stay quiet until the timeline is used), then try again.",
   error: "Resolve didn't answer.",
@@ -600,7 +640,7 @@ const fuscript = async (script, env = {}, timeout = 20_000) => {
     else if (key === "WORD") r.WORD.push(rest);
     else if (key === "UNTRANSCRIBED") (r.UNTRANSCRIBED ??= []).push(rest);
     else if (key === "CLIP") (r.CLIP ??= []).push(rest);
-    else if (["STATE", "PROJECT", "FOLDER", "TIMELINE", "FPS", "START", "PLAYHEAD", "REMOVED", "PLACED", "REPLACED", "HIDDEN", "SLID", "CLIPS", "MARKIN", "MARKOUT", "TRANSCRIBED", "SIZE", "MARKED", "DONE"].includes(key)) r[key] = rest;
+    else if (["STATE", "PROJECT", "FOLDER", "TIMELINE", "FPS", "START", "PLAYHEAD", "REMOVED", "PLACED", "REPLACED", "HIDDEN", "SLID", "SLIDE_ERR", "CLIPS", "MARKIN", "MARKOUT", "TRANSCRIBED", "SIZE", "MARKED", "DONE"].includes(key)) r[key] = rest;
   }
   return r;
 };
@@ -762,10 +802,18 @@ export const resolveGoTo = async (timeline, frame) => {
 /** Replace this clip (the timeline check): `file`'s clip in the open project's media pool takes `newer` instead, wherever
  * it's used, fitted as Replace earlier versions fits clips, its footage slides remade (`slide`). Nothing is imported or
  * placed. → { ok, reason, replaced: { count, uses, cut, was } }. */
+const realTmpDir = () => {
+  try {
+    return fs.realpathSync(os.tmpdir());
+  } catch {
+    return os.tmpdir();
+  }
+};
+
 export const resolveReplaceClip = async (file, newer, slide = null, moments = []) => {
   if (!fs.existsSync(FUSCRIPT)) return shape("not-installed");
   if (!(await running())) return shape("not-running");
-  const comp = path.join(os.tmpdir(), `mgm-slide-${process.pid}-${Date.now()}.comp`);
+  const comp = path.join(realTmpDir(), `mgm-slide-${process.pid}-${Date.now()}.comp`);
   try {
     const r = await fuscript(ADD, {
       MGM_FILE: newer,
@@ -819,7 +867,7 @@ export const resolveStatus = async () => {
 export const addToResolve = async (file, target, place, earlier = [], slide = null, markers = null) => {
   if (!fs.existsSync(FUSCRIPT)) return shape("not-installed");
   if (!(await running())) return shape("not-running");
-  const comp = path.join(os.tmpdir(), `mgm-slide-${process.pid}-${Date.now()}.comp`);
+  const comp = path.join(realTmpDir(), `mgm-slide-${process.pid}-${Date.now()}.comp`);
   try {
     const r = await fuscript(ADD, {
       MGM_FILE: file,
@@ -839,7 +887,10 @@ export const addToResolve = async (file, target, place, earlier = [], slide = nu
     const out = shape(r.STATE?.[0] ?? "error", r);
     const withMarks = (x) => (r.MARKED ? { ...x, marked: Number(r.MARKED[0]) || 0 } : x);
     // The footage slide, if one was made or remade: how many, or why not.
-    const slid = r.SLID ? (r.SLID[0] === "ok" ? { slid: Number(r.SLID[1]) || 1 } : { slideReason: REASONS[r.SLID[0]] ?? REASONS.error }) : {};
+    const slideDetail = r.SLIDE_ERR?.[0];
+    if (slideDetail) console.error(`Resolve footage slide detail: ${slideDetail}`);
+    const baseReason = r.SLID ? (REASONS[r.SLID[0]] ?? REASONS.error) : "";
+    const slid = r.SLID ? (r.SLID[0] === "ok" ? { slid: Number(r.SLID[1]) || 1 } : { slideReason: slideDetail ? `${baseReason} [${slideDetail}]` : baseReason }) : {};
     // Replaced, and placed too if the timeline it was to go on didn't use it yet.
     const replaced = out.ok && r.REPLACED ? (([count, uses, cut, was]) => ({ replaced: { count: Number(count), uses: Number(uses), cut: Number(cut), was } }))(r.REPLACED) : {};
     if (!out.ok || !place || (r.REPLACED && !r.PLACED)) return withMarks({ ...out, ...replaced, ...slid });

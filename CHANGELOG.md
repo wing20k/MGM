@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Five **Lower third** styles (*Accent bar*, *Two-tone* with matched-width plates, *Modern card*, *Editorial line*, and classic *Solid block*) plus Left/Right alignment
+- **Side panel** *No panel (over footage)* mode for floating bullets directly over video with configurable text edge/shadow
+- Fresh neutral default studio colour palette (**Midnight, Ocean, Emerald, Terracotta, Ochre, Indigo, Berry, Graphite, Sand, Black, White**)
+- Fixed-size **Settings** modal with left-sidebar navigation (**Brands**, **Export**, **Team Folder**, **Integrations**) and a clean **DaVinci Resolve** integration checkbox
+
+### Improved
+- Moved **Settings** to a right-side cog (`⚙`) icon so **Recent decks…** stays in its original position
+- Always-visible **Width** slider on the **Side panel** and **Lower third** Stage cards
+- Separated **Preview** and fixed-height scrollable **Timeline** panels so adding tracks never resizes the preview
+- Click-to-play/pause on the preview canvas and live timeline scrubbing during playback
+- Faster exports via parallel Chrome worker startup, per-worker preparation, and single-tick settled frame capture
+
+### Fixed
+- **Text** graphic width measurement and right-edge clipping caused by passing CSS `var(...)` fonts to Canvas 2D (also fixed in Extras, Maps, and Slide Rebuilder copy)
+- **Callout** *Fit box to text*, pinned extras, and *Move and size* selectors updated from legacy `.__remotion-player` to `.mgm-player`
+- **Callout** label reveals (*Rises in*, *Opens from a line*, *Draws on*) across all five label styles, plus `transformOrigin` for plain Extras
+- Dev-mode export harness path (`/render.html` → `./render.tsx`) so exports work cleanly under Vite dev server as well as production builds
+- DaVinci Resolve **Slide the footage** Fusion composition retry loop (`bmd.wait`) so newly copied timeline clips settle before `AddFusionComp()` is called
+
 ## 0.1.0
 
 Initial public open-source (MIT) release of Motion Graphics Maker:

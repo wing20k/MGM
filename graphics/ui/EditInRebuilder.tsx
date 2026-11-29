@@ -2,7 +2,7 @@
 // with its pieces where they are and its timings as steps. The graphic stays as it was.
 import React, { useMemo, useState } from "react";
 import { canRebuild, type Measure, type Rebuildable, rebuildLeavesOut, rebuildLonger, rebuildOf } from "../src/mgm/asRebuilt";
-import { FONT_SANS } from "../src/mgm/shared";
+import { fontSans } from "../src/mgm/shared";
 import type { FullSlideProps } from "../src/mgm/templates";
 import { remadeAt, remadePics, slidePlan } from "../src/mgm/templates";
 import { isMapSrc } from "../src/mgm/mapSrc";
@@ -25,7 +25,7 @@ const measured = async (): Promise<Measure> => {
   await document.fonts.ready;
   const g = document.createElement("canvas").getContext("2d")!;
   const font = (size: number, weight: number, italic?: boolean) => {
-    g.font = `${italic ? "italic " : ""}${weight} ${size}px ${FONT_SANS}`;
+    g.font = `${italic ? "italic " : ""}${weight} ${size}px ${fontSans()}`;
   };
   return {
     lines: (text, width, size, weight, italic) => {

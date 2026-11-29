@@ -9,7 +9,7 @@ Runs completely locally on your Mac with zero cloud accounts, zero subscription 
 - **18 ready-to-use graphic types** for teaching, research, and institutional video — from lower thirds and side panels to animated charts, timelines, maps, Slide Rebuilder, and sandboxed AI-assisted Custom graphics.
 - **Multi-Brand Profiles** (`Settings › Brands`) — configure your institution's colours (with automatic WCAG contrast ink), typography (bundled open-source **Source Sans 3** + **Source Serif 4**, or upload your own `.woff2` / `.ttf` / `.otf` fonts), generated Gradient/Solid or custom backgrounds, optional corner watermark, and auto-measured logos. Share your brand with colleagues as a single `.mgmbrand.zip` **Brand Pack**.
 - **Broadcast & web exports** — ProRes 4444 (with alpha transparency for overlays), ProRes 422 HQ (full-screen graphics), H.264 MP4 (small review/web files), and full-resolution PNG stills, all in 4K or 1080p, Rec.709 tagged, and versioned safely (`_v01`, `_v02`… — never overwriting files).
-- **Works with any NLE** — ProRes `.mov`, H.264 `.mp4`, and PNG stills drop straight into Premiere Pro, Final Cut Pro, Avid, or DaVinci Resolve. Optional **DaVinci Resolve Studio** integration (auto-detected, or disable cleanly in Settings) adds one-click media pool import, timeline placement, marker/transcript timing, and round-trip editing.
+- **Works with any NLE** — ProRes `.mov`, H.264 `.mp4`, and PNG stills drop straight into Premiere Pro, Final Cut Pro, Avid, or DaVinci Resolve. Optional **DaVinci Resolve Studio** integration (toggle on/off in `Settings › Integrations`) adds one-click media pool import, timeline placement, footage sliding, marker/transcript timing, and round-trip editing.
 - **Optional Team Folder** — point Settings to any synced folder (SharePoint/OneDrive, Google Drive, Dropbox, or SMB/NAS) to share Brand Profiles, Team Templates, and Team Graphics across your team. Leave unset for clean solo mode.
 - **PowerPoint, Keynote & PDF imports** — drop a `.pptx`, `.key`, or `.pdf` straight onto the window to import slides, extract charts/tables, or rebuild static slides into animated scenes.
 
@@ -17,9 +17,9 @@ Runs completely locally on your Mac with zero cloud accounts, zero subscription 
 
 | Group | Graphic | What it makes |
 | --- | --- | --- |
-| **Words** | **Side panel** | Animated bullets or swapping pictures on a left/right panel over footage (ProRes 4444) |
+| **Words** | **Side panel** | Animated bullets or swapping pictures on a left/right panel — or floating directly over footage with no bar (ProRes 4444) |
 | | **Pop-up box** | Centred or placed callout box with timed lines over footage (ProRes 4444) |
-| | **Lower third** | Speaker name and two lines with automatic fit checking (ProRes 4444) |
+| | **Lower third** | Speaker name and two lines in 5 styles (*Accent bar*, *Two-tone*, *Modern card*, *Editorial line*, *Solid block*), left or right aligned, with automatic fit checking (ProRes 4444) |
 | | **Quote** | Full-screen, side-panel, or floating box quote with attribution |
 | | **Text** | Typographic titles, kinetic word reveals, labels, and closing cards |
 | | **Callout** | Arrows, boxes, spotlights, labels, and hand-drawn annotations over footage |

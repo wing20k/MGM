@@ -4,7 +4,7 @@ Motion Graphics Maker ships with a clean **Default Neutral** palette and open-so
 
 ## Creating Your Institution's Brand Profile
 
-1. Click **Settings…** in the top bar and stay on the **Brands** tab.
+1. Click the **Settings** cog (`⚙`) in the top-right bar and stay on the **Brands** section.
 2. Click **+ New brand profile** (or **Duplicate & edit** on Default Neutral).
 3. **Brand name & support contact:** Enter your institution or faculty name (e.g., *University of Example*). The optional support contact appears in the **Version › Copy debug info** menu so editors know who to contact for help.
 4. **Brand colours (up to 16 swatches):**
@@ -34,7 +34,7 @@ To distribute your institution's brand to colleagues who don't share a Team Fold
 If your media team uses **SharePoint / OneDrive**, **Google Drive**, **Dropbox**, or a mounted **SMB/NAS** share:
 
 1. Create an empty folder inside your synced team drive (e.g. `MotionGraphicsMaker-Team`).
-2. Each editor opens **Settings › Team Folder**, clicks **Choose…**, selects that folder, and clicks **Save Team Folder**.
+2. Each editor opens **Settings › Team Folder**, clicks **Choose…**, selects that folder, optionally enters a **Team support contact** (shown in **Version › Copy debug info**), and clicks **Save Team settings**.
 
 Once configured, three things sync automatically across the team:
 

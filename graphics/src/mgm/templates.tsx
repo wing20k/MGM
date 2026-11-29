@@ -6,7 +6,8 @@ import { joinFilters, lookAt, lookSize, type PictureLook, shapeShadow, TintFilte
 import { isMapSrc, mapHasShadow, mapNaturalSize } from "./mapSrc";
 import React, { useEffect, useRef, useState } from "react";
 import { AbsoluteFill, continueRender, delayRender, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
-import { accentOf, type Animation, BrandFill, colourById, type CommonProps, edgeOfText, type TextEdge, inkOf, exitRamp, fitText, FONT_SANS, FONT_SERIF, EASE_IN_OUT, EASE_OUT, hasIn, hasOut, moves, ramp, textLines, useNaturalSizes, cropView } from "./shared";
+import { accentOf, type Animation, BRAND_BLACK, BrandFill, colourById, type CommonProps, edgeOfText, type TextEdge, inkA, inkOf, onWhite, exitRamp, fitText, FONT_SANS, FONT_SERIF, EASE_IN_OUT, EASE_OUT, hasIn, hasOut, moves, ramp, textLines, useNaturalSizes, cropView } from "./shared";
+import { shiftHex } from "../brand";
 import { type Beat, hasMarks, itemAt, itemBeat, itemLeft, listTimes, markedAt, outBeat, short, useBeats } from "./beats";
 import { type ItemMoves, itemGoneAt, itemMoveStyle, itemOutTimes } from "./itemMoves";
 import { type Callout, CALLOUT_KINDS, CalloutLayer, calloutsInCrop, calloutSpan, zoomStyle } from "./callouts";
@@ -22,9 +23,11 @@ const useUnits = () => {
 /* Side panel: bullets, and images, on a full-height panel.             */
 /* ------------------------------------------------------------------ */
 
-export type SidePanelProps = CommonProps & {
+export type SidePanelProps = CommonProps & TextEdge & {
   side: "left" | "right";
   widthPct: number;
+  // "panel" (if unset): bullets on the coloured side panel. "footage": floating bullets with no bar over video.
+  backdrop?: "panel" | "footage";
   bullets: string[];
   bulletStyle: BulletStyle;
   stagger: number;
@@ -100,10 +103,10 @@ export const headingFit = (heading: string, textW: number, height: number, u: nu
 };
 
 /** A heading and its rule, as `headingFit` measures them, over bullets `size` px (their gap is `size` × 0.8). */
-export const WordsHeading: React.FC<{ heading: string; headSize: number; ruleW: number; size: number; u: number; ink: string; opacity?: number; rise?: number }> = ({ heading, headSize, ruleW, size, u, ink, opacity = 1, rise = 0 }) => (
+export const WordsHeading: React.FC<{ heading: string; headSize: number; ruleW: number; size: number; u: number; ink: string; opacity?: number; rise?: number; ruleStyle?: React.CSSProperties }> = ({ heading, headSize, ruleW, size, u, ink, opacity = 1, rise = 0, ruleStyle }) => (
   <div style={{ opacity, translate: `0 ${rise}px`, marginBottom: headSize * 0.75 - size * 0.8 }}>
     <div style={{ fontSize: headSize, fontWeight: 700, lineHeight: 1.15, textWrap: "balance" } as React.CSSProperties}>{heading}</div>
-    <div style={{ width: 90 * u, height: ruleW, marginTop: headSize * 0.45, background: ink, opacity: 0.85 }} />
+    <div style={{ width: 90 * u, height: ruleW, marginTop: headSize * 0.45, background: ink, opacity: 0.85, ...ruleStyle }} />
   </div>
 );
 
@@ -214,8 +217,11 @@ export const SidePanel: React.FC<SidePanelProps> = (p) => {
   const images = p.panelImages ?? [];
   const natural = useNaturalSizes(images.map((src) => `${p.assetBase}${src}`));
   const { panelW, pad, heading, headSize, ruleW, bullets, slot, size, slotTop, imageBox: moveBox, bulletBox } = sidePanelPlaces(p, natural, width, height);
+  const footage = p.backdrop === "footage";
   const { enter, exit } = moves(frame, fps, durationInFrames, p.animation);
-  const offset = (1 - enter + exit) * panelW * (p.side === "left" ? -1 : 1);
+  const offset = footage ? 0 : (1 - enter + exit) * panelW * (p.side === "left" ? -1 : 1);
+  const outOpacity = footage ? 1 - exit : 1;
+  const { words: wordsEdge, shapes: shapesEdge } = footage ? edgeOfText(p, size) : { words: {}, shapes: {} };
   const firstDelay = p.firstDelay ?? 0.5;
 
   const marker = images.length ? "" : p.bulletStyle;
@@ -370,10 +376,11 @@ export const SidePanel: React.FC<SidePanelProps> = (p) => {
           bottom: 0,
           width: panelW,
           [p.side]: 0,
-          translate: `${offset}px 0`,
+          translate: offset ? `${offset}px 0` : undefined,
+          opacity: outOpacity,
         }}
       >
-        <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} />
+        {!footage && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} />}
         <TintFilters hexes={images.map((src, i) => tintHex(lookAt(p.panelLooks, i, src), p.colour))} />
         <div
           style={{
@@ -388,11 +395,12 @@ export const SidePanel: React.FC<SidePanelProps> = (p) => {
             fontSize: size,
             lineHeight: 1.2,
             color: inkOf(p.colour),
+            ...wordsEdge,
             // Moving bullets don't go past the panel's sides.
-            clipPath: bulletMove ? `inset(${-height}px 0 ${-height}px 0)` : undefined,
+            clipPath: bulletMove && !footage ? `inset(${-height}px 0 ${-height}px 0)` : undefined,
           }}
         >
-          {heading && <WordsHeading heading={heading} headSize={headSize} ruleW={ruleW} size={size} u={u} ink={inkOf(p.colour)} opacity={headIn} rise={(1 - headIn) * 16 * u} />}
+          {heading && <WordsHeading heading={heading} headSize={headSize} ruleW={ruleW} size={size} u={u} ink={inkOf(p.colour)} opacity={headIn} rise={(1 - headIn) * 16 * u} ruleStyle={shapesEdge} />}
           {bullets.map(bulletEl)}
           {slot && (
             // Clipped at the panel's edges, for images sliding across; the shadow still shows.
@@ -564,25 +572,40 @@ export const PopupBox: React.FC<PopupBoxProps> = (p) => {
 };
 
 /* ------------------------------------------------------------------ */
-/* Lower third: slides on from the left, text appears, all slides off. */
+/* Lower third: five styles (Accent bar, Two-tone, Modern card,        */
+/* Editorial line, and classic Solid block), left or right aligned.   */
 /* ------------------------------------------------------------------ */
+
+export type LowerThirdStyle = "bar" | "split" | "pill" | "minimal" | "classic";
+
+export const LOWER_THIRD_STYLES: [LowerThirdStyle, string][] = [
+  ["bar", "Accent bar"],
+  ["split", "Two-tone"],
+  ["pill", "Modern card"],
+  ["minimal", "Editorial line"],
+  ["classic", "Solid block"],
+];
 
 export type LowerThirdProps = CommonProps & {
   name: string;
   line1: string;
   line2: string;
   widthPct: number;
+  style?: LowerThirdStyle;
+  side?: "left" | "right";
   animation?: Animation;
 };
 
 /** A lower third's panel and text sizes. Its lines don't wrap, so the form checks they fit `textW`. */
-export const lowerThirdSizes = (p: Pick<LowerThirdProps, "name" | "line1" | "line2" | "widthPct" | "textScale">, width: number) => {
+export const lowerThirdSizes = (p: Pick<LowerThirdProps, "name" | "line1" | "line2" | "widthPct" | "textScale" | "style">, width: number) => {
   const u = width / 1920;
+  const style: LowerThirdStyle = p.style ?? "classic";
   const boxW = Math.round((width * p.widthPct) / 100);
-  const padL = 83 * u;
-  const textW = boxW - padL - 40 * u;
-  const nameSize = fitText([p.name], textW, 70 * u, 58 * u * p.textScale, { lineHeight: 1 });
-  const subSize = fitText([p.line1 || " ", p.line2 || " "], textW, 2 * 48 * u, 41 * u * p.textScale, {
+  const padL = (style === "classic" ? 83 : style === "minimal" ? 12 : style === "bar" ? 38 : 34) * u;
+  const padR = (style === "classic" ? 40 : style === "minimal" ? 12 : 34) * u;
+  const textW = Math.max(120 * u, boxW - padL - padR);
+  const nameSize = fitText([p.name], textW, 70 * u, (style === "classic" ? 58 : 54) * u * p.textScale, { lineHeight: 1 });
+  const subSize = fitText([p.line1 || " ", p.line2 || " "], textW, 2 * 48 * u, (style === "classic" ? 41 : 34) * u * p.textScale, {
     lineHeight: 1.1,
     gapEm: 0,
   });
@@ -591,45 +614,362 @@ export const lowerThirdSizes = (p: Pick<LowerThirdProps, "name" | "line1" | "lin
 
 export const LowerThird: React.FC<LowerThirdProps> = (p) => {
   const { frame, fps, width, height, durationInFrames, u } = useUnits();
+  const style: LowerThirdStyle = p.style ?? "classic";
+  const side = p.side ?? "left";
+  const right = side === "right";
+  const dir = right ? 1 : -1;
   const { boxW, padL, nameSize, subSize } = lowerThirdSizes(p, width);
   const { enter, exit } = moves(frame, fps, durationInFrames, p.animation);
-  const offset = -(1 - enter + exit) * boxW;
   const subs = [p.line1, p.line2].filter((l) => l.trim());
-  const textAt = (i: number) => itemAt(p.itemTimes, `line:${i}`, 0.45 + i * 0.12);
+  const textAt = (i: number) => itemAt(p.itemTimes, `line:${i}`, (style === "classic" ? 0.45 : 0.32) + i * 0.12);
   useBeats([
     ...[p.name || "Name", ...subs].map((t, i): Beat => ({ at: textAt(i), label: short(t), kind: "item", ...itemBeat(p.itemTimes, `line:${i}`) })),
     ...outBeat(durationInFrames, fps, p.animation),
   ]);
 
+  const hex = colourById(p.colour).hex;
+  const ink = inkOf(p.colour);
+  const light = onWhite(p.colour);
+  const lineOpacity = (i: number) => ramp(frame, fps, textAt(i), 0.38) * itemLeft(p.itemTimes, `line:${i}`, frame, fps);
+  const safeX = Math.round(96 * u);
+  const safeBottom = Math.round(height * 0.065);
+  const animIn = hasIn(p.animation);
+  const animOut = hasOut(p.animation);
+  const outFade = 1 - exit;
+
+  if (style === "bar") {
+    const barIn = animIn ? ramp(frame, fps, 0, 0.28) : 1;
+    const barOut = animOut ? exitRamp(frame, fps, durationInFrames, 0.35) : 0;
+    const plateIn = animIn ? ramp(frame, fps, 0.14, 0.42) : 1;
+    const plateOut = animOut ? exitRamp(frame, fps, durationInFrames, 0.48) : 0;
+    const plateOpen = Math.max(0, Math.min(1, plateIn * (1 - plateOut)));
+    const barScale = Math.max(0, Math.min(1, barIn * (1 - barOut)));
+    const darkPlate = hex.toLowerCase() !== "#000000";
+    const cardBg = darkPlate ? "rgba(15, 19, 26, 0.86)" : "rgba(255, 255, 255, 0.94)";
+    const cardInk = darkPlate ? "#FFFFFF" : BRAND_BLACK;
+    const cardSub = darkPlate ? "rgba(255, 255, 255, 0.8)" : "rgba(28, 30, 33, 0.78)";
+    const barW = 10 * u;
+    const clip = right
+      ? `inset(0 0 0 ${(1 - plateOpen) * 100}%)`
+      : `inset(0 ${(1 - plateOpen) * 100}% 0 0)`;
+    return (
+      <AbsoluteFill>
+        <div
+          style={{
+            position: "absolute",
+            [side]: safeX,
+            bottom: safeBottom,
+            maxWidth: boxW,
+            display: "flex",
+            flexDirection: right ? "row-reverse" : "row",
+            alignItems: "stretch",
+            filter: `drop-shadow(0 ${12 * u}px ${28 * u}px rgba(0,0,0,0.34))`,
+          }}
+        >
+          <div
+            style={{
+              width: barW,
+              flex: "none",
+              backgroundColor: hex,
+              borderRadius: `${3 * u}px`,
+              transform: `scaleY(${barScale})`,
+              transformOrigin: "center",
+            }}
+          />
+          <div
+            style={{
+              backgroundColor: cardBg,
+              border: `1px solid ${darkPlate ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.08)"}`,
+              borderLeft: right ? undefined : "none",
+              borderRight: right ? "none" : undefined,
+              borderRadius: right ? `${10 * u}px 0 0 ${10 * u}px` : `0 ${10 * u}px ${10 * u}px 0`,
+              padding: `${20 * u}px ${34 * u}px ${22 * u}px ${28 * u}px`,
+              clipPath: clip,
+              fontFamily: FONT_SANS,
+              color: cardInk,
+              textAlign: right ? "right" : "left",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              minWidth: Math.min(boxW - barW, 380 * u),
+            }}
+          >
+            {[p.name, ...subs].map((t, i) => {
+              const o = lineOpacity(i);
+              return (
+                <div
+                  key={i}
+                  style={{
+                    fontSize: i === 0 ? nameSize : subSize,
+                    fontWeight: i === 0 ? 700 : 400,
+                    lineHeight: i === 0 ? 1.15 : 1.18,
+                    marginTop: i === 1 ? 4 * u : 0,
+                    color: i === 0 ? cardInk : cardSub,
+                    opacity: o * outFade,
+                    translate: `${(1 - o) * 14 * u * dir}px 0`,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (style === "split") {
+    const topOpen = (animIn ? ramp(frame, fps, 0, 0.42) : 1) * (1 - exit);
+    const botOpen = (animIn ? ramp(frame, fps, 0.14, 0.42) : 1) * (1 - exit);
+    const wipe = (v: number) => (right ? `inset(0 0 0 ${(1 - v) * 100}%)` : `inset(0 ${(1 - v) * 100}% 0 0)`);
+    const subBg = light ? BRAND_BLACK : "#FFFFFF";
+    const subInk = light ? "#FFFFFF" : BRAND_BLACK;
+    return (
+      <AbsoluteFill>
+        <div
+          style={{
+            position: "absolute",
+            [side]: safeX,
+            bottom: safeBottom,
+            width: "fit-content",
+            maxWidth: boxW,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "stretch",
+            fontFamily: FONT_SANS,
+            filter: `drop-shadow(0 ${10 * u}px ${26 * u}px rgba(0,0,0,0.32))`,
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: hex,
+              color: ink,
+              padding: `${16 * u}px ${34 * u}px`,
+              clipPath: wipe(topOpen),
+              boxSizing: "border-box",
+              textAlign: right ? "right" : "left",
+            }}
+          >
+            <div
+              style={{
+                fontSize: nameSize,
+                fontWeight: 700,
+                lineHeight: 1.12,
+                opacity: lineOpacity(0),
+                translate: `${(1 - lineOpacity(0)) * 12 * u * dir}px 0`,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {p.name}
+            </div>
+          </div>
+          {subs.length > 0 && (
+            <div
+              style={{
+                backgroundColor: subBg,
+                color: subInk,
+                padding: `${12 * u}px ${34 * u}px ${14 * u}px`,
+                clipPath: wipe(botOpen),
+                boxSizing: "border-box",
+                textAlign: right ? "right" : "left",
+              }}
+            >
+              {subs.map((t, k) => {
+                const o = lineOpacity(k + 1);
+                return (
+                  <div
+                    key={k}
+                    style={{
+                      fontSize: subSize,
+                      fontWeight: 500,
+                      lineHeight: 1.2,
+                      opacity: o,
+                      translate: `${(1 - o) * 12 * u * dir}px 0`,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {t}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (style === "pill") {
+    const rise = (1 - enter) * 28 * u + exit * 20 * u;
+    const alpha = enter * outFade;
+    const bg = light
+      ? `linear-gradient(135deg, ${shiftHex(hex, 0.03)} 0%, ${hex} 65%, ${shiftHex(hex, -0.05)} 100%)`
+      : `linear-gradient(135deg, ${shiftHex(hex, 0.08)} 0%, ${hex} 60%, ${shiftHex(hex, -0.08)} 100%)`;
+    return (
+      <AbsoluteFill>
+        <div
+          style={{
+            position: "absolute",
+            [side]: safeX,
+            bottom: safeBottom,
+            maxWidth: boxW,
+            padding: `${22 * u}px ${38 * u}px ${24 * u}px`,
+            borderRadius: `${18 * u}px`,
+            background: bg,
+            border: `1px solid ${inkA(p.colour, 0.18)}`,
+            boxShadow: `0 ${16 * u}px ${38 * u}px rgba(0,0,0,0.34)`,
+            opacity: alpha,
+            translate: `0 ${rise}px`,
+            fontFamily: FONT_SANS,
+            color: ink,
+            textAlign: right ? "right" : "left",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+          }}
+        >
+          {[p.name, ...subs].map((t, i) => {
+            const o = lineOpacity(i);
+            return (
+              <div
+                key={i}
+                style={{
+                  fontSize: i === 0 ? nameSize : subSize,
+                  fontWeight: i === 0 ? 700 : 400,
+                  lineHeight: i === 0 ? 1.15 : 1.18,
+                  marginTop: i === 1 ? 5 * u : 0,
+                  opacity: (i === 0 ? 1 : 0.86) * o,
+                  translate: `0 ${(1 - o) * 10 * u}px`,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {t}
+              </div>
+            );
+          })}
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  if (style === "minimal") {
+    const ruleIn = animIn ? ramp(frame, fps, 0, 0.4) : 1;
+    const ruleOut = animOut ? exitRamp(frame, fps, durationInFrames, 0.4) : 0;
+    const ruleScale = Math.max(0, Math.min(1, ruleIn * (1 - ruleOut)));
+    const textCol = light ? BRAND_BLACK : "#FFFFFF";
+    const ruleCol = light ? BRAND_BLACK : hex;
+    const shadow = light
+      ? `0 ${2 * u}px ${14 * u}px rgba(255,255,255,0.65)`
+      : `0 ${2 * u}px ${16 * u}px rgba(0,0,0,0.75), 0 0 ${6 * u}px rgba(0,0,0,0.55)`;
+    const nameO = lineOpacity(0);
+    return (
+      <AbsoluteFill>
+        <div
+          style={{
+            position: "absolute",
+            [side]: safeX,
+            bottom: safeBottom,
+            maxWidth: boxW,
+            fontFamily: FONT_SANS,
+            color: textCol,
+            textAlign: right ? "right" : "left",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: right ? "flex-end" : "flex-start",
+            opacity: outFade,
+          }}
+        >
+          <div style={{ overflow: "hidden", padding: `0 ${4 * u}px ${6 * u}px` }}>
+            <div
+              style={{
+                fontSize: nameSize,
+                fontWeight: 700,
+                lineHeight: 1.12,
+                textShadow: shadow,
+                opacity: nameO,
+                translate: `0 ${(1 - nameO) * 28 * u}px`,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {p.name}
+            </div>
+          </div>
+          <div
+            style={{
+              width: "100%",
+              minWidth: Math.min(boxW, 240 * u),
+              height: 4 * u,
+              backgroundColor: ruleCol,
+              borderRadius: 2 * u,
+              boxShadow: `0 ${2 * u}px ${10 * u}px rgba(0,0,0,0.35)`,
+              transform: `scaleX(${ruleScale})`,
+              transformOrigin: right ? "right center" : "left center",
+            }}
+          />
+          {subs.length > 0 && (
+            <div style={{ overflow: "hidden", padding: `${8 * u}px ${4 * u}px 0` }}>
+              {subs.map((t, k) => {
+                const o = lineOpacity(k + 1);
+                return (
+                  <div
+                    key={k}
+                    style={{
+                      fontSize: subSize,
+                      fontWeight: 500,
+                      lineHeight: 1.2,
+                      textShadow: shadow,
+                      opacity: o * 0.92,
+                      translate: `0 ${(1 - o) * -22 * u}px`,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {t}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </AbsoluteFill>
+    );
+  }
+
+  // "classic": solid full-bleed sliding block with editorial serif text.
+  const offset = (1 - enter + exit) * boxW * dir;
   return (
     <AbsoluteFill>
       <div
         style={{
           position: "absolute",
-          left: 0,
+          [side]: 0,
           bottom: Math.round(height * 0.05),
           width: boxW,
           minHeight: 120 * u,
-          padding: `${20 * u}px ${40 * u}px ${24 * u}px ${padL}px`,
-          backgroundColor: colourById(p.colour).hex,
+          padding: right
+            ? `${20 * u}px ${padL}px ${24 * u}px ${40 * u}px`
+            : `${20 * u}px ${40 * u}px ${24 * u}px ${padL}px`,
+          backgroundColor: hex,
           translate: `${offset}px 0`,
           fontFamily: FONT_SERIF,
-          color: inkOf(p.colour),
+          color: ink,
+          textAlign: right ? "right" : "left",
           display: "flex",
           flexDirection: "column",
           justifyContent: "center",
         }}
       >
         {[p.name, ...subs].map((t, i) => {
-          const o = ramp(frame, fps, textAt(i), 0.4);
+          const o = lineOpacity(i);
           return (
             <div
               key={i}
               style={{
                 fontSize: i === 0 ? nameSize : subSize,
                 lineHeight: i === 0 ? 1.15 : 1.12,
-                opacity: o * itemLeft(p.itemTimes, `line:${i}`, frame, fps),
-                translate: `${(1 - o) * -16 * u}px 0`,
+                opacity: o,
+                translate: `${(1 - o) * 16 * u * dir}px 0`,
                 whiteSpace: "nowrap",
               }}
             >

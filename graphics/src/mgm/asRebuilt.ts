@@ -117,12 +117,15 @@ export const sidePanelAsRebuilt = (p: SidePanelProps, natural: Size[], m: Measur
   const side: Side = left ? "left" : "right";
   const all: string[] = [];
 
-  // The panel: the background picture anchored to its bottom-right, as BrandFill draws it.
-  const panel = p.backgroundStyle === "solid"
-    ? piece("panel", { kind: "shape", shape: "rect", fill: colourById(p.colour).hex, line: null }, at({ x: 0, y: 0, w: panelW, h: H }))
-    : piece("panel", { kind: "picture", src: bgImageUrl("", p.colour, p.backgroundStyle), crop: { t: 0, r: 0, b: 0, l: r4(1 - panelW / W) } }, at({ x: 0, y: 0, w: panelW, h: H }));
-  all.push(panel);
-  if (hasIn(p.animation)) step(panel, { move: "fly-in", from: side, at: 0, seconds: 0.6 });
+  // The panel: omitted when floating straight over footage with no bar.
+  const footage = p.backdrop === "footage";
+  if (!footage) {
+    const panel = p.backgroundStyle === "solid"
+      ? piece("panel", { kind: "shape", shape: "rect", fill: colourById(p.colour).hex, line: null }, at({ x: 0, y: 0, w: panelW, h: H }))
+      : piece("panel", { kind: "picture", src: bgImageUrl("", p.colour, p.backgroundStyle), crop: { t: 0, r: 0, b: 0, l: r4(1 - panelW / W) } }, at({ x: 0, y: 0, w: panelW, h: H }));
+    all.push(panel);
+    if (hasIn(p.animation)) step(panel, { move: "fly-in", from: side, at: 0, seconds: 0.6 });
+  }
 
   // The heading and its rule come in together.
   const fadeIn = (id: string, key: string, t: number, seconds = 0.45) => {
@@ -218,8 +221,8 @@ export const sidePanelAsRebuilt = (p: SidePanelProps, natural: Size[], m: Measur
     });
   }
 
-  // Everything goes with the panel, back off its side.
-  if (hasOut(p.animation)) for (const id of all) b.close(id, { move: "fly-out", to: side, at: end, seconds: 0.5 });
+  // Everything goes with the panel, back off its side (or fades out when floating over footage).
+  if (hasOut(p.animation)) for (const id of all) b.close(id, footage ? { move: "fade-out", at: end, seconds: 0.5 } : { move: "fly-out", to: side, at: end, seconds: 0.5 });
   const durationInSeconds = fitted(b, p.durationInSeconds);
 
   return {

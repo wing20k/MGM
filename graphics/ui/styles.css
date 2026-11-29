@@ -39,8 +39,9 @@ header {
   padding: 10px 20px;
   border-bottom: 1px solid var(--line);
 }
-.header-tools { display: flex; gap: 6px; }
+.header-tools { display: flex; align-items: center; gap: 6px; }
 .header-tools button { padding: 5px 10px; font-size: 13px; white-space: nowrap; }
+.header-tools button.settings-button { display: inline-flex; align-items: center; justify-content: center; padding: 5px 8px; }
 /* Between the two sets of buttons, so the right-hand ones never move. */
 .header-status { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .header-status .hint { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -96,8 +97,30 @@ aside > .error { margin: 0; }
 /* Header Brand switcher & Settings modal */
 .brand-switcher { width: auto; max-width: 180px; padding: 4px 8px; font-size: 13px; }
 .stage-wm { flex: none; margin: 0; font-size: 12px; gap: 4px; color: var(--muted); white-space: nowrap; }
-.settings-modal { gap: 12px; }
-.settings-pane { display: flex; flex-direction: column; gap: 6px; }
+.settings-modal { gap: 0; padding: 0; overflow: hidden; }
+.modal-body.settings-modal { width: min(940px, 94vw); height: min(680px, 86vh); max-height: 86vh; }
+.settings-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+.settings-head h3 { margin: 0; font-size: 16px; }
+.settings-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 185px minmax(0, 1fr); }
+.settings-nav { display: flex; flex-direction: column; gap: 4px; padding: 12px 10px; background: var(--panel-2); border-right: 1px solid var(--line); overflow-y: auto; }
+.settings-nav button { width: 100%; text-align: left; padding: 8px 12px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font-size: 13.5px; font-weight: 500; }
+.settings-nav button:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
+.settings-nav button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.settings-content { min-height: 0; overflow-y: auto; padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 8px; }
+.settings-pane { display: flex; flex-direction: column; gap: 8px; }
+.settings-pane-title { margin: 0 0 2px; font-size: 15px; font-weight: 650; color: var(--text); }
+.integration-list { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.integration-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); cursor: pointer; margin: 0; }
+.integration-item:hover { border-color: rgba(255, 255, 255, 0.22); }
+.integration-item input[type="checkbox"] { margin: 3px 0 0; width: 16px; height: 16px; flex: none; cursor: pointer; }
+.integration-meta { display: flex; flex-direction: column; gap: 3px; }
+.integration-meta strong { font-size: 14px; color: var(--text); }
+.integration-meta span { font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+@media (max-width: 720px) {
+  .settings-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .settings-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid var(--line); }
+  .settings-nav button { width: auto; white-space: nowrap; }
+}
 .brand-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .brand-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel-2); }
 .brand-card.on { border-color: var(--accent); }
@@ -378,8 +401,10 @@ main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .safe.title { inset: 5%; border-color: rgba(255, 214, 10, 0.85); }
 .safe span { position: absolute; top: 2px; left: 4px; font-size: 10px; color: rgba(255, 255, 255, 0.8); text-shadow: 0 0 2px #000; }
 .safe.title span { top: auto; bottom: 2px; color: rgba(255, 214, 10, 0.95); }
-/* The timeline under the preview takes its own height; the preview fits what's left. */
+/* The timeline sits in its own fixed-height panel under the preview so adding tracks never resizes the preview. */
 .beats-wrap { flex: none; width: 100%; }
+main > .beats-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+main > .beats-wrap .tl-rows { height: clamp(110px, 16vh, 168px); max-height: clamp(110px, 16vh, 168px); overflow-y: auto; }
 .beats-notes { flex: none; }
 .beats-notes:empty { display: none; }
 /* Set from playhead: a small button by a time box; the old value shows beside it for a moment. */

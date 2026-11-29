@@ -10,7 +10,7 @@ import { isOverlay } from "./graphicTypes.mjs";
 import { DEFAULT_ITEM_MOVES, type ItemMoves, itemMoveStyle } from "./itemMoves";
 import { shapePath } from "./shapes";
 import { type Callout, CalloutLayer, type LabelLook, labelColour, type LineEnd, type RevealStyle } from "./callouts";
-import { accentOf, type Animation, BehindContext, colourById, cropView, EASE_IN_OUT, FONT_SANS, hasOut, ramp, wrapText } from "./shared";
+import { accentOf, type Animation, BehindContext, colourById, cropView, EASE_IN_OUT, FONT_SANS, fontSans, hasOut, ramp, wrapText } from "./shared";
 import { MapSlot } from "./map";
 import { isMapSrc, mapHasShadow } from "./mapSrc";
 import { joinFilters, type PictureLook, shapeShadow, TintFilters, tintFilter, tintHex } from "./pictureLook";
@@ -397,13 +397,16 @@ const widths = new Map<string, number>();
 let measurer: CanvasRenderingContext2D | null = null;
 /** Words' width at `px`, as drawn (600 weight). */
 const wordsWidth = (text: string, px: number) => {
-  const key = `${px}|${text}`;
-  if (!widths.has(key)) {
-    measurer ??= typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
-    if (measurer) measurer.font = `600 ${px}px ${FONT_SANS}`;
-    widths.set(key, measurer ? measurer.measureText(text).width : text.length * px * 0.56);
-  }
-  return widths.get(key)!;
+  const family = fontSans();
+  const loaded = typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded";
+  const key = `${family}|${px}|${text}`;
+  const cached = loaded ? widths.get(key) : undefined;
+  if (cached !== undefined) return cached;
+  measurer ??= typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+  if (measurer) measurer.font = `600 ${px}px ${family}`;
+  const w = measurer ? measurer.measureText(text).width : text.length * px * 0.56;
+  if (loaded) widths.set(key, w);
+  return w;
 };
 /** 0 → 1 over `len` seconds from `start`, easing in and out, as a hand draws. */
 const stroke01 = (t: number, start: number, len: number) => interpolate(t, [start, start + Math.max(0.01, len)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: EASE_IN_OUT });
@@ -466,7 +469,7 @@ const ExtraShape: React.FC<{ e: Extra; at: number; until: number | null; fw: num
   const box = { x: Math.min(e.x, e.x + e.w) * W, y: Math.min(e.y, e.y + e.h) * H, w: Math.abs(e.w) * W, h: Math.abs(e.h) * H };
   const moves = { ...DEFAULT_ITEM_MOVES, ...(e.moves ?? FADE) };
   // Drawing on, it comes in by drawing and only goes by its move.
-  const style = itemMoveStyle(draws ? { ...moves, in: "fade-in" } : moves, box, W, H, draws ? at - 1 : at, until, t);
+  const style = itemMoveStyle(draws ? { ...moves, in: "fade-in" } : moves, box, W, H, draws ? at - 1 : at, until, t, { x: 0, y: 0 });
   if (t < at) return null;
   const drawn = draws ? ramp(frame, fps, at, drawSecondsOf(e)) : 1;
   const rot = !line && e.rot ? e.rot : 0;

@@ -1,5 +1,5 @@
-// Settings modal: Brand Profiles (with .mgmbrand.zip import/export, colours, fonts, backgrounds,
-// watermark, and auto-measured logos), Export defaults, Team Folder, and Integrations & Updates.
+// Settings modal: fixed-size sidebar layout for Brand Profiles (with .mgmbrand.zip import/export,
+// colours, fonts, backgrounds, watermark, and auto-measured logos), Export defaults, Team Folder, and Integrations.
 import React, { useEffect, useState } from "react";
 import {
   type BrandColour,
@@ -392,34 +392,46 @@ export const SettingsModal: React.FC<{
 
   return (
     <div className="modal" onClick={onClose}>
-      <div className="modal-body wide settings-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="editor-head">
-          <h3 style={{ margin: 0 }}>Settings</h3>
+      <div className="modal-body settings-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="settings-head">
+          <h3>Settings</h3>
           <button onClick={onClose}>Done</button>
         </div>
 
-        <Segmented
-          value={tab}
-          options={[
-            ["brands", "Brands"],
-            ["export", "Export"],
-            ["team", "Team Folder"],
-            ["integrations", "Integrations & Updates"],
-          ]}
-          onChange={(v) => {
-            setTab(v as SettingsTab);
-            setNote("");
-            setError("");
-          }}
-        />
+        <div className="settings-layout">
+          <nav className="settings-nav" aria-label="Settings sections">
+            {(
+              [
+                ["brands", "Brands"],
+                ["export", "Export"],
+                ["team", "Team Folder"],
+                ["integrations", "Integrations"],
+              ] as [SettingsTab, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                className={tab === id ? "on" : ""}
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() => {
+                  setTab(id);
+                  setNote("");
+                  setError("");
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
 
-        {error && <p className="error">{error}</p>}
-        {note && <p className="hint" style={{ color: "var(--accent)" }}>{note}</p>}
+          <div className="settings-content">
+            {error && <p className="error" style={{ margin: 0 }}>{error}</p>}
+            {note && <p className="hint" style={{ margin: 0, color: "var(--accent)" }}>{note}</p>}
 
-        {tab === "brands" && (
-          <div className="settings-pane">
-            {!editing ? (
-              <>
+            {tab === "brands" && (
+              <div className="settings-pane">
+                {!editing ? (
+                  <>
+                    <h4 className="settings-pane-title">Brand Profiles</h4>
                 <p className="hint" style={{ marginTop: 0 }}>
                   Brand Profiles control your colours, fonts, backgrounds, watermark, and logos across every graphic. Export a <code>.mgmbrand.zip</code> pack to share your university's brand with colleagues.
                 </p>
@@ -553,7 +565,7 @@ export const SettingsModal: React.FC<{
                       <div key={idx} className="brand-colour-row">
                         <input
                           type="color"
-                          value={/^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : "#1B365D"}
+                          value={/^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : "#162032"}
                           onChange={(e) => updateColour(idx, { hex: e.target.value.toUpperCase() })}
                         />
                         <input
@@ -868,6 +880,7 @@ export const SettingsModal: React.FC<{
 
         {tab === "export" && settings && (
           <div className="settings-pane">
+            <h4 className="settings-pane-title">Export defaults</h4>
             <label>Default export format</label>
             <Segmented
               value={settings.defaultFormat}
@@ -937,6 +950,7 @@ export const SettingsModal: React.FC<{
 
         {tab === "team" && settings && (
           <div className="settings-pane">
+            <h4 className="settings-pane-title">Team Folder</h4>
             <p className="hint" style={{ marginTop: 0 }}>
               Point to any folder synced across your media team — SharePoint / OneDrive, Google Drive, Dropbox, or a mounted network share (SMB/NAS) — to share <b>Brand Profiles</b>, <b>Team Templates</b>, and <b>Team Graphics</b> automatically. Leave blank to run in solo mode.
             </p>
@@ -965,56 +979,7 @@ export const SettingsModal: React.FC<{
               )}
             </p>
 
-            <div className="deck-actions" style={{ marginTop: 14 }}>
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() => void saveSettings({ teamFolder: settings.teamFolder.trim() }, "Team Folder updated.")}
-              >
-                Save Team Folder
-              </button>
-            </div>
-          </div>
-        )}
-
-        {tab === "integrations" && settings && (
-          <div className="settings-pane">
-            <label>DaVinci Resolve Studio integration</label>
-            <Segmented
-              value={settings.resolveEnabled}
-              options={[
-                ["auto", "Auto-detect Resolve"],
-                ["off", "Off (Premiere / Final Cut / solo)"],
-              ]}
-              onChange={(v) => setSettings({ ...settings, resolveEnabled: v as "auto" | "off" })}
-            />
-            <p className="hint">
-              When Off, all DaVinci Resolve checkboxes, Timeline check, Marker timing, and Transcript controls are hidden cleanly from the interface.
-            </p>
-
-            <label>App updates</label>
-            <Segmented
-              value={settings.updateSource}
-              options={[
-                ["github", "GitHub Releases"],
-                ["team", "Team Folder"],
-                ["off", "Off"],
-              ]}
-              onChange={(v) => setSettings({ ...settings, updateSource: v as "github" | "team" | "off" })}
-            />
-
-            {settings.updateSource === "github" && (
-              <>
-                <label>GitHub repository (owner/repo)</label>
-                <input
-                  value={settings.githubRepo}
-                  placeholder="e.g. your-org/motion-graphics-maker"
-                  onChange={(e) => setSettings({ ...settings, githubRepo: e.target.value })}
-                />
-              </>
-            )}
-
-            <label>Support contact (optional, shown in Debug Info)</label>
+            <label>Team support contact (optional, shown in Debug Info)</label>
             <input
               value={settings.supportContact}
               placeholder="e.g. media-support@example.edu"
@@ -1026,19 +991,59 @@ export const SettingsModal: React.FC<{
                 className="primary"
                 disabled={busy}
                 onClick={() =>
-                  void saveSettings({
-                    resolveEnabled: settings.resolveEnabled,
-                    updateSource: settings.updateSource,
-                    githubRepo: settings.githubRepo.trim(),
-                    supportContact: settings.supportContact.trim(),
-                  })
+                  void saveSettings(
+                    {
+                      teamFolder: settings.teamFolder.trim(),
+                      supportContact: settings.supportContact.trim(),
+                    },
+                    "Team settings saved.",
+                  )
                 }
               >
-                Save settings
+                Save Team settings
               </button>
             </div>
           </div>
         )}
+
+        {tab === "integrations" && settings && (
+          <div className="settings-pane">
+            <h4 className="settings-pane-title">Integrations</h4>
+            <p className="hint" style={{ marginTop: 0 }}>
+              Enable integrations for the video editing software you use. Turning an integration off hides its buttons and panels cleanly from the app.
+            </p>
+
+            <div className="integration-list">
+              <label className="integration-item">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={settings.resolveEnabled !== "off"}
+                  onChange={(e) => {
+                    const next: "auto" | "off" = e.target.checked ? "auto" : "off";
+                    setSettings({ ...settings, resolveEnabled: next });
+                    void saveSettings(
+                      { resolveEnabled: next },
+                      e.target.checked ? "DaVinci Resolve integration enabled." : "DaVinci Resolve integration disabled.",
+                    );
+                  }}
+                />
+                <div className="integration-meta">
+                  <strong>DaVinci Resolve</strong>
+                  <span>
+                    Import exports into the Media Pool, place clips on the timeline, grab video frames, time graphics to markers, and reopen graphics from Resolve.
+                  </span>
+                </div>
+              </label>
+            </div>
+
+            <p className="hint" style={{ marginTop: 6 }}>
+              Exports in ProRes (.mov) and H.264 (.mp4) work in any editor — including Adobe Premiere Pro, Final Cut Pro, and Avid Media Composer. Direct integrations for additional editors can be added here in future releases.
+            </p>
+          </div>
+        )}
+          </div>
+        </div>
       </div>
     </div>
   );

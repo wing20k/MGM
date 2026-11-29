@@ -4,8 +4,8 @@
 import React, { useState } from "react";
 import type { GraphicType } from "../src/mgm/registry";
 import { ExtrasOnSlide } from "./Extras";
-import { fontSerif } from "../src/mgm/shared";
-import { bulletKey, type Crop, lowerThirdSizes, panelImageKey, panelImageSizePct, type SidePanelProps, sidePanelBullets, sidePanelImageTimes, type SlideMove, type SlideText } from "../src/mgm/templates";
+import { fontSans, fontSerif } from "../src/mgm/shared";
+import { bulletKey, type Crop, LOWER_THIRD_STYLES, lowerThirdSizes, panelImageKey, panelImageSizePct, type SidePanelProps, sidePanelBullets, sidePanelImageTimes, type SlideMove, type SlideText } from "../src/mgm/templates";
 import { bulletsText, deckLevelsOf, fromBulletsText, indentLines, remadeFromWords } from "./remade";
 import { RemadePictureControls } from "./RemadePicture";
 import { hasMarks, markedAt, setMarks } from "../src/mgm/beats";
@@ -17,7 +17,7 @@ import { SaidLowerThirdButton } from "./SaidLowerThird";
 import { ANIMATIONS, FileButton, LabelRow, Sections, Segmented, Slider, SubHead, Tip } from "./controls";
 import { CalloutForm, CarouselForm, ChartForm, CustomForm, ErasForm, FlowchartForm, PicturesForm, QuoteForm, RebuiltForm, StatsForm, TableForm, TextForm, TimelineForm } from "./GraphicForms";
 import type { Props } from "./api";
-import { BackdropPicker, layoutMore, layoutSummary } from "./forms/common";
+import { BackdropPicker, EdgeControls, layoutMore, layoutSummary } from "./forms/common";
 import { isMapSrc, mapHold } from "../src/mgm/mapSrc";
 import { EditMapButton } from "./MapEditor";
 import { ItemMovesPicker } from "./ItemMovesPicker";
@@ -78,10 +78,24 @@ export const ContentForm: React.FC<{
           <>
             <label>Side</label>
             <Segmented value={props.side} options={[["left", "Left"], ["right", "Right"]]} onChange={(v) => set({ side: v })} />
+            <label>Panel</label>
+            <Segmented
+              value={props.backdrop === "footage" ? "footage" : "panel"}
+              options={[["panel", "Coloured panel"], ["footage", "No panel (over footage)"]]}
+              onChange={(v) => set(v === "footage" ? { backdrop: "footage", ...(props.textEdge ? {} : { textEdge: "shadow" }) } : { backdrop: null })}
+            />
+            <Slider label="Width" value={props.widthPct} min={20} max={100} step={1} fmt={(v) => (v === 100 ? "Full screen" : `${v}%`)} onChange={(v) => set({ widthPct: v })} />
           </>
         }
-        stageMore={<Slider label="Width" value={props.widthPct} min={20} max={100} step={1} fmt={(v) => (v === 100 ? "Full screen" : `${v}%`)} onChange={(v) => set({ widthPct: v })} />}
-        moreSummary={props.widthPct === 100 ? "Full screen" : `Width ${props.widthPct}%`}
+        stageMore={
+          props.backdrop === "footage" ? (
+            <>
+              <p className="hint">Bullets sit straight over your video with no backing panel (ProRes 4444). For dark text on bright footage, pick White or Sand above.</p>
+              <EdgeControls props={props} set={set} label="Edge" title="Round the words and heading rule, so they show up over bright or busy footage." />
+            </>
+          ) : null
+        }
+        moreSummary={props.backdrop === "footage" ? "Edge" : undefined}
         timing={
           <>
             <MarkersButton type={type} props={props} set={set} />
@@ -274,9 +288,21 @@ export const ContentForm: React.FC<{
             <SaidLowerThirdButton props={props} set={set} />
           </>
         }
+        stage={
+          <>
+            <label>Style</label>
+            <select value={props.style ?? "classic"} onChange={(e) => set({ style: e.target.value })}>
+              {LOWER_THIRD_STYLES.map(([k, label]) => (
+                <option key={k} value={k}>{label}</option>
+              ))}
+            </select>
+            <label>Side</label>
+            <Segmented value={props.side ?? "left"} options={[["left", "Left"], ["right", "Right"]]} onChange={(v) => set({ side: v })} />
+            <Slider label="Width" value={props.widthPct} min={30} max={LOWER_THIRD_MAX} step={1} fmt={(v) => `${v}%`} onChange={(v) => set({ widthPct: v })} />
+          </>
+        }
         timing={animation()}
-        stageMore={<Slider label="Width" value={props.widthPct} min={30} max={LOWER_THIRD_MAX} step={1} fmt={(v) => `${v}%`} onChange={(v) => set({ widthPct: v })} />}
-        moreSummary={`Width ${props.widthPct}%`}
+        stageMore={null}
       />
     );
 
@@ -295,16 +321,18 @@ const LOWER_THIRD_MAX = 80;
  * for the panel at this width (`widthPct`), if any.
  */
 const lowerThirdTooLong = (p: Props, widthPct: number) => {
-  const { textW, nameSize, subSize } = lowerThirdSizes({ name: p.name, line1: p.line1, line2: p.line2, textScale: p.textScale, widthPct }, 1920);
+  const style = p.style ?? "classic";
+  const { textW, nameSize, subSize } = lowerThirdSizes({ name: p.name, line1: p.line1, line2: p.line2, textScale: p.textScale, widthPct, style }, 1920);
   const ctx = document.createElement("canvas").getContext("2d")!;
-  const over = (text: string, size: number) => {
-    ctx.font = `${size}px ${fontSerif()}`;
+  const family = style === "classic" ? fontSerif() : fontSans();
+  const over = (text: string, size: number, weight: number) => {
+    ctx.font = `${weight} ${size}px ${family}`;
     return ctx.measureText(text).width > textW;
   };
   return [
-    ...(over(p.name, nameSize) ? ["The name"] : []),
-    ...(over(p.line1, subSize) ? ["Line 1"] : []),
-    ...(over(p.line2, subSize) ? ["Line 2"] : []),
+    ...(over(p.name, nameSize, style === "classic" ? 400 : 700) ? ["The name"] : []),
+    ...(over(p.line1, subSize, style === "classic" ? 400 : 500) ? ["Line 1"] : []),
+    ...(over(p.line2, subSize, style === "classic" ? 400 : 500) ? ["Line 2"] : []),
   ];
 };
 

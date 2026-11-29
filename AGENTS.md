@@ -9,7 +9,7 @@ Runs locally on each editor's Mac (Express server + React preview + Headless Chr
 - `graphics/src/engine/` — MIT animation primitives (`index.tsx`: `useCurrentFrame`, `useVideoConfig`, `interpolate`, `Easing`, `delayRender`/`continueRender`, `AbsoluteFill`, `Img`) and live rAF `<Player>` (`Player.tsx`).
 - `graphics/src/brand/` — Brand Profile schema, default neutral palette, WCAG luminance auto-contrast, active brand store, and `@font-face` + CSS variable injector.
 - `graphics/src/mgm/` — All 18 graphic type components, shared helpers (`shared.tsx`), registry (`registry.ts`, `graphicTypes.mjs`), layouts, beats, extras, maps, and sandboxed Custom runner.
-- `graphics/src/render-entry.tsx` + `graphics/ui/render.html` — Headless Chrome render harness used by `lib/renderer.mjs`.
+- `graphics/src/render-entry.tsx` + `graphics/ui/render.html` + `graphics/ui/render.tsx` — Headless Chrome render harness used by `lib/renderer.mjs`.
 - `graphics/lib/renderer.mjs` — Pure-Node CDP client (Node 22 native WebSocket) spawning parallel headless Chrome workers and piping ordered PNG frames into `ffmpeg` (ProRes 4444, ProRes 422 HQ, H.264 MP4, PNG stills).
 - `graphics/lib/brandStore.mjs` — Local & Team Folder Brand Profile CRUD and `.mgmbrand.zip` export/import.
 - `graphics/lib/platform/mac.mjs` — Isolated macOS OS helpers (folder picker, reveal in Finder, app window launch).

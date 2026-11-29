@@ -28,6 +28,7 @@ export type PlayerProps<T extends Record<string, any> = Record<string, any>> = {
   compositionHeight?: number;
   style?: React.CSSProperties;
   controls?: boolean;
+  clickToPlay?: boolean;
   loop?: boolean;
   autoPlay?: boolean;
   initiallyMuted?: boolean;
@@ -75,6 +76,7 @@ export const Player = forwardRef<PlayerRef, PlayerProps<any>>(function Player(
     compositionHeight = 1080,
     style,
     controls = false,
+    clickToPlay = true,
     loop = false,
     autoPlay = false,
     errorFallback,
@@ -88,6 +90,7 @@ export const Player = forwardRef<PlayerRef, PlayerProps<any>>(function Player(
 
   const containerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef(0);
+  const exactFrameRef = useRef(0);
   const playingRef = useRef(!!autoPlay);
   const listeners = useRef<Record<PlayerEventName, Set<PlayerEventListener>>>({
     frameupdate: new Set(),
@@ -110,6 +113,7 @@ export const Player = forwardRef<PlayerRef, PlayerProps<any>>(function Player(
     (next: number, isSeek = false) => {
       const clamped = Math.max(0, Math.min(maxFrame, Math.round(next)));
       frameRef.current = clamped;
+      if (isSeek) exactFrameRef.current = clamped;
       setFrameState(clamped);
       emit("frameupdate", { frame: clamped });
       if (isSeek) emit("seeked", { frame: clamped });
@@ -119,7 +123,10 @@ export const Player = forwardRef<PlayerRef, PlayerProps<any>>(function Player(
 
   // Clamp frame if duration shrinks
   useEffect(() => {
-    if (frameRef.current > maxFrame) setFrame(maxFrame);
+    if (frameRef.current > maxFrame) {
+      exactFrameRef.current = maxFrame;
+      setFrame(maxFrame);
+    }
   }, [maxFrame, setFrame]);
 
   // Measure container width to scale the logical 1920x1080 canvas crisply
@@ -142,17 +149,17 @@ export const Player = forwardRef<PlayerRef, PlayerProps<any>>(function Player(
     if (!playing) return;
     let raf = 0;
     let lastTime = performance.now();
-    let exactFrame = frameRef.current;
+    exactFrameRef.current = frameRef.current;
 
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - lastTime) / 1000);
       lastTime = now;
-      exactFrame += dt * fps;
-      if (exactFrame >= durationInFrames) {
+      exactFrameRef.current += dt * fps;
+      if (exactFrameRef.current >= durationInFrames) {
         if (loop) {
-          exactFrame = exactFrame % Math.max(1, durationInFrames);
+          exactFrameRef.current = exactFrameRef.current % Math.max(1, durationInFrames);
         } else {
-          exactFrame = maxFrame;
+          exactFrameRef.current = maxFrame;
           setFrame(maxFrame);
           setPlaying(false);
           emit("pause");
@@ -160,7 +167,7 @@ export const Player = forwardRef<PlayerRef, PlayerProps<any>>(function Player(
           return;
         }
       }
-      const next = Math.min(maxFrame, Math.floor(exactFrame));
+      const next = Math.min(maxFrame, Math.floor(exactFrameRef.current));
       if (next !== frameRef.current) setFrame(next);
       raf = requestAnimationFrame(tick);
     };
@@ -205,7 +212,12 @@ export const Player = forwardRef<PlayerRef, PlayerProps<any>>(function Player(
     <div
       ref={containerRef}
       className="mgm-player"
-      style={{ position: "relative", overflow: "hidden", userSelect: "none", ...style }}
+      onClick={(e) => {
+        if (!clickToPlay) return;
+        if ((e.target as HTMLElement | null)?.closest(".mgm-player-controls")) return;
+        toggle();
+      }}
+      style={{ position: "relative", overflow: "hidden", userSelect: "none", cursor: clickToPlay ? "pointer" : undefined, ...style }}
     >
       <div
         style={{

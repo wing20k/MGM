@@ -17,8 +17,10 @@ setRenderingMode(true);
 
 type Job = {
   type: GraphicType;
-  props: Record<string, any>;
+  merged: Record<string, any>;
   brand: BrandProfile;
+  fps: number;
+  frames: number;
   frame: number;
   width: number;
   height: number;
@@ -30,12 +32,14 @@ declare global {
     __MGM_READY__?: boolean;
     __MGM_PREPARE__?: (type: GraphicType, props: Record<string, any>) => { durationInFrames: number; fps: number };
     __MGM_RENDER__?: (type: GraphicType, props: Record<string, any>, frame: number, width?: number, height?: number) => Promise<void>;
+    __MGM_RENDER_FRAME__?: (frame: number, width?: number, height?: number) => Promise<void>;
   }
 }
 
 let pushJob: ((job: Job) => void) | null = null;
 let onCommitted: (() => void) | null = null;
 let seq = 0;
+let prepared: { type: GraphicType; merged: Record<string, any>; brand: BrandProfile; fps: number; frames: number; renderedCount: number } | null = null;
 
 const mergeProps = (type: GraphicType, props: Record<string, any>) => {
   const g = GRAPHICS[type];
@@ -57,16 +61,13 @@ const Harness: React.FC = () => {
 
   if (!job) return null;
   const g = GRAPHICS[job.type];
-  const merged = mergeProps(job.type, job.props);
-  const fps = merged.fps ?? 30;
-  const frames = durationInFrames(merged as { durationInSeconds: number; fps: number });
   const Comp = g.component;
 
   return (
-    <BrandProvider brand={job.brand} assetBase={merged.assetBase ?? ""}>
-      <FrameProvider value={{ frame: job.frame, fps, durationInFrames: frames, width: job.width, height: job.height, rendering: true }}>
+    <BrandProvider brand={job.brand} assetBase={job.merged.assetBase ?? ""}>
+      <FrameProvider value={{ frame: job.frame, fps: job.fps, durationInFrames: job.frames, width: job.width, height: job.height, rendering: true }}>
         <div style={{ position: "relative", width: job.width, height: job.height, overflow: "hidden", background: "transparent" }}>
-          <Comp {...merged} />
+          <Comp {...job.merged} />
         </div>
       </FrameProvider>
     </BrandProvider>
@@ -76,23 +77,40 @@ const Harness: React.FC = () => {
 createRoot(document.getElementById("root")!).render(<Harness />);
 
 window.__MGM_PREPARE__ = (type, props) => {
-  if (props?.__brand) setActiveBrand(props.__brand);
-  const merged = mergeProps(type, props);
-  return {
-    durationInFrames: durationInFrames(merged as { durationInSeconds: number; fps: number }),
-    fps: merged.fps ?? 30,
-  };
-};
-
-window.__MGM_RENDER__ = async (type, props, frame, width = 1920, height = 1080) => {
   const brand: BrandProfile = props?.__brand ?? DEFAULT_BRAND;
   setActiveBrand(brand);
+  const merged = mergeProps(type, props);
+  const fps = merged.fps ?? 30;
+  const frames = durationInFrames(merged as { durationInSeconds: number; fps: number });
+  prepared = { type, merged, brand, fps, frames, renderedCount: 0 };
+  return { durationInFrames: frames, fps };
+};
+
+window.__MGM_RENDER_FRAME__ = async (frame, width = 1920, height = 1080) => {
+  if (!prepared) throw new Error("Render worker not prepared.");
+  const fast = prepared.renderedCount > 0;
+  prepared.renderedCount++;
   resetRenderGates();
   await new Promise<void>((resolve) => {
     onCommitted = resolve;
-    pushJob?.({ type, props, brand, frame, width, height, seq: ++seq });
+    pushJob?.({
+      type: prepared!.type,
+      merged: prepared!.merged,
+      brand: prepared!.brand,
+      fps: prepared!.fps,
+      frames: prepared!.frames,
+      frame,
+      width,
+      height,
+      seq: ++seq,
+    });
   });
-  await waitForRenderGates(25000);
+  await waitForRenderGates(25000, fast);
+};
+
+window.__MGM_RENDER__ = async (type, props, frame, width = 1920, height = 1080) => {
+  window.__MGM_PREPARE__!(type, props);
+  await window.__MGM_RENDER_FRAME__!(frame, width, height);
 };
 
 window.__MGM_READY__ = true;

@@ -2,14 +2,14 @@
 
 ## Interface Overview
 
-- **Top bar:** Access **Templates…**, **Save as template…**, **Team graphics…** (when a Team Folder is set), **Recent decks…**, the **Brand switcher** (when 2+ brands exist), **Settings…**, **Undo/Redo**, **Clear**, **Show example**, and the **Exports** drawer.
+- **Top bar:** Access **Templates…**, **Save as template…**, **Team graphics…** (when a Team Folder is set), **Recent decks…**, and the **Brand switcher** (when 2+ brands exist) on the left; **Undo/Redo**, **Clear**, **Show example**, the **Exports** drawer, the **Settings** cog (`⚙`), and **Quit** on the right.
 - **Type bar:** Choose from 18 graphic types grouped by **Words**, **Data**, **Pictures**, and **Brand**.
-- **Pinned Stage Card (top left):** Always visible — pick your brand colour swatch, background style (**Subtle gradient**, **Solid colour**, or **Custom image**), optional watermark toggle, duration, text size, and layout/placement options.
+- **Pinned Stage Card (top left):** Always visible — pick your brand colour swatch, background style (**Subtle gradient**, **Solid colour**, or **Custom image**), optional watermark toggle, duration, text size, and layout/style/width options.
 - **Form Tabs (`Content · Timing · Extras`):**
   - **Content:** Words, data, slides, images, and maps.
   - **Timing:** Entrance/exit animations, stagger, and beat timings (or drag beats directly on the timeline under the preview).
   - **Extras:** Add overlay shapes, arrows, hand-drawn circles, labels, spotlights, reveals, or extra pictures onto any graphic.
-- **Preview:** Live interactive player with **Checkerboard / Black / Video frame** backdrop, **Safe areas** (EBU R 95), and **Large preview** toggle. Keyboard shortcuts: `Space` plays/pauses; `←` / `→` steps 1 frame (`Shift` + arrow steps 1 second).
+- **Preview & Timeline:** Live interactive player with **Checkerboard / Black / Video frame** backdrop, **Safe areas** (EBU R 95), and **Large preview** toggle. Click the preview or press `Space` to play/pause; `←` / `→` steps 1 frame (`Shift` + arrow steps 1 second). Below the preview sits a separate scrollable **Timeline** panel (click or drag the playhead whether playing or paused; fold it to give the preview more height).
 - **Export bar:** Set file name, export folder, format (**ProRes** or **MP4**), frame rate (`24 / 25 / 30 / 50 fps`), and resolution (**4K** or **1080p**), or click **Save still** for a full-resolution PNG of the current frame.
 
 ## Export Formats & NLE Compatibility
@@ -49,4 +49,4 @@ If you edit in **DaVinci Resolve Studio** (macOS), the app auto-detects Resolve 
 - **From Resolve** frame grab in the Preview backdrop bar.
 - **Edit in Motion Graphics Maker** from Resolve's `Workspace › Scripts › Edit` menu.
 
-If you edit in **Premiere Pro**, **Final Cut Pro**, or **Avid**, open **Settings › Integrations & Updates** and set DaVinci Resolve to **Off** to hide all Resolve controls cleanly.
+If you edit in **Premiere Pro**, **Final Cut Pro**, or **Avid**, open **Settings › Integrations** and untick **DaVinci Resolve** to hide all Resolve controls cleanly.

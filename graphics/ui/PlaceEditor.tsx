@@ -26,7 +26,7 @@ type Box = { l: number; t: number; w: number; h: number };
 
 /** The area the graphic draws in, as fractions of the frame, from the player's own elements. */
 const measure = (container: HTMLElement | null): Box | null => {
-  const root = container?.querySelector<HTMLElement>(".__remotion-player");
+  const root = container?.matches?.(".mgm-player") ? container : container?.querySelector<HTMLElement>(".mgm-player") ?? null;
   if (!root) return null;
   const R = root.getBoundingClientRect();
   if (!R.width || !R.height) return null;

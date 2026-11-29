@@ -118,7 +118,7 @@ export const ExtrasOnSlide: React.FC<{ beat: string; count: number; what: string
 
 /** The slide (or carousel image) on screen in the preview now, if any: the most visible one the player draws. */
 export const slideOnScreen = (): number | null => {
-  const root = document.querySelector(".stage .__remotion-player");
+  const root = document.querySelector(".stage .mgm-player");
   if (!root) return null;
   let best: { i: number; area: number } | null = null;
   for (const el of root.querySelectorAll<HTMLElement>("[data-pin-slide]")) {
@@ -152,7 +152,7 @@ const sizedWords = (e: Extra) => e.kind === "label" || ((e.kind === "box" || e.k
  */
 const fitBoxToWords = (e: Extra, props: Props, type: string): Partial<Extra> | string => {
   const not = "It isn't showing on the preview now: move the playhead to where it is, then try again.";
-  const root = document.querySelector<HTMLElement>(".stage .__remotion-player");
+  const root = document.querySelector<HTMLElement>(".stage .mgm-player");
   const wrap = root?.querySelector<HTMLElement>(`[data-extra="${e.id}"]`);
   const el = wrap?.querySelector<HTMLElement>(e.kind === "label" ? "[data-label]" : "[data-words]");
   const m = mappingOf(e, props, type, root ?? null);
@@ -307,7 +307,7 @@ export const ExtrasForm: React.FC<{ type: GraphicType; props: Props; set: (p: Pr
     const { [`extra:${e.id}`]: _drop, ...rest } = props.itemTimes ?? {};
     const times = Object.keys(rest).length ? rest : null;
     const next: Extra = v === "frame" ? { ...e, slide: undefined, at: undefined, until: undefined } : { ...e, slide: Number(v), at: e.at ?? 0.5, behind: undefined };
-    const layer = document.querySelector<HTMLElement>(".stage .__remotion-player");
+    const layer = document.querySelector<HTMLElement>(".stage .mgm-player");
     const from = mappingOf(e, props, type, layer);
     const to = mappingOf(next, props, type, layer);
     const r4b = (n: number) => Math.round(n * 10000) / 10000;
@@ -697,7 +697,7 @@ const mappingOf = (e: Extra, props: Props, type: string, layer: HTMLElement | nu
   const id = (g: Geom) => g;
   if (!PINNABLE.has(type) || typeof e.slide !== "number") return { toLayer: id, fromLayer: id };
   if (slideOnScreen() !== e.slide || !layer) return null;
-  const el = document.querySelector<HTMLElement>(`.stage .__remotion-player [data-pin-slide="${e.slide}"]`);
+  const el = document.querySelector<HTMLElement>(`.stage .mgm-player [data-pin-slide="${e.slide}"]`);
   if (!el) return null;
   const L = layer.getBoundingClientRect();
   const r = el.getBoundingClientRect();

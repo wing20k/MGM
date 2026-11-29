@@ -8,7 +8,7 @@ import { cancelRender, continueRender, delayRender, getRemotionEnvironment, inte
 import { feature as topoFeature, merge as topoMerge } from "topojson-client";
 import { type Bounds, type MapAdjust, type MapMark, mapFromSrc, type MapShot, type MapSpec } from "./mapSrc";
 import { type Callout, CalloutLayer, LABEL_TEXT_SIZE } from "./callouts";
-import { EASE_IN_OUT, FONT_SANS } from "./shared";
+import { EASE_IN_OUT, fontSans } from "./shared";
 
 type Props = { id: string; name: string; b: Bounds; m: Bounds; continent?: string; subregion?: string; view?: string; a3?: string; group?: string | null };
 type Feature = GeoJSON.Feature<GeoJSON.MultiPolygon, Props>;
@@ -313,13 +313,16 @@ type MarkPart = "dot" | "box";
 const widths = new Map<string, number>();
 let measurer: CanvasRenderingContext2D | null = null;
 const textWidth = (text: string, px: number) => {
-  const key = `${px}|${text}`;
-  if (!widths.has(key)) {
-    measurer ??= document.createElement("canvas").getContext("2d");
-    if (measurer) measurer.font = `600 ${px}px ${FONT_SANS}`;
-    widths.set(key, measurer ? measurer.measureText(text).width : text.length * px * 0.56);
-  }
-  return widths.get(key)!;
+  const family = fontSans();
+  const loaded = typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded";
+  const key = `${family}|${px}|${text}`;
+  const cached = loaded ? widths.get(key) : undefined;
+  if (cached !== undefined) return cached;
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (measurer) measurer.font = `600 ${px}px ${family}`;
+  const w = measurer ? measurer.measureText(text).width : text.length * px * 0.56;
+  if (loaded) widths.set(key, w);
+  return w;
 };
 
 /** A mark's box, sized to its words, in map pixels. */

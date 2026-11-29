@@ -9,12 +9,12 @@
 // the one frame. The small line above is shared; a definition or answer shows with one line
 // only. Before 14 Nov 2026 only statements had more than one: a line with no `kind` (which
 // the form now sets on every line it adds) shows only on a statement graphic, as then.
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
 import { type Beat, itemAt, itemBeat, type ItemTimes, itemLeft, itemUntil, markedStart, outBeat, short, useBeats } from "./beats";
 import { textOnBox } from "./colours";
 import { edgeOfText, Kinetic, type KineticProps, type KineticStyle, MAX_STATEMENTS, type Mark, type MoreStatement, NO_EDGE, parseKinetic } from "./kinetic";
-import { accentOf, type Animation, BrandFill, colourById, type CommonProps, inkOf, EASE_IN, EASE_IN_OUT, EASE_OUT, FONT_SANS, hasIn, hasOut, useNaturalSizes, wrapText } from "./shared";
+import { accentOf, type Animation, BrandFill, colourById, type CommonProps, inkOf, EASE_IN, EASE_IN_OUT, EASE_OUT, FONT_SANS, fontSans, hasIn, hasOut, useNaturalSizes, wrapText } from "./shared";
 import { framedIsOverlay } from "./graphicTypes.mjs";
 
 export type FramedBackdrop = "footage" | "brand";
@@ -117,19 +117,21 @@ const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const eased = (frame: number, fps: number, start: number, len: number, easing: (t: number) => number = EASE_OUT) =>
   interpolate(frame, [start * fps, (start + len) * fps], [0, 1], { ...clamp, easing });
 
-// Real text widths: the frame has to fit the words closely, in Myriad or in Arial.
+// Real text widths: Canvas 2D cannot parse CSS var(--mgm-font-sans), so measure with the resolved fontSans() stack.
 const widths = new Map<string, number>();
 let ctx: CanvasRenderingContext2D | null | undefined;
 const widthOf = (text: string, weight: number, size: number) => {
-  const key = `${weight}|${text}`;
-  let w = widths.get(key);
+  const family = fontSans();
+  const loaded = typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded";
+  const key = `${family}|${weight}|${text}`;
+  let w = loaded ? widths.get(key) : undefined;
   if (w === undefined) {
     if (ctx === undefined) ctx = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
     if (ctx) {
-      ctx.font = `${weight} 100px ${FONT_SANS}`;
+      ctx.font = `${weight} 100px ${family}`;
       w = ctx.measureText(text).width;
     } else w = text.length * 55;
-    widths.set(key, w);
+    if (loaded) widths.set(key, w);
   }
   return (w * size) / 100;
 };
@@ -254,6 +256,13 @@ const weightOf = (k: TextKind) => (k === "keyTerm" || k === "section" ? 700 : k 
 const ShapedText: React.FC<FramedProps> = (p) => {
   const frame = useCurrentFrame();
   const { fps, width, height, durationInFrames } = useVideoConfig();
+  const [, setFontsReady] = useState(0);
+  useEffect(() => {
+    if (typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded") return;
+    let alive = true;
+    void document.fonts.ready.then(() => alive && setFontsReady((n) => n + 1));
+    return () => { alive = false; };
+  }, []);
   const u = width / 1920;
   const brand = !framedIsOverlay(p);
   const style = shapeOf(p.style);
@@ -311,13 +320,15 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   const contentWidth = (s: number) => {
     const boxPad = s * 0.2;
     const line = (tagText ? widthOf(tagText, 700, s) + 2 * boxPad : 0) + (barRuns.length ? runsWidth(barRuns, s, "bold") + 2 * boxPad : 0);
-    return Math.max(
+    const widest = Math.max(
       s * 5,
       line,
       ...statements.map((st) => (st.eyebrow ? widthOf(st.eyebrow, 700, s * EYEBROW) : 0)),
       ...statements.flatMap((st) => st.detailRows.map((r) => widthOf(r, 400, s * DETAIL))),
       ...statements.flatMap((st) => st.rows.map((r) => runsWidth(r, s, mark, st.weight))),
     );
+    // Small headroom so subpixel DOM layout / kerning never clips the last glyph inside overflow: hidden.
+    return widest * 1.02 + s * 0.04;
   };
   // Each item's parts, one above another.
   const itemEyebrowH = (s: number, st: (typeof statements)[number]) => (st.eyebrow ? s * EYEBROW * 1.2 + s * 0.14 : 0);

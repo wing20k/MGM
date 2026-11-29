@@ -44,6 +44,7 @@ describe("which graphics have a side panel", () => {
   test("the Side panel always; others on their panel layout", () => {
     assert.deepEqual(panelOf("sidePanel", { side: "right", widthPct: 40 }), { side: "right", share: 0.4 });
     assert.deepEqual(panelOf("sidePanel", {}), { side: "left", share: 0.36 });
+    assert.equal(panelOf("sidePanel", { backdrop: "footage", widthPct: 40 }), null);
     assert.deepEqual(panelOf("chart", { layout: "panel", panelWidthPct: 30 }), { side: "left", share: 0.3 });
     assert.equal(panelOf("chart", { layout: "full" }), null);
     assert.equal(panelOf("quote", { layout: "box" }), null);

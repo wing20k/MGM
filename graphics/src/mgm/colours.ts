@@ -8,9 +8,9 @@ export type PaletteId = "bright" | "soft" | "brand";
 
 const brandPaletteColours = () => {
   const cols = activeColours()
-    .filter((c) => !onWhite(c.id) && c.hex.toLowerCase() !== "#000000" && c.hex.toLowerCase() !== "#232529")
+    .filter((c) => !onWhite(c.id) && c.hex.toLowerCase() !== "#000000" && c.hex.toLowerCase() !== "#2d3138")
     .map((c) => c.hex);
-  return cols.length ? cols : ["#1B365D", "#1D5FA7", "#0E6B6B", "#1E5631", "#5B3278", "#A61C3C", "#C86D1F"];
+  return cols.length ? cols : ["#162032", "#1B6B93", "#146C53", "#B84A32", "#B97A1A", "#433878", "#8F2D56"];
 };
 
 export const PALETTES: { id: PaletteId; name: string; colours: string[] }[] = [

@@ -32,7 +32,7 @@ export type { GraphicType };
 const common: CommonProps = {
   fps: 30,
   durationInSeconds: 8,
-  colour: "navy",
+  colour: "midnight",
   backgroundStyle: "gradient",
   textScale: 1,
   assetBase: "",
@@ -102,6 +102,8 @@ export const GRAPHICS: Record<
       ...common,
       durationInSeconds: 6,
       backgroundStyle: "solid",
+      style: "bar",
+      side: "left",
       name: "",
       line1: "",
       line2: "",
@@ -117,7 +119,7 @@ export const GRAPHICS: Record<
     component: withExtras("fullSlide", FullSlide),
     defaults: {
       ...common,
-      colour: "teal",
+      colour: "ocean",
       backgroundStyle: "gradient",
       slides: [],
       slideSeconds: 8,
@@ -498,6 +500,8 @@ for (const t of GRAPHIC_TYPES) {
 export const upgradeProps = (type: GraphicType, input: Record<string, any>) => {
   // Callouts became extras (15 Nov 2026).
   const props = upgradeCallouts(type, upgradeTimes(type, input));
+  // Lower thirds made before multiple styles existed keep the classic solid block style.
+  if (type === "lowerThird" && props.style === undefined) return { ...props, style: "classic" };
   // Custom graphics made before Free rein drew on the background: they keep doing so.
   if (type === "custom" && props.freeRein === undefined) return { ...props, freeRein: false };
   // Charts made before there could be several kept one chart's fields at the top.
@@ -557,6 +561,7 @@ export const PAGE_RULES: Record<GraphicType, PageRules> = {
     name: (p) => said2(p.heading) || firstSaid(p.bullets) || firstSaid(p.panelCaptions),
     drop: "Drop images to add them, or a .pptx to import its text",
     pictures: { list: "panelImages", crops: "panelCrops", noun: "image" },
+    background: overFootage,
   }),
   popupBox: page({ name: (p) => p.text }),
   lowerThird: page({ name: (p) => p.name || p.line1, drop: "Nothing to drop here", background: () => false }),

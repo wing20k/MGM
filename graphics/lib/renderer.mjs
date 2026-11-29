@@ -180,6 +180,7 @@ const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false }) =>
   await cdp.send("Page.navigate", { url: renderUrl }, sessionId);
 
   // Wait until render-entry.tsx sets window.__MGM_READY__ = true
+  let ready = false;
   const start = Date.now();
   while (Date.now() - start < 20000) {
     const res = await cdp.send(
@@ -187,10 +188,18 @@ const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false }) =>
       { expression: "Boolean(window.__MGM_READY__)", returnByValue: true },
       sessionId,
     );
-    if (res?.result?.value === true) break;
+    if (res?.result?.value === true) {
+      ready = true;
+      break;
+    }
     await new Promise((r) => setTimeout(r, 50));
   }
+  if (!ready) {
+    await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+    throw new Error(`Render page (${renderUrl}) did not finish loading within 20s.`);
+  }
 
+  let isPrepared = false;
   const prepare = async (type, props) => {
     const expr = `window.__MGM_PREPARE__(${JSON.stringify(type)}, ${JSON.stringify(props)})`;
     const evalRes = await cdp.send("Runtime.evaluate", { expression: expr, returnByValue: true }, sessionId);
@@ -198,11 +207,14 @@ const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false }) =>
       const desc = evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || "Prepare failed";
       throw new Error(desc);
     }
+    isPrepared = true;
     return evalRes?.result?.value ?? { durationInFrames: 240, fps: 30 };
   };
 
   const captureFrame = async (type, props, frame) => {
-    const expr = `window.__MGM_RENDER__(${JSON.stringify(type)}, ${JSON.stringify(props)}, ${Number(frame)}, 1920, 1080)`;
+    const expr = isPrepared
+      ? `window.__MGM_RENDER_FRAME__(${Number(frame)}, 1920, 1080)`
+      : `window.__MGM_RENDER__(${JSON.stringify(type)}, ${JSON.stringify(props)}, ${Number(frame)}, 1920, 1080)`;
     const evalRes = await cdp.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }, sessionId);
     if (evalRes?.exceptionDetails) {
       const desc = evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || "Frame render failed";
@@ -272,7 +284,7 @@ export const renderVideo = async ({
   comment = "",
   signal = null,
   onProgress = () => {},
-  concurrency = Math.min(6, Math.max(2, Math.floor(os.cpus().length / 2))),
+  concurrency = Math.min(8, Math.max(2, os.cpus().length - 2)),
 }) => {
   const checkCancelled = () => {
     if (signal?.aborted) {
@@ -412,9 +424,15 @@ export const renderVideo = async ({
   const workerCount = Math.min(concurrency, Math.max(1, durationInFrames));
   const workers = [firstWorker];
   try {
-    for (let i = 1; i < workerCount; i++) {
-      checkCancelled();
-      workers.push(await openWorker(chrome.cdp, renderUrl, { scale, transparent }));
+    if (workerCount > 1) {
+      const extra = await Promise.all(
+        Array.from({ length: workerCount - 1 }, async () => {
+          const w = await openWorker(chrome.cdp, renderUrl, { scale, transparent });
+          await w.prepare(type, props);
+          return w;
+        }),
+      );
+      workers.push(...extra);
     }
 
     // Reorder buffer so parallel workers can render out of order while ffmpeg receives frames 0..N-1 strictly in order.

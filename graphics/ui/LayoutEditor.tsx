@@ -58,7 +58,7 @@ const ADDABLE: [ShapeId, string][] = [
 
 /** A brand colour for a new shape: one that isn't the background's. */
 const newShapeColour = (colour: string) => {
-  const list = PALETTES.find((x) => x.id === "brand")?.colours ?? ["#1D5FA7"];
+  const list = PALETTES.find((x) => x.id === "brand")?.colours ?? ["#1B6B93"];
   const bg = colourById(colour).hex.toLowerCase();
   return colour === "white" ? list[0] : (list.find((c) => c.toLowerCase() !== bg) ?? list[0]);
 };

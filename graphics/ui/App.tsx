@@ -538,7 +538,6 @@ export const App: React.FC = () => {
               ))}
             </select>
           )}
-          <button onClick={() => setSettingsOpen(true)}>Settings…</button>
         </div>
         <div className="header-status">
           {canPutBack && <button className="link" title="Puts back what was in the form before Show example" onClick={putBack}>Back to what you had</button>}
@@ -563,6 +562,17 @@ export const App: React.FC = () => {
           <ExampleMenu examples={examples} showing={exampleShowing} onPick={showExample} onClear={putBack} />
           <button className={`exports-button${exportsOpen ? " on" : ""}${anyFailed && !running.length ? " failed" : ""}`} title={anyFailed ? "An export failed: open the list to see why" : "Show or hide the exports list"} onClick={toggleExports}>
             {exportsLabel}
+          </button>
+          <button
+            className="settings-button"
+            aria-label="Settings"
+            title="Settings (Brands, Export, Team Folder, Integrations)"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
           </button>
         </div>
       </Header>

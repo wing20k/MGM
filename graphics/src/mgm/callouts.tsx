@@ -149,8 +149,9 @@ export const labelStyle = (c: Callout, hex: string, u: number, shadow?: string):
   const shadows: string[] = [];
   let style: React.CSSProperties;
   if (look === "outline") {
-    // A see-through box with its edge in the colour; the outline is the look.
-    style = { background: "rgba(0,0,0,0.3)", color: "#FFFFFF", borderRadius: round, outline: `${edge}px solid ${col}`, outlineOffset: `${-edge}px` };
+    // A see-through box with its edge in the colour; inset box-shadow clips cleanly with borderRadius & clipPath.
+    style = { background: "rgba(0,0,0,0.3)", color: "#FFFFFF", borderRadius: round };
+    shadows.push(`inset 0 0 0 ${edge}px ${col}`);
   } else if (look === "glass") {
     style = { background: "rgba(10,12,14,0.62)", color: "#FFFFFF", borderRadius: 10 * k * u };
   } else if (look === "accent") {
@@ -164,7 +165,7 @@ export const labelStyle = (c: Callout, hex: string, u: number, shadow?: string):
   // so the box (and Fit box to text) keeps its size.
   if (c.outline && look !== "outline") {
     const ink = look === "glass" ? "#FFFFFF" : look === "accent" ? col : textOn(col, hex);
-    style = { ...style, outline: `${edge}px solid ${ink}`, outlineOffset: `${-edge}px` };
+    shadows.push(`inset 0 0 0 ${edge}px ${ink}`);
   }
   if (shadow) shadows.push(shadow);
   return {
@@ -396,11 +397,107 @@ const DrawnCallout: React.FC<{ c: Callout; t: number; hex: string; u: number; as
           )}
         </div>
       )}
-      {isLabel && (
-        <div data-label="" style={{ position: "absolute", left: pct(c.x), top: pct(c.y), width: pct(c.w), minHeight: pct(c.h), ...labelStyle(c, hex, u, `0 ${6 * u}px ${20 * u}px rgba(0,0,0,0.35)`), opacity: inn(0.35, 0.7) * (1 - out(0.1, 0.4)) }}>
-          <span style={{ position: "relative" }}>{c.text || "Label"}</span>
-        </div>
-      )}
+      {isLabel && (() => {
+        const size = c.textSize ?? LABEL_TEXT_SIZE;
+        const rk = size / LABEL_TEXT_SIZE;
+        const look = c.look ?? "solid";
+        const col = labelColour(c, hex);
+        const edge = 3 * rk * u;
+        const radius = look === "pill" ? 999 * u : look === "glass" ? 10 * rk * u : c.rounded && (look === "solid" || look === "outline") ? 12 * rk * u : 0;
+        const d0 = p ? 0.25 : 0;
+        const baseStyle = labelStyle(c, hex, u, `0 ${6 * u}px ${20 * u}px rgba(0,0,0,0.35)`);
+        if (look === "accent") {
+          const barW = 9 * rk * u;
+          const barDraw = inn(d0, d0 + 0.3) * (1 - out(0.25, 0.55));
+          const wipe = inn(d0 + 0.2, d0 + 0.6) * (1 - out(0.05, 0.35));
+          const textOn2 = inn(d0 + 0.38, d0 + 0.72) * (1 - out(0.02, 0.25));
+          return (
+            <div
+              data-label=""
+              style={{
+                position: "absolute",
+                left: pct(c.x),
+                top: pct(c.y),
+                width: pct(c.w),
+                height: "auto",
+                minHeight: pct(c.h),
+                ...baseStyle,
+                clipPath: `inset(${(1 - barDraw) * 50}% ${(1 - wipe) * 100}% ${(1 - barDraw) * 50}% 0)`,
+              }}
+            >
+              {wipe < 1 && (
+                <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: barW, background: col, transform: `scaleY(${barDraw})`, transformOrigin: "top center" }} />
+              )}
+              <span style={{ position: "relative", opacity: textOn2 }}>{c.text || "Label"}</span>
+            </div>
+          );
+        }
+        // Solid, Outline, Glass, Pill: trace the perimeter stroke first, then fill & text come in.
+        const strokeIn = inn(d0, d0 + 0.52);
+        const strokeOut = out(0.12, 0.62);
+        const strokeVis = strokeIn > strokeOut;
+        const fillOn = inn(d0 + 0.28, d0 + 0.62) * (1 - out(0.05, 0.35));
+        const textOn2 = inn(d0 + 0.38, d0 + 0.72) * (1 - out(0.02, 0.25));
+        const strokeCol = look === "glass" ? "#FFFFFF" : col;
+        return (
+          <div
+            data-label=""
+            style={{
+              position: "absolute",
+              left: pct(c.x),
+              top: pct(c.y),
+              width: pct(c.w),
+              height: "auto",
+              minHeight: pct(c.h),
+              ...baseStyle,
+              background: "transparent",
+              boxShadow: "none",
+            }}
+          >
+            {/* Background fill + shadow fades in once the perimeter starts closing */}
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: baseStyle.background,
+                borderRadius: baseStyle.borderRadius,
+                boxShadow: look === "outline" ? `0 ${6 * u}px ${20 * u}px rgba(0,0,0,0.35)` : baseStyle.boxShadow,
+                opacity: fillOn,
+              }}
+            />
+            {/* Perimeter draw-on stroke */}
+            {strokeVis && (
+              <svg
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  overflow: "visible",
+                  pointerEvents: "none",
+                  opacity: look === "glass" && !c.outline ? 1 - fillOn * 0.75 : 1,
+                }}
+              >
+                <rect
+                  x={0}
+                  y={0}
+                  width="100%"
+                  height="100%"
+                  rx={radius}
+                  ry={radius}
+                  pathLength={1}
+                  fill="none"
+                  stroke={strokeCol}
+                  strokeWidth={edge * 1.15}
+                  strokeDasharray={`${Math.max(0, strokeIn - strokeOut)} 2`}
+                  strokeDashoffset={-strokeOut}
+                />
+              </svg>
+            )}
+            <span style={{ position: "relative", opacity: textOn2 }}>{c.text || "Label"}</span>
+          </div>
+        );
+      })()}
     </>
   );
 };
@@ -416,9 +513,9 @@ export const CalloutLayer: React.FC<{ callouts: Callout[]; t: number; hex: strin
       const box = { position: "absolute", left: pct(c.x), top: pct(c.y), width: pct(c.w), height: pct(c.h) } as const;
       const colour = c.colour ?? (c.white ? "#FFFFFF" : hex);
 
-      // The drawn look, or anything that needs it.
+      // The drawn look, or a highlight box with words/fill/pointer.
       if (c.kind === "box" || c.kind === "label") {
-        const drawn = c.enter === "draw" || (c.kind === "box" && (!!c.pointer || !!c.fill || !!c.text?.trim())) || (!!c.pointer && (c.bend || c.lineEnd === "diamond"));
+        const drawn = c.enter === "draw" || (c.kind === "box" && (!!c.pointer || !!c.fill || !!c.text?.trim()));
         if (drawn) return <DrawnCallout key={c.id} c={c} t={t} hex={hex} u={u} aspect={aspect} />;
       }
 
@@ -451,31 +548,38 @@ export const CalloutLayer: React.FC<{ callouts: Callout[]; t: number; hex: strin
       // Label: a caption box, with an optional line to a point.
       const { inP, outP } = life(t, c, 0.45);
       const ink = labelInk(c, hex);
+      const look = c.look ?? "solid";
+      const size = c.textSize ?? LABEL_TEXT_SIZE;
+      const rk = size / LABEL_TEXT_SIZE;
       const opening = c.enter === "line";
       const ease = (a: number, b: number) =>
         interpolate(t, [c.start + a, c.start + b], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: EASE_OUT });
-      // Opening: a line at the centre grows to the box's height, the box opens out
-      // left and right from it, then the text comes in.
+      // Opening: a line grows to the box's height, the box opens out from it, then the text comes in.
       const grow = opening ? ease(0, 0.25) : 1;
       const open = opening ? ease(0.25, 0.7) : 1;
       const textIn = opening ? ease(0.55, 0.85) : 1;
-      const lineW = 5 * u;
+      const weight = c.lineW ?? 1;
+      const lineW = (look === "accent" ? 9 * rk : 5) * u;
+      const leaderW = 4.5 * u * weight;
       const p = c.pointer;
       let line = null;
       if (p) {
-        const from = labelLineStart(c, p);
+        const leader = leaderPoints(c, p, aspect);
         // The line to the point draws once the box is there.
-        const draw = opening ? ease(0.8, 1.25) : ease(0.25, 0.7);
-        const end = { x: from.x + (p.x - from.x) * draw, y: from.y + (p.y - from.y) * draw };
+        const draw = opening ? ease(0.75, 1.2) : ease(0.25, 0.7);
         const lineEnd = c.lineEnd ?? "dot";
-        // The arrowhead points along the line as it looks on screen.
-        const angle = (Math.atan2(p.y - from.y, (p.x - from.x) * aspect) * 180) / Math.PI;
+        // The arrowhead points along the last segment of the line as it looks on screen.
+        const prev = leader[leader.length - 2];
+        const angle = (Math.atan2(p.y - prev.y, (p.x - prev.x) * aspect) * 180) / Math.PI;
         const head = 26 * u;
+        const marker = 22 * u * Math.sqrt(weight);
         line = (
           <>
-            <svg style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible", opacity: 1 - outP }} viewBox="0 0 1 1" preserveAspectRatio="none">
-              <line x1={from.x} y1={from.y} x2={end.x} y2={end.y} stroke={ink} strokeWidth={lineW} vectorEffect="non-scaling-stroke" />
-            </svg>
+            {draw > 0 && (
+              <svg style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible", opacity: 1 - outP }} viewBox="0 0 1 1" preserveAspectRatio="none">
+                <polyline points={stretch(leader, 0, draw, aspect)} fill="none" stroke={ink} strokeWidth={leaderW} strokeLinejoin="miter" vectorEffect="non-scaling-stroke" />
+              </svg>
+            )}
             {lineEnd === "dot" && (
               <div
                 style={{
@@ -492,6 +596,28 @@ export const CalloutLayer: React.FC<{ callouts: Callout[]; t: number; hex: strin
                   boxShadow: `0 0 0 ${4 * u}px rgba(255,255,255,0.6)`,
                 }}
               />
+            )}
+            {lineEnd === "diamond" && (
+              <div
+                style={{
+                  position: "absolute",
+                  left: pct(p.x),
+                  top: pct(p.y),
+                  width: marker,
+                  height: marker,
+                  marginLeft: -marker / 2,
+                  marginTop: -marker / 2,
+                  rotate: "45deg",
+                  border: `${2.5 * u * weight}px solid ${ink}`,
+                  boxSizing: "border-box",
+                  opacity: draw * (1 - outP),
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <div style={{ width: "34%", height: "34%", background: ink }} />
+              </div>
             )}
             {lineEnd === "arrow" && (
               // Its tip on the point, turned to the line's direction.
@@ -517,10 +643,15 @@ export const CalloutLayer: React.FC<{ callouts: Callout[]; t: number; hex: strin
           </>
         );
       }
-      // Opening, the box shows only a strip at its centre (as tall as the line has
-      // grown), which widens to the whole box.
-      const side = `calc((50% - ${lineW / 2}px) * ${1 - open})`;
-      const clip = opening && open < 1 ? `inset(${(1 - grow) * 50}% ${side} ${(1 - grow) * 50}% ${side})` : undefined;
+      // Opening: for accent bar, opens from its left bar; for other looks, opens symmetrically from a centre line.
+      const radiusPx = look === "pill" ? 999 * u : look === "glass" ? 10 * rk * u : c.rounded && (look === "solid" || look === "outline") ? 12 * rk * u : 0;
+      const roundClip = radiusPx > 0 ? ` round ${radiusPx}px` : "";
+      const sideInset = `calc(${(1 - open) * 50}% - ${(lineW / 2) * (1 - open)}px)`;
+      const clip = opening && open < 1
+        ? look === "accent"
+          ? `inset(${(1 - grow) * 50}% calc(${(1 - open) * 100}% - ${lineW * (1 - open)}px) ${(1 - grow) * 50}% 0)`
+          : `inset(${(1 - grow) * 50}% ${sideInset} ${(1 - grow) * 50}% ${sideInset}${roundClip})`
+        : undefined;
       return (
         <React.Fragment key={c.id}>
           {line}
@@ -537,7 +668,7 @@ export const CalloutLayer: React.FC<{ callouts: Callout[]; t: number; hex: strin
               position: "absolute",
             }}
           >
-            {opening && open < 1 && (
+            {opening && open < 1 && look !== "accent" && (
               <div style={{ position: "absolute", top: 0, bottom: 0, left: `calc(50% - ${lineW / 2}px)`, width: lineW, background: ink, opacity: 1 - open }} />
             )}
             <span style={{ opacity: textIn, position: "relative" }}>{c.text || "Label"}</span>

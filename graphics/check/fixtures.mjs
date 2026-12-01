@@ -124,7 +124,7 @@ export const FIXTURES = [
   { name: "stats-from-to", type: "stats", props: { stats: [{ from: 12, value: 18, suffix: "%", label: "of videos captioned", visual: "ring" }, { from: 340, value: 210, label: "hours of editing", visual: "none" }] } },
   { name: "chart-series-in-turn", type: "chart", props: { durationInSeconds: 8, title: "Students by school", charts: [{ chartType: "bar", setsInTurn: true, dataText: "School, 2023, 2024, 2025\nHistory, 120, 150, 210\nPhysics, 200, 180, 190\nArt, 60, 110, 90" }] } },
   { name: "chart-short-numbers", type: "chart", props: { title: "Views", charts: [{ chartType: "bar", dataText: "2022, 412000\n2023, 1240000\n2024, 3100000", prefix: "", valueFormat: "short" }] } },
-  { name: "chart-footage", type: "chart", props: { backdrop: "footage", textEdge: "shadow", title: "Two charts", charts: [{ chartType: "bar", dataText: "Scotland, 38\nRest of UK, 27\nEU, 12", suffix: "%" }, { chartType: "line", dataText: "2019, 10\n2020, 14\n2021, 13\n2022, 20" }] } },
+  { name: "chart-footage", type: "chart", props: { backdrop: "footage", textEdge: "shadow", title: "Two charts", charts: [{ chartType: "bar", dataText: "Home region, 38\nRest of country, 27\nEurope, 12", suffix: "%" }, { chartType: "line", dataText: "2019, 10\n2020, 14\n2021, 13\n2022, 20" }] } },
   // Over footage (27 Nov): the rest of the full-screen graphics, straight over the shot with Text's edge; a chart over
   // footage moved and sized (Place it had no wrapper on charts until then).
   { name: "footage-table", type: "table", props: { backdrop: "footage", textEdge: "shadow", title: "Over footage", dataText: "Method\tWhat it shows\nSurvey\tHow common\nInterviews\tWhy" } },
@@ -363,7 +363,7 @@ export const FIXTURES = [
   {
     name: "chart-bar",
     type: "chart",
-    props: { title: "Where our students come from", charts: [{ chartType: "bar", dataText: "Scotland, 38\nRest of UK, 27\nEU, 12\nNorth America, 14\nRest of world, 9", suffix: "%" }] },
+    props: { title: "Where our students come from", charts: [{ chartType: "bar", dataText: "Home region, 38\nRest of country, 27\nEurope, 12\nNorth America, 14\nRest of world, 9", suffix: "%" }] },
   },
   {
     name: "chart-pie-line",
@@ -378,7 +378,7 @@ export const FIXTURES = [
   },
   // Several series (16 Nov 2026): grouped bars upright and sideways, several lines, one by one, on a panel and on White.
   { name: "chart-series-bars", type: "chart", props: { title: "Intake by year", charts: [{ chartType: "bar", dataText: "Year, Home, Overseas, Online\n2022, 120, 80, 40\n2023, 130, 95, 60\n2024, 140, 90, 85\n2025, 150, 110" }] } },
-  { name: "chart-series-sideways", type: "chart", props: { charts: [{ chartType: "bar", horizontal: true, suffix: "%", dataText: "\t2023\t2024\nScotland\t38\t40\nRest of UK\t27\t25\nEU\t12\t11\nWorld\t23\t24" }] } },
+  { name: "chart-series-sideways", type: "chart", props: { charts: [{ chartType: "bar", horizontal: true, suffix: "%", dataText: "\t2023\t2024\nHome region\t38\t40\nRest of country\t27\t25\nEurope\t12\t11\nWorld\t23\t24" }] } },
   // Range, highlight, a line across and people (21 Nov 2026).
   { name: "chart-range-counts-white", type: "chart", props: { colour: "white", title: "One to five numbers", grow: "together", charts: [{ chartType: "range", suffix: "%", dataText: "One, 55\nTwo, 20, 45\nThree, 10, 30, 60\nFour, 5, 20, 40, 70\nFive, 2, 15, 35, 50, 95" }] } },
   { name: "chart-range-panel", type: "chart", props: { layout: "panel", charts: [{ chartType: "range", valueFormat: "minutes", axisMax: 20, note: "Middle half and middle value.", highlight: "B", dataText: "A, 2:30, 4, 6:15, 9, 25\nB, note, 1, 3, 5, 7, 12" }] } },
@@ -388,7 +388,7 @@ export const FIXTURES = [
   { name: "stats-people-panel", type: "stats", props: { layout: "panel", stats: [{ value: 3, label: "in 10", visual: "people", outOf: 10 }, { value: 42.5, decimals: 1, suffix: "%", label: "of 100", visual: "people", outOf: 100 }] } },
   { name: "chart-series-lines", type: "chart", props: { title: "Two lines", charts: [{ chartType: "line", dataText: "Year, Applications, Offers\n2019, 10, 6\n2020, 14, 8\n2021, 13, \n2022, 20, 12\n2023, 26, 15" }] } },
   { name: "chart-series-onebyone-panel", type: "chart", props: { layout: "panel", grow: "oneByOne", charts: [{ chartType: "bar", dataText: "Term, Lectures, Labs\nAutumn, 24, 10\nSpring, 20, 14" }] } },
-  { name: "chart-series-white", type: "chart", props: { colour: "white", charts: [{ chartType: "bar", palette: "standrews", dataText: "Year, Home, Overseas\n2023, 120, 80\n2024, 130, 95" }] } },
+  { name: "chart-series-white", type: "chart", props: { colour: "white", charts: [{ chartType: "bar", palette: "brand", dataText: "Year, Home, Overseas\n2023, 120, 80\n2024, 130, 95" }] } },
   { name: "chart-picture", type: "chart", props: { title: "A picture panel", charts: [{ chartType: "bar", dataText: "A, 3\nB, 5" }, { chartType: "picture", image: P("square") }] } },
   {
     name: "chart-picture-icons",
@@ -401,7 +401,7 @@ export const FIXTURES = [
     },
   },
   { name: "chart-picture-crop", type: "chart", props: { charts: [{ chartType: "picture", image: P("landscape"), crop: { t: 0.1, r: 0.2, b: 0, l: 0.05 } }] } },
-  { name: "chart-panel", type: "chart", props: { layout: "panel", title: "Where our students come from", charts: [{ chartType: "bar", dataText: "Scotland, 38\nRest of UK, 27\nEU, 12\nWorld, 23", suffix: "%" }] } },
+  { name: "chart-panel", type: "chart", props: { layout: "panel", title: "Where our students come from", charts: [{ chartType: "bar", dataText: "Home region, 38\nRest of country, 27\nEurope, 12\nWorld, 23", suffix: "%" }] } },
   // Percentages under 100 (14 Nov): each slice is that much of the circle, the rest faint.
   { name: "chart-pie-percent-part", type: "chart", props: { title: "Where our students come from", charts: [{ chartType: "pie", dataText: "first, 25\nsecond, 45\nthird, 5", suffix: "%" }] } },
   { name: "chart-panel-three", type: "chart", props: { layout: "panel", side: "right", title: "Three", charts: [{ chartType: "bar", horizontal: true, dataText: "A, 3\nB, 5" }, { chartType: "pie", dataText: "X, 1\nY, 2" }, { chartType: "stat", value: 42, suffix: "%", label: "agree" }] } },
@@ -511,7 +511,7 @@ export const FIXTURES = [
         "  size: { label: 'Circle size', size: 80 },",
         "  circle: { label: 'Circle', place: [0.3, 0.5] },",
         "  word: { label: 'Label', words: 'Before' },",
-        "  fill: { label: 'Colour', colour: '#f5842b' },",
+        "  fill: { label: 'Colour', colour: '#f28c28' },",
         "};",
         "function draw(ctx, t, info) {",
         "  const { width: W, height: H, u, settings: s } = info;",
@@ -593,12 +593,12 @@ export const FIXTURES = [
         `map:${JSON.stringify({
           shots: [{ frame: "world", at: 0, name: "World" }, { frame: [-12, 35, 33, 62], at: 3, move: 2.5, name: "Europe" }],
           groups: [],
-          marks: [{ lon: -3.19, lat: 55.95, text: "Edinburgh", at: 3, style: "pin", look: "accent", colour: "#f5842b" }],
+          marks: [{ lon: -0.13, lat: 51.51, text: "London", at: 3, style: "pin", look: "accent", colour: "#f28c28" }],
           routes: [
-            { from: { lon: -9.14, lat: 38.72, name: "Lisbon" }, to: { lon: 23.73, lat: 37.98, name: "Athens" }, at: 1, seconds: 5, path: "great", traveller: "ship", line: "dotted", colour: "#007dc5" },
-            { from: { lon: -3.19, lat: 55.95, name: "Edinburgh" }, to: { lon: 12.5, lat: 41.9, name: "Rome" }, at: 3.5, seconds: 3, colour: "#f5842b", travellerColour: "#ffffff", parks: true },
-            { from: { lon: 2.35, lat: 48.86, name: "Paris" }, to: { lon: 13.4, lat: 52.52, name: "Berlin" }, at: 5, seconds: 3, path: "straight", traveller: "train", line: "solid", colour: "#c60c46", ease: false },
-            { from: { lon: -3.7, lat: 40.42, name: "Madrid" }, to: { lon: 2.17, lat: 41.39, name: "Barcelona" }, at: 6, seconds: 3, traveller: "car", line: "none", travellerColour: "#00853f", bend: -0.15, until: 9.5 },
+            { from: { lon: -9.14, lat: 38.72, name: "Lisbon" }, to: { lon: 23.73, lat: 37.98, name: "Athens" }, at: 1, seconds: 5, path: "great", traveller: "ship", line: "dotted", colour: "#1b6b93" },
+            { from: { lon: -0.13, lat: 51.51, name: "London" }, to: { lon: 12.5, lat: 41.9, name: "Rome" }, at: 3.5, seconds: 3, colour: "#f28c28", travellerColour: "#ffffff", parks: true },
+            { from: { lon: 2.35, lat: 48.86, name: "Paris" }, to: { lon: 13.4, lat: 52.52, name: "Berlin" }, at: 5, seconds: 3, path: "straight", traveller: "train", line: "solid", colour: "#8f2d56", ease: false },
+            { from: { lon: -3.7, lat: 40.42, name: "Madrid" }, to: { lon: 2.17, lat: 41.39, name: "Barcelona" }, at: 6, seconds: 3, traveller: "car", line: "none", travellerColour: "#146c53", bend: -0.15, until: 9.5 },
           ],
         })}`,
       ],
@@ -636,13 +636,13 @@ export const FIXTURES = [
       durationInSeconds: 4,
       pieces: [
         { id: "p0", name: "panel", kind: "shape", shape: "roundRect", fill: "#FFFFFF", line: null, shadow: true, x: 0.05, y: 0.08, w: 0.9, h: 0.8 },
-        { id: "i1", name: "icon", kind: "picture", src: SVG("icon"), tint: "#231F20", shadow: true, x: 0.62, y: 0.5, w: 0.08, h: 0.142 },
+        { id: "i1", name: "icon", kind: "picture", src: SVG("icon"), tint: "#1C1E21", shadow: true, x: 0.62, y: 0.5, w: 0.08, h: 0.142 },
         { id: "b1", name: "step-one", kind: "shape", shape: "roundRect", adj: [0.1], fill: "#E97132", line: "#FFFFFF", lineW: 3, textColour: "#FFFFFF", text: "Nomenclature standardizes ingredient identity.", anchor: "middle", x: 0.08, y: 0.15, w: 0.55, h: 0.13 },
         { id: "a1", name: "arrow-1", kind: "shape", shape: "downArrow", adj: [0.55, 0.45], fill: "rgba(246,198,173,0.9)", line: null, x: 0.58, y: 0.25, w: 0.04, h: 0.075 },
         { id: "b2", name: "step-two", kind: "shape", shape: "roundRect", adj: [0.1], fill: "#E97132", line: "#FFFFFF", lineW: 3, textColour: "#FFFFFF", text: "Modern system: International Feed Vocabulary", anchor: "middle", x: 0.14, y: 0.31, w: 0.55, h: 0.13 },
         { id: "c1", name: "circle", kind: "shape", shape: "ellipse", fill: null, line: "#FFFFFF", lineW: 4, x: 0.72, y: 0.5, w: 0.15, h: 0.27 },
-        { id: "v1", name: "chevron", kind: "shape", shape: "chevron", fill: "#7b439a", line: null, text: "Next", textColour: "#FFFFFF", anchor: "middle", x: 0.1, y: 0.6, w: 0.2, h: 0.12 },
-        { id: "h1", name: "home", kind: "shape", shape: "homePlate", fill: "#007dc5", line: null, flip: true, x: 0.35, y: 0.6, w: 0.2, h: 0.12 },
+        { id: "v1", name: "chevron", kind: "shape", shape: "chevron", fill: "#433878", line: null, text: "Next", textColour: "#FFFFFF", anchor: "middle", x: 0.1, y: 0.6, w: 0.2, h: 0.12 },
+        { id: "h1", name: "home", kind: "shape", shape: "homePlate", fill: "#1b6b93", line: null, flip: true, x: 0.35, y: 0.6, w: 0.2, h: 0.12 },
       ],
       steps: [
         { id: "s1", piece: "b1", move: "glide-in", at: 0.3, from: "left" },
@@ -709,8 +709,8 @@ export const FIXTURES = [
       durationInSeconds: 4,
       pieces: [
         { id: "p0", name: "panel", kind: "shape", shape: "roundRect", fill: "#FFFFFF", line: null, shadow: true, x: 0.6, y: 0.15, w: 0.35, h: 0.7 },
-        { id: "i1", name: "icon", kind: "picture", src: SVG("icon"), tint: "#231F20", x: 0.72, y: 0.25, w: 0.1, h: 0.178 },
-        { id: "x", name: "words", kind: "text", text: "Words over the video", textColour: "#231F20", x: 0.63, y: 0.55, w: 0.29, h: 0.15 },
+        { id: "i1", name: "icon", kind: "picture", src: SVG("icon"), tint: "#1C1E21", x: 0.72, y: 0.25, w: 0.1, h: 0.178 },
+        { id: "x", name: "words", kind: "text", text: "Words over the video", textColour: "#1C1E21", x: 0.63, y: 0.55, w: 0.29, h: 0.15 },
         { id: "a", name: "apple", kind: "picture", src: SVG("apple"), x: 0.1, y: 0.6, w: 0.08, h: 0.142 },
       ],
       steps: [
@@ -722,19 +722,19 @@ export const FIXTURES = [
     },
   },
   { name: "logo-corporate", type: "logo", props: {} },
-  { name: "logo-online-both", type: "logo", props: { colour: "dark-green", logos: "both", university: "foundation" } },
-  { name: "logo-white-circles-address", type: "logo", props: { backgroundStyle: "circles", webAddress: "st-andrews.ac.uk" } },
-  { name: "logo-horizontal-blue", type: "logo", props: { colour: "blue", backgroundStyle: "plain", university: "foundation", shape: "horizontal", webAddress: "st-andrews.ac.uk" } },
-  { name: "logo-online-white", type: "logo", props: { logos: "online", backgroundStyle: "plain" } },
-  { name: "logo-address-late", type: "logo", props: { colour: "maroon", webAddress: "st-andrews.ac.uk", addressDelay: 2 } },
+  { name: "logo-both", type: "logo", props: { logos: "both" } },
+  { name: "logo-white-address", type: "logo", props: { colour: "white", webAddress: "example.edu" } },
+  { name: "logo-secondary-address", type: "logo", props: { colour: "ocean", logos: "secondary", webAddress: "example.edu" } },
+  { name: "logo-secondary-white", type: "logo", props: { logos: "secondary", colour: "white" } },
+  { name: "logo-address-late", type: "logo", props: { colour: "berry", webAddress: "example.edu", addressDelay: 2 } },
   { name: "logo-mono-white", type: "logo", props: { logoColours: "mono" } },
-  { name: "logo-mono-both", type: "logo", props: { logoColours: "mono", colour: "dark-blue", logos: "both", university: "foundation" } },
-  { name: "logo-mono-foundation-vertical", type: "logo", props: { logoColours: "mono", colour: "purple", university: "foundation" } },
-  // Corner bugs over footage: the Online logo in white, 70% strong (as it starts), and the
-  // University's horizontal one in full colour, top left, larger and solid.
-  { name: "logo-bug-online", type: "logo", props: { place: "corner", logos: "online", bugInk: "white", bugOpacity: 0.7, webAddress: "not shown" } },
-  { name: "logo-bug-university", type: "logo", props: { place: "corner", logos: "university", shape: "horizontal", bugInk: "full", corner: "topLeft", bugWidth: 320, bugOpacity: 1 } },
-  // Words timed to what's said (22 Nov 2026), with the word times of Stu's test clip.
+  { name: "logo-mono-both", type: "logo", props: { logoColours: "mono", colour: "indigo", logos: "both" } },
+  { name: "logo-mono-colour", type: "logo", props: { logoColours: "mono", colour: "terracotta" } },
+  // Corner bugs over footage: the bug in white, 70% strong (as it starts), and the primary
+  // logo in full colour, top left, larger and solid.
+  { name: "logo-bug-white", type: "logo", props: { place: "corner", bugInk: "white", bugOpacity: 0.7, webAddress: "not shown" } },
+  { name: "logo-bug-full", type: "logo", props: { place: "corner", bugInk: "full", corner: "topLeft", bugWidth: 320, bugOpacity: 1 } },
+  // Words timed to what's said (22 Nov 2026), with the word times of a real test clip.
   ...[
     ["said-appear", {}],
     ["said-light", { said: "light" }],

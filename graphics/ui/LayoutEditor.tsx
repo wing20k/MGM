@@ -8,7 +8,7 @@
 // show faintly behind, to line things up with.
 import React, { useRef, useState } from "react";
 import { frameWidth, MOVE_IDS, MOVES, type MoveId, type MoveKind, type Piece, pieceShadow, pieceText, pieceTint, pieceTints, piecesAt, ShapeDrawing, sharedSizes, type RebuiltProps, type Side, type Step, stepAt, stepLabel, stepPlaces, stepsEnd } from "../src/mgm/rebuilt";
-import { bgImageUrl, colourById, cropView } from "../src/mgm/shared";
+import { bgImageUrl, colourById, cropView, darkInk } from "../src/mgm/shared";
 import { isImage, newId, uploadPiece } from "./api";
 import { Slider } from "./controls";
 import { ColourPicker } from "./ColourPicker";
@@ -564,9 +564,9 @@ const PictureColour: React.FC<{ piece: Piece; colour: string; onChange: (patch: 
           ["ink", colour === "white" ? "Black" : "White"],
           ["pick", "A colour"],
         ]}
-        onChange={(v) => onChange({ ink: false, tint: v === "own" ? null : v === "ink" ? "ink" : mode === "pick" ? t : "#231F20" })}
+        onChange={(v) => onChange({ ink: false, tint: v === "own" ? null : v === "ink" ? "ink" : mode === "pick" ? t : darkInk() })}
       />
-      {mode === "pick" && <ColourPicker value={/^#[0-9a-f]{6}$/i.test(String(t)) ? String(t).toUpperCase() : "#231F20"} onChange={(h) => onChange({ ink: false, tint: h })} />}
+      {mode === "pick" && <ColourPicker value={/^#[0-9a-f]{6}$/i.test(String(t)) ? String(t).toUpperCase() : darkInk()} onChange={(h) => onChange({ ink: false, tint: h })} />}
     </div>
   );
 };
@@ -583,9 +583,9 @@ const WordsColour: React.FC<{ piece: Piece; colour: string; onChange: (patch: Pa
           ["own", colour === "white" ? "Black" : "White"],
           ["pick", "A colour"],
         ]}
-        onChange={(v) => onChange({ textColour: v === "own" ? undefined : (piece.textColour ?? "#231F20") })}
+        onChange={(v) => onChange({ textColour: v === "own" ? undefined : (piece.textColour ?? darkInk()) })}
       />
-      {!own && <ColourPicker value={/^#[0-9a-f]{6}$/i.test(piece.textColour ?? "") ? piece.textColour!.toUpperCase() : "#231F20"} onChange={(h) => onChange({ textColour: h })} />}
+      {!own && <ColourPicker value={/^#[0-9a-f]{6}$/i.test(piece.textColour ?? "") ? piece.textColour!.toUpperCase() : darkInk()} onChange={(h) => onChange({ textColour: h })} />}
     </div>
   );
 };

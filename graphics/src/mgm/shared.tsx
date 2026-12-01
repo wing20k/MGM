@@ -43,6 +43,38 @@ export const edgeOf = (colour: string) => inkA(colour, 0.85);
 /** The brand colour where something is drawn in it (a callout, a highlight): dark ink on light backgrounds. */
 export const accentOf = (colour: string) => (onWhite(colour) ? darkInk() : colourById(colour).hex);
 
+// How colourful a hex is (0 grey, 1 fully saturated) and how light (0 to 1).
+const hsl = (hex: string) => {
+  const [r, g, b] = hexToRgb(hex).map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const s = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+  return { s, l };
+};
+const uniqueHex = (list: string[]) => [...new Set(list.map((h) => h.toLowerCase()))];
+
+/**
+ * The active brand's colourful colours (not white, black or greys), in the brand's order, for
+ * the swatches an editor offers and the colour it gives a new pin, route or highlight.
+ */
+export const brandAccents = (): string[] =>
+  uniqueHex(brandColours().map((c) => c.hex).filter((h) => {
+    const { s, l } = hsl(h);
+    return s > 0.25 && l > 0.12 && l < 0.85;
+  }));
+
+/** The first of them, or a neutral orange when the brand has none. */
+export const brandAccent = (): string => brandAccents()[0] ?? "#f28c28";
+
+/** The brand's dark colours (for cards behind things), darkest first. */
+export const brandDarks = (): string[] =>
+  uniqueHex(brandColours().map((c) => c.hex).filter((h) => hsl(h).l < 0.3 && hsl(h).l > 0.02))
+    .sort((a, b) => hsl(a).l - hsl(b).l);
+
+/** Swatches: some fixed neutrals, then the brand's own colours, without repeats. */
+export const withBrand = (neutrals: string[], brand: string[]) => uniqueHex([...neutrals, ...brand]);
+
 // Background styles: "gradient" (subtle depth from the brand colour), "solid" (flat colour),
 // "custom" or "custom:<set-id>" (named custom background image sets), plus legacy "plain"/"circles".
 export type BackgroundStyle = "gradient" | "solid" | "custom" | "plain" | "circles" | (string & {});

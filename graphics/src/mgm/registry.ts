@@ -232,7 +232,7 @@ export const GRAPHICS: Record<
     example: {
       title: "Where our students come from",
       charts: [
-        { chartType: "bar", dataText: "Scotland, 38\nRest of UK, 27\nEU, 12\nNorth America, 14\nRest of world, 9", suffix: "%" },
+        { chartType: "bar", dataText: "Home region, 38\nRest of country, 27\nEurope, 12\nNorth America, 14\nRest of world, 9", suffix: "%" },
       ],
     },
     exampleButton: true,

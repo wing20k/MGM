@@ -59,7 +59,7 @@ export const useDeckImports = ({
   const [slides, setSlides] = useState<Slide[] | null>(null);
   // The last .pptx dropped or imported, read for suggestions (shown in its pickers).
   const [suggestions, setSuggestions] = useState<{ file: File; slides: DeckInfo[]; charts: DeckChart[] } | null>(null);
-  // Hidden each time a deck's picker opens (Stu: not remembered); the button shows them.
+  // Hidden each time a deck's picker opens (not remembered); the button shows them.
   const [showSuggestions, setShowSuggestions] = useState(false);
   const toggleSuggestions = () => setShowSuggestions((v) => !v);
   // Recently imported decks on this Mac, while the list is open.

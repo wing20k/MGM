@@ -841,7 +841,7 @@ export const ExtrasEditor: React.FC<{ type: string; props: Props; onPatch: (patc
       if (d.part.includes("t")) t = e0.y + e0.h - h;
       else b = t + h;
     }
-    // Words with a size of their own grow and shrink with the box (15 Nov, Stu).
+    // Words with a size of their own grow and shrink with the box.
     const words = sizedWords(e0) ? { textSize: Math.max(8, Math.round((e0.textSize ?? LABEL_TEXT_SIZE) * Math.sqrt((w / Math.abs(e0.w || 1)) * (h / Math.abs(e0.h || 1))))) } : {};
     patch({ ...e0, ...words, x: r4(Math.min(l, r - min)), y: r4(Math.min(t, b - min)), w: r4(w), h: r4(h) });
   };

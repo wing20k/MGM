@@ -33,7 +33,7 @@ export const MORE_EXAMPLES = {
     {
       name: "This year against last",
       about: "Several series as sideways bars, with % after.",
-      props: { title: "Where our students come from", charts: [{ chartType: "bar", horizontal: true, suffix: "%", dataText: "Region, 2023, 2024\nScotland, 38, 40\nRest of UK, 27, 25\nEU, 12, 11\nRest of world, 23, 24" }] },
+      props: { title: "Where our students come from", charts: [{ chartType: "bar", horizontal: true, suffix: "%", dataText: "Region, 2023, 2024\nHome region, 38, 40\nRest of country, 27, 25\nEurope, 12, 11\nRest of world, 23, 24" }] },
     },
     {
       name: "Two lines",
@@ -43,7 +43,7 @@ export const MORE_EXAMPLES = {
     {
       name: "Bars one by one",
       about: "Timing: Grow one by one. Each bar has its own time, to drag or set from Resolve markers.",
-      props: { grow: "oneByOne", growSeconds: 3, title: "Where our students come from", charts: [{ chartType: "bar", dataText: "Scotland, 38\nRest of UK, 27\nEU, 12\nNorth America, 14\nRest of world, 9", suffix: "%" }] },
+      props: { grow: "oneByOne", growSeconds: 3, title: "Where our students come from", charts: [{ chartType: "bar", dataText: "Home region, 38\nRest of country, 27\nEurope, 12\nNorth America, 14\nRest of world, 9", suffix: "%" }] },
     },
     {
       name: "A chart, a pie and a stat",
@@ -51,7 +51,7 @@ export const MORE_EXAMPLES = {
       props: {
         title: "Our students",
         charts: [
-          { chartType: "bar", title: "By region", dataText: "Scotland, 38\nRest of UK, 27\nEU, 12\nWorld, 23", suffix: "%" },
+          { chartType: "bar", title: "By region", dataText: "Home region, 38\nRest of country, 27\nEurope, 12\nWorld, 23", suffix: "%" },
           { chartType: "pie", title: "Full time", dataText: "Full time, 82\nPart time, 18", suffix: "%", doughnut: true },
           { chartType: "stat", title: "Graduating", value: 94, suffix: "%", label: "go on to work or study", visual: "ring" },
         ],
@@ -66,7 +66,7 @@ export const MORE_EXAMPLES = {
         title: "A year in numbers",
         charts: [
           { chartType: "line", title: "Applications", dataText: "2019, 10\n2020, 14\n2021, 13\n2022, 20\n2023, 26" },
-          { chartType: "pie", title: "Where they're from", dataText: "Scotland, 38\nRest of UK, 27\nEU, 12\nWorld, 23", suffix: "%" },
+          { chartType: "pie", title: "Where they're from", dataText: "Home region, 38\nRest of country, 27\nEurope, 12\nWorld, 23", suffix: "%" },
           { chartType: "stat", title: "Graduating", value: 94, suffix: "%", label: "go on to work or study", visual: "ring" },
         ],
       },
@@ -92,7 +92,7 @@ export const MORE_EXAMPLES = {
       about: "Highlight: one bar in another colour, lit once the bars are in, the rest faded back. A line across at the average.",
       props: {
         title: "Where our students come from",
-        charts: [{ chartType: "bar", suffix: "%", dataText: "Scotland, 38\nRest of UK, 27\nEU, 12\nNorth America, 14\nRest of world, 9", highlight: "EU", highlightAt: "time", highlightColour: "#F5B335", across: { kind: "average" } }],
+        charts: [{ chartType: "bar", suffix: "%", dataText: "Home region, 38\nRest of country, 27\nEurope, 12\nNorth America, 14\nRest of world, 9", highlight: "Europe", highlightAt: "time", highlightColour: "#F5B335", across: { kind: "average" } }],
       },
     },
     {
@@ -103,7 +103,7 @@ export const MORE_EXAMPLES = {
     {
       name: "Straight over footage",
       about: "Stage › Layout: Over footage. No background, a soft shadow round everything, ProRes 4444.",
-      props: { backdrop: "footage", textEdge: "shadow", title: "Where our students come from", charts: [{ chartType: "bar", dataText: "Scotland, 38\nRest of UK, 27\nEU, 12\nWorld, 23", suffix: "%" }] },
+      props: { backdrop: "footage", textEdge: "shadow", title: "Where our students come from", charts: [{ chartType: "bar", dataText: "Home region, 38\nRest of country, 27\nEurope, 12\nWorld, 23", suffix: "%" }] },
     },
   ],
   quote: [

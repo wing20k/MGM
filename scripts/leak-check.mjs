@@ -19,7 +19,12 @@ const FORBIDDEN = [
   /\bAsk Stu\b/i,
   /\bfor Stu\b/i,
   /\/Volumes\/STAOnline/i,
+  // The DMPT brand's colours: a default should come from the active brand instead.
+  /#(f5842b|007dc5|00539b|000037|005953|00853f|c60c46|7b439a|231f20)\b/i,
 ];
+
+// A line can keep one of them on purpose (reading old saved graphics) with this mark.
+const ALLOW = /leak-check: allow/;
 
 const IGNORE_DIRS = new Set([".git", "node_modules", "dist", "dev-data", "output", ".built", "data"]);
 const IGNORE_FILES = new Set(["leak-check.mjs", "package-lock.json"]);
@@ -33,6 +38,7 @@ const walk = (dir) => {
     } else if (/\.(ts|tsx|js|mjs|mts|json|css|html|md|lua|command|sh|swift)$/.test(ent.name) && !IGNORE_FILES.has(ent.name)) {
       const lines = fs.readFileSync(p, "utf8").split("\n");
       lines.forEach((line, i) => {
+        if (ALLOW.test(line)) return;
         for (const rx of FORBIDDEN) {
           if (rx.test(line)) {
             hits.push(`${path.relative(ROOT, p)}:${i + 1}: matched ${rx} -> ${line.trim().slice(0, 120)}`);

@@ -2,18 +2,18 @@ import React, { useState } from "react";
 import { renumberItems } from "../../src/mgm/beats";
 import { closeTo } from "../../src/mgm/colours";
 import { DEFAULT_HIGHLIGHT, type FlowStep, flowchartSeconds, flowDirection, MAX_ACROSS, MAX_DOWN } from "../../src/mgm/flowchart";
-import { colourById } from "../../src/mgm/shared";
+import { brandAccents, colourById, darkInk, withBrand } from "../../src/mgm/shared";
 import { FromPlayhead } from "../Beats";
-import { ColourRow } from "../MapEditor";
+import { cardColours, ColourRow } from "../MapEditor";
 import { MarkersButton } from "../ResolveMarkers";
 import { Group, ItemCard, Sections, Segmented, Slider, Tip } from "../controls";
 import { ITEMS, moveItem, removeItem } from "../pictureLists";
 import { Animation, type FormProps, frameLabel, LayoutPicker, layoutMore, layoutSummary, secs } from "./common";
 
-const BOX_COLOURS = ["#ffffff", "#e4e8eb", "#bdbdbd", "#6d7a85", "#2b3350", "#000037"];
-const ARROW_COLOURS = ["#ffffff", "#c7d1d6", "#6d7a85", "#2b3350", "#000037"];
-const HIGHLIGHT_COLOURS = [DEFAULT_HIGHLIGHT, "#FFC20E", "#E4002B", "#3EA6DD", "#7AC143", "#ffffff"];
-const CARD_COLOURS = ["#ffffff", "#f3f1ea", "#dce6ec", "#8f9ca6", "#2b3350", "#000037", "#005953"];
+// Neutrals with the brand's dark ink; highlights are the brand's own colours.
+const boxColours = () => withBrand(["#ffffff", "#e4e8eb", "#bdbdbd", "#6d7a85", "#2b3350"], [darkInk()]);
+const arrowColours = () => withBrand(["#ffffff", "#c7d1d6", "#6d7a85", "#2b3350"], [darkInk()]);
+const highlightColours = () => withBrand([DEFAULT_HIGHLIGHT.toLowerCase()], [...brandAccents().slice(0, 4), "#ffffff"]);
 
 const lum = (hex: string) => {
   const n = parseInt(hex.replace("#", "").slice(0, 6), 16);
@@ -138,13 +138,13 @@ export const FlowchartForm: React.FC<FormProps> = ({ props, set }) => {
             <label>Boxes</label>
             <Segmented value={props.boxStyle ?? "solid"} options={[["solid", "Solid"], ["outline", "Outlined"]]} onChange={(v) => set({ boxStyle: v })} />
             <label>Box colour</label>
-            <ColourRow value={boxColour} colours={BOX_COLOURS} onPick={(c) => set({ boxColour: c })} />
+            <ColourRow value={boxColour} colours={boxColours()} onPick={(c) => set({ boxColour: c })} />
             <label>Arrow colour</label>
-            <ColourRow value={arrowColour} colours={ARROW_COLOURS} onPick={(c) => set({ arrowColour: c })} />
+            <ColourRow value={arrowColour} colours={arrowColours()} onPick={(c) => set({ arrowColour: c })} />
             {props.play === "highlight" && (
               <>
                 <label>Highlight colour</label>
-                <ColourRow value={props.highlightColour ?? DEFAULT_HIGHLIGHT} colours={HIGHLIGHT_COLOURS} onPick={(c) => set({ highlightColour: c })} />
+                <ColourRow value={props.highlightColour ?? DEFAULT_HIGHLIGHT} colours={highlightColours()} onPick={(c) => set({ highlightColour: c })} />
               </>
             )}
             <label>
@@ -154,7 +154,7 @@ export const FlowchartForm: React.FC<FormProps> = ({ props, set }) => {
             {card && (
               <>
                 <label>Card colour</label>
-                <ColourRow value={card} colours={CARD_COLOURS} onPick={(c) => setCard(c)} />
+                <ColourRow value={card} colours={cardColours()} onPick={(c) => setCard(c)} />
               </>
             )}
           </Group>

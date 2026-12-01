@@ -450,16 +450,16 @@ describe("charts with several series (16 Nov 2026)", () => {
     assert.deepEqual(s?.names, ["Home", "Overseas"]);
     assert.deepEqual(s?.rows.map((r) => r.values), [[120, 80], [1300, null], [140, 95]]);
     // From a spreadsheet, tabs, with years naming the series and £ and %.
-    const t = parseChartSeries("\t2023\t2024\nScotland\t£38\t40%\nEU\t12\t11");
+    const t = parseChartSeries("\t2023\t2024\nHome region\t£38\t40%\nEurope\t12\t11");
     assert.deepEqual(t?.names, ["2023", "2024"]);
-    assert.deepEqual(t?.rows.map((r) => [r.label, ...r.values]), [["Scotland", 38, 40], ["EU", 12, 11]]);
+    assert.deepEqual(t?.rows.map((r) => [r.label, ...r.values]), [["Home region", 38, 40], ["Europe", 12, 11]]);
     // The first series is what a pie (and anything else reading one) gets.
     assert.deepEqual(parseChartData("Year, Home, Overseas\n2023, 120, 80"), [{ label: "2023", value: 120 }]);
   });
 
   test("one series reads as it always has", async () => {
     const { parseChartSeries, parseChartData } = await import("../src/mgm/chart");
-    for (const text of ["Scotland, 38\nRest of UK, 27", "Scotland\t38\nEU\t12", "Year, Students\n2023, 1,200\n2024, 1,350", "A: 3\nB: 5", "North America 14"]) {
+    for (const text of ["Home region, 38\nRest of country, 27", "Home region\t38\nEurope\t12", "Year, Students\n2023, 1,200\n2024, 1,350", "A: 3\nB: 5", "North America 14"]) {
       assert.equal(parseChartSeries(text), null, text);
     }
     assert.deepEqual(parseChartData("Year, Students\n2023, 1,200\n2024, 1,350"), [{ label: "2023", value: 1200 }, { label: "2024", value: 1350 }]);

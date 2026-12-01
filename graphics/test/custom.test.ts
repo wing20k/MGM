@@ -83,12 +83,12 @@ describe("reading settings", () => {
     const ctx = vm.createContext({});
     vm.runInContext(FORGIVE, ctx);
     const got = vm.runInContext(
-      `const s = { word: "Alex", box: [0.4, 0.6], scale: 1.2, at: 4.8, glow: "#007dc5", size: 30 };
+      `const s = { word: "Alex", box: [0.4, 0.6], scale: 1.2, at: 4.8, glow: "#1b6b93", size: 30 };
        [s.word.words, s.box.place, s.scale.number, s.at.seconds, s.glow.colour, s.glow.color, s.size.size, s.word.value, s.box.value,
         (s.word && s.word.words) || "bonjour", typeof s.word.words, "abc".length, [1, 2].length]`,
       ctx,
     );
-    assert.deepEqual(JSON.parse(JSON.stringify(got)), ["Alex", [0.4, 0.6], 1.2, 4.8, "#007dc5", "#007dc5", 30, "Alex", [0.4, 0.6], "Alex", "string", 3, 2]);
+    assert.deepEqual(JSON.parse(JSON.stringify(got)), ["Alex", [0.4, 0.6], 1.2, 4.8, "#1b6b93", "#1b6b93", 30, "Alex", [0.4, 0.6], "Alex", "string", 3, 2]);
   });
 
   test("every style's prompt says a setting is read as its value", () => {
@@ -180,7 +180,7 @@ describe("photo sets (20 Nov 2026)", () => {
             photos,
             settings,
             font: "Arial",
-            colours: { background: "#005953", ink: "#ffffff", brand: ["#00853f", "#f5842b"] },
+            colours: { background: "#146c53", ink: "#ffffff", brand: ["#146c53", "#f28c28"] },
           });
         }
         assert.ok(calls > 0, `${ex.name} draws`);

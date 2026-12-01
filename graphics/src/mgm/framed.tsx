@@ -14,7 +14,7 @@ import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from 
 import { type Beat, itemAt, itemBeat, type ItemTimes, itemLeft, itemUntil, markedStart, outBeat, short, useBeats } from "./beats";
 import { textOnBox } from "./colours";
 import { edgeOfText, hollowStyle, Kinetic, type KineticProps, type KineticStyle, MAX_STATEMENTS, type Mark, type MoreStatement, NO_EDGE, parseKinetic } from "./kinetic";
-import { accentOf, type Animation, BrandFill, colourById, type CommonProps, inkOf, EASE_IN, EASE_IN_OUT, EASE_OUT, FONT_SANS, fontSans, hasIn, hasOut, useNaturalSizes, wrapText } from "./shared";
+import { accentOf, type Animation, BrandFill, colourById, type CommonProps, darkInk, inkOf, EASE_IN, EASE_IN_OUT, EASE_OUT, FONT_SANS, fontSans, hasIn, hasOut, useNaturalSizes, wrapText } from "./shared";
 import { framedIsOverlay } from "./graphicTypes.mjs";
 
 export type FramedBackdrop = "footage" | "brand";
@@ -89,7 +89,6 @@ const STACK_NEXT = 0.25;
 /** Default stagger between Stack lines when `pace` is unset (seconds). */
 export const defaultStackPace = (rows: number) => Math.min(0.08, 0.3 / Math.max(1, rows));
 export const stackLineKey = (itemIndex: number, row: number) => `stack:${itemIndex}:line:${row}`;
-const BLACK = "#231F20"; // the brand's black, for words on a pale tag or bar
 const MARK_PAD = 0.12; // a highlight's box, each side of the words, in ems
 const HOLD = 0.45; // the square holds this long before it opens
 const OPEN = 0.55;
@@ -853,12 +852,12 @@ const ShapedText: React.FC<FramedProps> = (p) => {
         {hasSecond && (
           <div style={{ display: "flex", marginTop: rowCount ? size * 0.16 : 0 }}>
             {tagText && (
-              <div style={{ background: tagHex, color: textOnBox(tagHex, BLACK), fontWeight: 700, padding: `0 ${boxPad}px`, clipPath: clip(tagIn), opacity: itemLeft(p.itemTimes, "tag", frame, fps) }}>
+              <div style={{ background: tagHex, color: textOnBox(tagHex, darkInk()), fontWeight: 700, padding: `0 ${boxPad}px`, clipPath: clip(tagIn), opacity: itemLeft(p.itemTimes, "tag", frame, fps) }}>
                 {tagText}
               </div>
             )}
             {barRuns.length > 0 && (
-              <div style={{ background: barHex, color: textOnBox(barHex, BLACK), padding: `0 ${boxPad}px`, clipPath: clip(barIn), opacity: itemLeft(p.itemTimes, "bar", frame, fps) }}>
+              <div style={{ background: barHex, color: textOnBox(barHex, darkInk()), padding: `0 ${boxPad}px`, clipPath: clip(barIn), opacity: itemLeft(p.itemTimes, "bar", frame, fps) }}>
                 <Runs runs={barRuns} mark="bold" />
               </div>
             )}

@@ -101,7 +101,7 @@ function draw(ctx, t, info) {
   const W = info.width, H = info.height, S = W / W0;
   const photos = info.photos || [];
   const tiles = plan(s, photos.length || 100);
-  const brand = info.colours.brand.length ? info.colours.brand : ["#00539b", "#00b2a9", "#e1e000"];
+  const brand = info.colours.brand.length ? info.colours.brand : ["#1b6b93", "#146c53", "#b97a1a"];
 
   // A slow push-in over the whole piece, about the centre.
   const cam = 1 + s.push * clamp01(t / info.duration);

@@ -290,7 +290,7 @@ export const landOf = (spec: MapSpec) => {
   return { fill, opacity, line: spec.lines ?? auto };
 };
 
-const OLD_SEAS: Record<string, string> = { white: "#ffffff", pale: "#dce6ec", dark: "#000037" };
+const OLD_SEAS: Record<string, string> = { white: "#ffffff", pale: "#dce6ec", dark: "#000037" }; // leak-check: allow (old graphics)
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 
 const alphaBetween = (s: number, at: number, seconds: number, until?: number | null) => {

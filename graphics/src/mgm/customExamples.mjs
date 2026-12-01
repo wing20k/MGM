@@ -144,7 +144,7 @@ export const CYCLE = String.raw`const settings = {
   centre: { label: "Cycle", place: [0.5, 0.5] },
   radius: { label: "Size", size: 260 },
   textSize: { label: "Text size", size: 46 },
-  accent: { label: "Highlight", colour: "#f5842b" },
+  accent: { label: "Highlight", colour: "#f28c28" },
   startAt: { label: "Dot starts", seconds: 1.4 },
   lap: { label: "Seconds per lap", number: 3.5, min: 1.5, max: 10 },
 };
@@ -258,7 +258,7 @@ export const FILLING = String.raw`const settings = {
   caption: { label: "Words under it", words: "of us cycle to work" },
   total: { label: "Figures", number: 40, min: 4, max: 100 },
   filled: { label: "Filled in", number: 10, min: 0, max: 100 },
-  accent: { label: "Filled colour", colour: "#f5842b" },
+  accent: { label: "Filled colour", colour: "#f28c28" },
   bigSize: { label: "Big words size", size: 150 },
   textSize: { label: "Text size", size: 46 },
   fillAt: { label: "Filling starts", seconds: 1.6 },

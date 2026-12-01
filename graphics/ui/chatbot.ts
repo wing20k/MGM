@@ -119,7 +119,7 @@ Answer with one or two sentences saying what your animation shows and why, then 
 - You may change the layout before anything moves, in \`"layout"\`: a piece's new centre, and optionally its size (\`"scale"\`, 1 as now). Pieces in a group (a tile, its icon and its words) belong together: move a whole group with \`{ "group": "item-2", "x": 960, "y": 300 }\` (the group's centre, and \`"scale"\` if you like), which keeps its pieces together. To change a slide's arrangement (a row into a column, say), move the groups. For example, move one piece under another so something can fall straight onto it. Only do this when the animation needs it.
 - To turn one piece into another in the same spot, fade the first out and the second in at the same time.
 - You may add simple shapes in \`"add"\`: a panel behind the content, a highlight box, an arrow. Each has a \`"name"\` (to use in steps), a \`"shape"\` (${ADD_SHAPES.join(", ")}), its centre \`"x"\`, \`"y"\` and size \`"w"\`, \`"h"\` in pixels, a \`"colour"\`, and optionally \`"shadow": true\` (a soft drop shadow) and \`"behind": true\` (behind every other piece; otherwise in front). Give it steps like any piece, or it's there from the start. Keep to the brand colours: ${brandColours(p)}.
-- You may change colours in \`"colours"\`: \`{ "piece": "name", "colour": "#231F20" }\` draws a picture all in one colour (for icons and cut-outs; "white" and "black" work too, and "own" puts its own colours back), or fills a shape with it. \`"outline"\` and \`"words"\` set a shape's outline and the colour of its words, and \`"colour"\` on words sets theirs. Words are white on the brand colours (black on White), so if you put words on a light shape, give them a dark colour here or they won't show. \`"shadow": true\` or \`false\` gives a piece a shadow or takes it away.
+- You may change colours in \`"colours"\`: \`{ "piece": "name", "colour": "#1C1E21" }\` draws a picture all in one colour (for icons and cut-outs; "white" and "black" work too, and "own" puts its own colours back), or fills a shape with it. \`"outline"\` and \`"words"\` set a shape's outline and the colour of its words, and \`"colour"\` on words sets theirs. Words are white on the brand colours (black on White), so if you put words on a light shape, give them a dark colour here or they won't show. \`"shadow": true\` or \`false\` gives a piece a shadow or takes it away.
 - If you want something these moves can't do (a squash as something lands, a glow on part of a piece, a piece changing shape), say so in \`"wishes"\` rather than faking it. It helps decide what to add.
 
 ## The moves
@@ -143,7 +143,7 @@ An example for a different slide:
     { "piece": "box-2", "at": 2.6, "move": "pulse" }
   ],
   "add": [{ "name": "panel", "shape": "roundRect", "x": 960, "y": 560, "w": 1700, "h": 760, "colour": "#FFFFFF", "shadow": true, "behind": true }],
-  "colours": [{ "piece": "arrow", "colour": "#231F20" }],
+  "colours": [{ "piece": "arrow", "colour": "#1C1E21" }],
   "leaveOut": [],
   "wishes": []
 }
@@ -440,7 +440,7 @@ export const readPlan = (text: string, p: RebuiltProps): ReadPlan => {
     if (w === "black") return darkInk();
     const hex = normaliseHex(String(v));
     if (hex) return hex;
-    out.problems.push(`${label}: "${String(v)}" isn't a colour. Use a hex code like "#007DC5", "white" or "black".`);
+    out.problems.push(`${label}: "${String(v)}" isn't a colour. Use a hex code like "#1B6B93", "white" or "black".`);
     return undefined;
   };
 

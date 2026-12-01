@@ -76,7 +76,7 @@ export const SlideZoomEditor: React.FC<{
     drag.current = d;
     (e.target as Element).setPointerCapture(e.pointerId);
   };
-  // A click on the slide puts the spot there; with no zoom yet, it starts zooming in towards it (Stu, 16 Nov).
+  // A click on the slide puts the spot there; with no zoom yet, it starts zooming in towards it.
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || zoom === "boxes") return;
     const p = at(e);

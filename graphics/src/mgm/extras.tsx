@@ -615,7 +615,7 @@ const ExtraShape: React.FC<{ e: Extra; at: number; until: number | null; fw: num
     );
   }
   if (hand) {
-    // Marker: a dry stroke of many strands with rough edges, tapering at the ends (Stu's example, 14 Nov). Pencil: thinner, fewer, finer.
+    // Marker: a dry stroke of many strands with rough edges, tapering at the ends (from a real example). Pencil: thinner, fewer, finer.
     const pencil = (e.pen ?? "pencil") === "pencil";
     const rough = e.rough ?? 0.5;
     const highlight = e.kind === "highlight";

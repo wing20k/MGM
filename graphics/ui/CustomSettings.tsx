@@ -272,7 +272,7 @@ export const ASK_FOR_SETTINGS = [
   '  labelSize: { label: "Label size", size: 32 },            // a size in 1080p pixels',
   '  sun:       { label: "Sun", place: [0.18, 0.25] },        // a place: fractions of width and height',
   '  sunWord:   { label: "Sun label", words: "Sun" },        // words',
-  '  water:     { label: "Water colour", colour: "#007dc5" }, // a colour',
+  '  water:     { label: "Water colour", colour: "#1b6b93" }, // a colour',
   '  rainAt:    { label: "Rain starts", seconds: 2.6 },       // a time in seconds',
   '  drops:     { label: "Raindrops", number: 4, min: 1, max: 12 },',
   "};",

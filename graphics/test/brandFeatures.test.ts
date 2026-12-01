@@ -14,7 +14,7 @@ import {
   type BrandLogoSlot,
   type BrandProfile,
 } from "../src/brand";
-import { accentOf, bgImageUrl, darkInk, inkA, inkOf } from "../src/mgm/shared";
+import { accentOf, bgImageUrl, brandAccent, brandAccents, brandDarks, darkInk, inkA, inkOf, withBrand } from "../src/mgm/shared";
 import { pickBrandBug, pickBrandLogo, pickBrandLogoForMode } from "../src/mgm/logos";
 import { logoPlan } from "../src/mgm/logo";
 import { textOnBox } from "../src/mgm/colours";
@@ -47,14 +47,14 @@ describe("Brand dark ink colour", () => {
     assert.equal(inkA("white", 0.5), "rgba(28,30,33,0.5)");
     assert.equal(accentOf("white"), "#1C1E21");
 
-    setActiveBrand(makeBrand({ darkInk: "#231f20" }));
-    assert.equal(brandDarkInk(), "#231F20");
-    assert.equal(darkInk(), "#231F20");
-    assert.equal(inkOf("white"), "#231F20");
-    assert.equal(inkA("white", 0.78), "rgba(35,31,32,0.78)");
-    assert.equal(accentOf("white"), "#231F20");
+    setActiveBrand(makeBrand({ darkInk: "#2a2526" }));
+    assert.equal(brandDarkInk(), "#2A2526");
+    assert.equal(darkInk(), "#2A2526");
+    assert.equal(inkOf("white"), "#2A2526");
+    assert.equal(inkA("white", 0.78), "rgba(42,37,38,0.78)");
+    assert.equal(accentOf("white"), "#2A2526");
     assert.equal(inkOf("midnight"), "#FFFFFF");
-    assert.equal(textOnBox("#FFFFFF", "#F8F8F8"), "#231F20");
+    assert.equal(textOnBox("#FFFFFF", "#F8F8F8"), "#2A2526");
   });
 
   it("falls back safely when darkInk is invalid", () => {
@@ -233,5 +233,32 @@ describe("Logo slot selection & monochrome handling", () => {
     assert.deepEqual(pickBrandBug(brand, "white"), { slot: brand.logos.bugLight! });
     assert.deepEqual(pickBrandBug(brand, "black"), { slot: brand.logos.bug! });
     assert.deepEqual(pickBrandBug(brand, "full"), { slot: brand.logos.primaryLight! });
+  });
+});
+
+describe("editor swatches follow the brand", () => {
+  afterEach(() => setActiveBrand(null));
+
+  it("offers the brand's colourful colours, not its white, black or greys", () => {
+    setActiveBrand(makeBrand({
+      colours: [
+        { id: "a", name: "A", hex: "#FFFFFF", ink: "auto" },
+        { id: "b", name: "B", hex: "#0A7F3C", ink: "auto" },
+        { id: "c", name: "C", hex: "#808080", ink: "auto" },
+        { id: "d", name: "D", hex: "#000000", ink: "auto" },
+        { id: "e", name: "E", hex: "#E0A010", ink: "auto" },
+        { id: "f", name: "F", hex: "#0B1A40", ink: "auto" },
+      ],
+    }));
+    assert.deepEqual(brandAccents(), ["#0a7f3c", "#e0a010", "#0b1a40"]);
+    assert.equal(brandAccent(), "#0a7f3c");
+    assert.deepEqual(brandDarks(), ["#0b1a40", "#0a7f3c"]);
+    assert.deepEqual(withBrand(["#ffffff"], ["#FFFFFF", "#0a7f3c"]), ["#ffffff", "#0a7f3c"]);
+  });
+
+  it("falls back to a neutral orange when the brand has no colourful colours", () => {
+    setActiveBrand(makeBrand({ colours: [{ id: "w", name: "W", hex: "#FFFFFF", ink: "auto" }, { id: "k", name: "K", hex: "#000000", ink: "auto" }] }));
+    assert.deepEqual(brandAccents(), []);
+    assert.equal(brandAccent(), "#f28c28");
   });
 });

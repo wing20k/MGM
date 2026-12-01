@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { adjustPanned, adjustZoomed, landOf, MapDraw, markOffset, placeAtPoint, pointOfPlace, useMapReady, useMapStatus, viewAt } from "../src/mgm/map";
 import { type Bounds, isMapSrc, type MapAdjust, type MapAspect, mapFromSrc, type MapGroup, type MapMark, type MapPlace, type MapRoute, mapSeconds, type MapSpec, mapToSrc, newMap } from "../src/mgm/mapSrc";
 import { ROUTE_BEND, ROUTE_SIZE, ROUTE_WIDTH } from "../src/mgm/mapRoutes";
+import { brandAccent, brandAccents, brandDarks, darkInk, withBrand } from "../src/mgm/shared";
 import { ColourPicker } from "./ColourPicker";
 import { Segmented, Slider } from "./controls";
 import { LabelFields } from "./LabelFields";
@@ -52,10 +53,12 @@ const isDark = (hex: string) => {
   const n = parseInt(hex.replace("#", "").slice(0, 6), 16);
   return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 110;
 };
-const OLD_CARDS: Record<string, string> = { white: "#ffffff", pale: "#dce6ec", dark: "#000037" };
-const CARD_COLOURS = ["#ffffff", "#f3f1ea", "#dce6ec", "#8f9ca6", "#2b3350", "#000037", "#005953"];
+// Graphics made before cards took any colour: "dark" was this navy, kept so they look the same.
+const OLD_CARDS: Record<string, string> = { white: "#ffffff", pale: "#dce6ec", dark: "#000037" }; // leak-check: allow
+// Neutrals, then the brand's own dark colours.
+export const cardColours = () => withBrand(["#ffffff", "#f3f1ea", "#dce6ec", "#8f9ca6", "#2b3350"], brandDarks().slice(0, 3));
 const LAND_COLOURS = ["#ffffff", "#e4e8eb", "#c7d1d6", "#9aa8b0", "#6d7a85", "#4a5568", "#2b3350"];
-const LINE_COLOURS = ["#ffffff", "#c7d1d6", "#6d7a85", "#2b3350", "#000037"];
+const lineColours = () => withBrand(["#ffffff", "#c7d1d6", "#6d7a85", "#2b3350"], [darkInk()]);
 
 /** A few colours to hand, and the full picker for anything else. */
 export const ColourRow: React.FC<{ value: string | null; colours: string[]; auto?: () => void; autoOn?: boolean; onPick: (hex: string) => void }> = ({ value, colours, auto, autoOn, onPick }) => {
@@ -79,7 +82,6 @@ const FRAME_PRESETS: [string, "world" | Bounds][] = [
   ["World", "world"],
   ["Europe", [-12, 35, 33, 62]],
   ["UK", [-11, 49.6, 3.2, 61]],
-  ["Scotland", [-8.2, 54.5, -0.5, 61]],
   ["Africa", [-19, -36, 53, 38]],
   ["Asia", [40, -10, 150, 55]],
   ["Middle East", [25, 12, 63, 42]],
@@ -88,7 +90,8 @@ const FRAME_PRESETS: [string, "world" | Bounds][] = [
   ["Oceania", [110, -48, 180, 0]],
 ];
 
-const COLOURS = ["#f5842b", "#007dc5", "#ffffff", "#c60c46", "#7b439a", "#00853f"];
+// For areas: the brand's colours, then white.
+const areaColours = () => withBrand(brandAccents().slice(0, 6), ["#ffffff"]);
 
 const pad = ([w, s, e, n]: Bounds, by = 0.12): Bounds => {
   const dx = Math.max((e - w) * by, 0.05);
@@ -212,7 +215,7 @@ const GroupCard: React.FC<{ group: MapGroup; n: number; index: MapIndex | null; 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 const TRAVELLERS: [NonNullable<MapRoute["traveller"]>, string][] = [["plane", "Plane"], ["ship", "Ship"], ["train", "Train"], ["car", "Car"], ["dot", "Dot"], ["arrow", "Arrow"], ["none", "Nothing"]];
-const ROUTE_COLOURS = ["#ffffff", "#f5842b", "#007dc5", "#c60c46", "#000037", "#00853f"];
+const routeColours = () => withBrand(["#ffffff"], [...brandAccents().slice(0, 4), darkInk()]);
 
 /** A place from a search's pick: a town's own spot, or the middle of an area. */
 const placeOfRow = (row: AreaRow, label: string): MapPlace => {
@@ -243,7 +246,7 @@ const RouteCard: React.FC<{
   onPickOnMap: (end: "from" | "to") => void;
   onPinEnds: () => void;
 }> = ({ route: r, n, index, open, picking, onToggle, onChange, onRemove, onPickOnMap, onPinEnds }) => {
-  const colour = r.colour ?? "#f5842b";
+  const colour = r.colour ?? "#ffffff";
   const kind = r.traveller ?? "plane";
   return (
     <div className="map-card">
@@ -277,7 +280,7 @@ const RouteCard: React.FC<{
           {(r.line ?? "dashed") !== "none" && (
             <>
               <label>Line colour</label>
-              <ColourRow value={colour} colours={ROUTE_COLOURS} onPick={(c) => onChange({ colour: c })} />
+              <ColourRow value={colour} colours={routeColours()} onPick={(c) => onChange({ colour: c })} />
               <Slider label="Line thickness" value={r.width ?? ROUTE_WIDTH} min={1} max={14} step={0.5} fmt={(v) => `${v} px`} onChange={(width) => onChange({ width })} />
               <label className="check"><input type="checkbox" checked={r.stays !== false} onChange={(e) => onChange({ stays: e.target.checked ? undefined : false })} /> The line stays once it's there</label>
             </>
@@ -285,7 +288,7 @@ const RouteCard: React.FC<{
           {kind !== "none" && (
             <>
               <label>{TRAVELLERS.find(([v]) => v === kind)?.[1]} colour</label>
-              <ColourRow value={r.travellerColour ?? colour} colours={ROUTE_COLOURS} auto={() => onChange({ travellerColour: undefined })} autoOn={!r.travellerColour} onPick={(travellerColour) => onChange({ travellerColour })} />
+              <ColourRow value={r.travellerColour ?? colour} colours={routeColours()} auto={() => onChange({ travellerColour: undefined })} autoOn={!r.travellerColour} onPick={(travellerColour) => onChange({ travellerColour })} />
               <Slider label="Size" value={r.size ?? ROUTE_SIZE} min={16} max={160} step={2} fmt={(v) => `${v} px`} onChange={(size) => onChange({ size })} />
               <label className="check"><input type="checkbox" checked={!!r.parks} onChange={(e) => onChange({ parks: e.target.checked || undefined })} /> Stays at the end (rather than fading)</label>
             </>
@@ -438,7 +441,7 @@ const mapTimelineRows = (
   });
   (spec.routes ?? []).forEach((r, i) => {
     const arrives = r.at + r.seconds;
-    const colour = r.colour ?? "#f5842b";
+    const colour = r.colour ?? "#ffffff";
     rows.push({
       key: `r${i}`,
       name: `${r.from.name ?? "Route"} → ${r.to.name ?? ""}`,
@@ -668,7 +671,7 @@ export const MapEditor: React.FC<{ initial: MapSpec; onDone: (spec: MapSpec) => 
   };
   const addGroup = () => {
     const at = spec.groups.length ? spec.groups[spec.groups.length - 1].at + 1.5 : 0.5;
-    patch({ groups: [...spec.groups, { areas: [], colour: COLOURS[spec.groups.length % COLOURS.length], at, seconds: 0.6 }] });
+    patch({ groups: [...spec.groups, { areas: [], colour: areaColours()[spec.groups.length % areaColours().length], at, seconds: 0.6 }] });
   };
   const setGroup = (i: number, p: Partial<MapGroup>) => patch({ groups: spec.groups.map((g, k) => (k === i ? { ...g, ...p } : g)) });
   const setMark = (i: number, p: Partial<MapMark>) => patch({ marks: spec.marks.map((m, k) => (k === i ? { ...m, ...p } : m)) });
@@ -679,7 +682,7 @@ export const MapEditor: React.FC<{ initial: MapSpec; onDone: (spec: MapSpec) => 
     const before = routes[routes.length - 1];
     const look: Partial<MapRoute> = before
       ? { path: before.path, bend: before.bend, traveller: before.traveller, line: before.line, stays: before.stays, parks: before.parks, colour: before.colour, travellerColour: before.travellerColour, width: before.width, size: before.size, ease: before.ease }
-      : { colour: "#f5842b", travellerColour: "#ffffff" };
+      : { colour: brandAccent(), travellerColour: "#ffffff" };
     const at = round1(Math.max(lastView(), ...routes.map((r) => r.at + r.seconds)) + (routes.length ? 0.5 : 1));
     patch({ routes: [...routes, { from, to, at, seconds: 3, ...look }] });
     setOpenRoute(routes.length);
@@ -693,7 +696,7 @@ export const MapEditor: React.FC<{ initial: MapSpec; onDone: (spec: MapSpec) => 
   };
   const pinEnds = (r: MapRoute) => {
     const before = spec.marks[spec.marks.length - 1];
-    const look = before ? { look: before.look, colour: before.colour, rounded: before.rounded, lineEnd: before.lineEnd, enter: before.enter, bend: before.bend, textSize: before.textSize } : { look: "accent" as const, colour: "#f5842b" };
+    const look = before ? { look: before.look, colour: before.colour, rounded: before.rounded, lineEnd: before.lineEnd, enter: before.enter, bend: before.bend, textSize: before.textSize } : { look: "accent" as const, colour: brandAccent() };
     const pin = (p: MapPlace, at: number): MapMark => ({ lon: p.lon, lat: p.lat, text: p.name ?? "", at: round1(Math.max(0, at)), style: "pin", ...look });
     patch({ marks: [...spec.marks, pin(r.from, r.at - 0.4), pin(r.to, r.at + r.seconds - 0.2)] });
   };
@@ -702,7 +705,7 @@ export const MapEditor: React.FC<{ initial: MapSpec; onDone: (spec: MapSpec) => 
   const addMark = (lon: number, lat: number, text: string, at: number) => {
     // Looks like the one before, so a map's labels match. The first has the accent bar.
     const before = spec.marks[spec.marks.length - 1];
-    const look = before ? { look: before.look, colour: before.colour, rounded: before.rounded, lineEnd: before.lineEnd, enter: before.enter, bend: before.bend, textSize: before.textSize } : { look: "accent" as const, colour: "#f5842b" };
+    const look = before ? { look: before.look, colour: before.colour, rounded: before.rounded, lineEnd: before.lineEnd, enter: before.enter, bend: before.bend, textSize: before.textSize } : { look: "accent" as const, colour: brandAccent() };
     patch({ marks: [...spec.marks, { lon, lat, text, at: Math.max(0, Math.round(at * 10) / 10), style: "pin", ...look }] });
     setOpenMark(spec.marks.length);
     setSeconds(Math.max(seconds, at + 0.4));
@@ -925,14 +928,14 @@ export const MapEditor: React.FC<{ initial: MapSpec; onDone: (spec: MapSpec) => 
             {card && (
               <>
                 <label>Card colour</label>
-                <ColourRow value={card} colours={CARD_COLOURS} onPick={setCard} />
+                <ColourRow value={card} colours={cardColours()} onPick={setCard} />
               </>
             )}
             <label>Land colour</label>
             <ColourRow value={landOf(spec).fill} colours={LAND_COLOURS} onPick={(land) => patch({ land, landOpacity: landOf(spec).opacity })} />
             <Slider label="Land strength" value={landOf(spec).opacity} min={0.1} max={1} step={0.02} fmt={(v) => (v === 1 ? "Solid" : `${Math.round(v * 100)}%`)} onChange={(landOpacity) => patch({ land: landOf(spec).fill, landOpacity })} />
             <label>Country borders</label>
-            <ColourRow value={spec.lines ?? null} colours={LINE_COLOURS} auto={() => patch({ lines: undefined })} autoOn={!spec.lines} onPick={(lines) => patch({ lines })} />
+            <ColourRow value={spec.lines ?? null} colours={lineColours()} auto={() => patch({ lines: undefined })} autoOn={!spec.lines} onPick={(lines) => patch({ lines })} />
             <Slider label="Border thickness" value={spec.lineScale ?? 1} min={0.5} max={4} step={0.25} fmt={(v) => `${v}×`} onChange={(lineScale) => patch({ lineScale })} />
             </MapFold>
           </div>

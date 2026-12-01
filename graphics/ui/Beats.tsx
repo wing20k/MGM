@@ -466,7 +466,7 @@ export const BeatTimeline: React.FC<{
     playhead[id] = p.getCurrentFrame() / fps;
     // The player tells us each frame from inside its own update; setting our state there too, frame after frame,
     // chained React's updates until it warned "Maximum update depth exceeded" on slow-drawing slides such as maps
-    // (Stu, 16 Nov). So the playhead is redrawn on the next animation frame, once for however many frames came.
+    // So the playhead is redrawn on the next animation frame, once for however many frames came.
     let pending: number | null = null;
     let raf = 0;
     const onFrame = (e: { detail: { frame: number } }) => {

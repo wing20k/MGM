@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { matchSaid, SLIDE_MATCH, slideKeys, wordsOf } from "../ui/transcriptMatch";
 
-// What the speaker on Stu's test clip says, a word every 0.4 s.
+// What the speaker on a test clip says, a word every 0.4 s.
 const SAID =
   "Studying conducting, whether as an observer or as a conductor yourself, is I think the most interesting way of engaging with the study of music. It is a truly interdisciplinary field. Learning to conduct is done in public, we can only do so much in private. If you are lucky enough to have musicians to conduct, then I encourage you to serve them but also serve yourself.";
 const words = SAID.split(" ").map((text, i) => ({ at: i * 0.4, text }));
@@ -117,7 +117,7 @@ describe("a slide sharing a word with the one before", () => {
   });
 });
 
-// Stu's test clip (23 Nov): a slide's three lines, revealed one by one, each where it's said.
+// A test clip: a slide's three lines, revealed one by one, each where it's said.
 describe("lines on a slide", () => {
   const said = "A language model doesn't normally operate by looking up one complete answer in a database. During training, it adjusts numerical parameters so that its predictions become better. These parameters encode distributed statistical regularities about language and other training data. And therefore, a model may reproduce common grammatical patterns."
     .split(" ").map((text, i) => ({ at: i, text }));

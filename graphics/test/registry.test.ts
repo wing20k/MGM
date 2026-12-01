@@ -7,6 +7,7 @@ import { DEFAULT_BRAND, setActiveBrand } from "../src/brand";
 import { applyLook, asText, durationInFrames, GRAPHIC_TYPES, GRAPHICS, hasContent, lookOnly, PAGE_RULES, showsTextSize, suggestedName, upgradeProps } from "../src/mgm/registry";
 import { ITEMS, moveItem } from "../ui/pictureLists";
 import { pieAsPercent } from "../src/mgm/chart";
+import { paletteById } from "../src/mgm/colours";
 import { placeable, placedOf } from "../src/mgm/placed";
 import { asCallout, asCalloutDrawn, fitWords, handCirclePath, handCirclePoints, handHighlightPath, pinnedCallouts, strandsOf, upgradeCallouts } from "../src/mgm/extras";
 import { slidePlan } from "../src/mgm/templates";
@@ -160,6 +161,39 @@ describe("what the page knows about each type (PAGE_RULES)", () => {
     // Once a slide is remade from its words, it has words to size.
     assert.equal(showsTextSize("fullSlide", { slides: ["a.png"], slideText: [{ on: true, bullets: ["x"] }] }), true);
     assert.equal(showsTextSize("sidePanel", {}), true);
+  });
+});
+
+describe("MGM 3.x's brand palette", () => {
+  test("opens as the Brand palette, on a chart, each of its charts and stats", () => {
+    const chart = upgradeProps("chart", { charts: [{ chartType: "bar", palette: "standrews" }, { chartType: "pie", palette: "soft" }] });
+    assert.deepEqual(chart.charts.map((c: { palette: string }) => c.palette), ["brand", "soft"]);
+    // An old single chart keeps its look at the top, which its chart is drawn over.
+    assert.equal(upgradeProps("chart", { palette: "standrews", dataText: "a, 1" }).palette, "brand");
+    assert.equal(upgradeProps("stats", { palette: "standrews" }).palette, "brand");
+    const already = { charts: [{ chartType: "bar", palette: "brand" }] };
+    assert.equal(upgradeProps("chart", already), already, "nothing to change leaves it as it was");
+    assert.equal(paletteById("standrews").id, "brand");
+  });
+
+  test("Brand leaves out light colours and near-blacks, keeping the brand's order", () => {
+    setActiveBrand({
+      ...DEFAULT_BRAND,
+      colours: [
+        { id: "a", name: "A", hex: "#0A5A50", ink: "auto" },
+        { id: "b", name: "B", hex: "#1060A0", ink: "auto" },
+        { id: "navy", name: "Navy", hex: "#000033", ink: "auto" },
+        { id: "c", name: "C", hex: "#B01040", ink: "auto" },
+        { id: "ink", name: "Ink", hex: "#201E1F", ink: "auto" },
+        { id: "k", name: "K", hex: "#000000", ink: "auto" },
+        { id: "w", name: "W", hex: "#FFFFFF", ink: "auto" },
+      ],
+    });
+    try {
+      assert.deepEqual(paletteById("brand").colours, ["#0A5A50", "#1060A0", "#B01040"]);
+    } finally {
+      setActiveBrand(DEFAULT_BRAND);
+    }
   });
 });
 

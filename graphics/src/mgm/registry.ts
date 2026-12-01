@@ -1,6 +1,7 @@
 // One entry per graphic type. The UI, the Remotion root and the server all
 // read this, so a type's id, file-name label, defaults and export format are
 // defined once.
+import { paletteIdOf } from "./colours";
 import React from "react";
 import { bulletKey, FullSlide, type FullSlideProps, LowerThird, panelImageKey, PopupBox, SidePanel, slidePlan } from "./templates";
 import type { CommonProps } from "./shared";
@@ -485,8 +486,14 @@ export const upgradeProps = (type: GraphicType, input: Record<string, any>) => {
   if (type === "lowerThird" && props.style === undefined) return { ...props, style: "classic" };
   // Custom graphics made before Free rein drew on the background: they keep doing so.
   if (type === "custom" && props.freeRein === undefined) return { ...props, freeRein: false };
+  // MGM 3.x's own brand palette ("standrews") is the Brand palette here, on a chart, each of its charts, or stats.
+  const pal = <T extends Record<string, any>>(c: T): T => (c.palette && paletteIdOf(c.palette) !== c.palette ? { ...c, palette: paletteIdOf(c.palette) } : c);
+  if (type === "stats") return pal(props);
   // Charts made before there could be several kept one chart's fields at the top.
-  if (type === "chart") return props.charts?.length ? props : { ...props, charts: chartSpecs(props as ChartProps) };
+  if (type === "chart") {
+    const p = pal(props.charts?.length ? props : { ...props, charts: chartSpecs(props as ChartProps) });
+    return p.charts.some((c: Record<string, any>) => pal(c) !== c) ? { ...p, charts: p.charts.map(pal) } : p;
+  }
   // Timelines first kept their points in one box of lines.
   if (type === "timeline") {
     if (props.points || props.pointsText === undefined) return props;

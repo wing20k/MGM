@@ -1,17 +1,26 @@
 // Colours for charts: preset palettes + dynamic Brand palette built from the active Brand Profile.
 import type React from "react";
+import { hexLuminance } from "../brand";
 import { activeColours, darkInk, onWhite } from "./shared";
 
 export type ChartColours = "white" | "one" | "multi";
 export type FillStyle = "solid" | "outline";
 export type PaletteId = "bright" | "soft" | "brand";
 
+// The brand's colours that show as bars on its backgrounds: not the light ones (they'd be lost on White) and not
+// the near-blacks (lost on the dark colours). For a brand made from MGM 3.x's colours, that's its seven, in order,
+// as 3.x's own palette was.
+const NEAR_BLACK = 0.04;
 const brandPaletteColours = () => {
   const cols = activeColours()
-    .filter((c) => !onWhite(c.id) && c.hex.toLowerCase() !== "#000000" && c.hex.toLowerCase() !== "#2d3138")
+    .filter((c) => !onWhite(c.id) && hexLuminance(c.hex) >= NEAR_BLACK)
     .map((c) => c.hex);
-  return cols.length ? cols : ["#162032", "#1B6B93", "#146C53", "#B84A32", "#B97A1A", "#433878", "#8F2D56"];
+  return cols.length ? cols : ["#1B6B93", "#146C53", "#B84A32", "#B97A1A", "#433878", "#8F2D56"];
 };
+
+// MGM 3.x's palette of its own brand colours ("standrews"): the Brand palette here.
+const OLD_PALETTES: Record<string, PaletteId> = { standrews: "brand" };
+export const paletteIdOf = (id?: string) => (id && OLD_PALETTES[id]) || id;
 
 export const PALETTES: { id: PaletteId; name: string; colours: string[] }[] = [
   { id: "bright", name: "Bright", colours: ["#3BA3D8", "#45C06E", "#E0AE2A", "#A97BE0", "#E06A6A", "#3CC8C0", "#F2903A", "#E46FB4"] },
@@ -19,7 +28,8 @@ export const PALETTES: { id: PaletteId; name: string; colours: string[] }[] = [
   { id: "brand", name: "Brand", colours: brandPaletteColours() },
 ];
 
-export const paletteById = (id?: string) => {
+export const paletteById = (rawId?: string) => {
+  const id = paletteIdOf(rawId);
   if (id === "brand") return { id: "brand" as PaletteId, name: "Brand", colours: brandPaletteColours() };
   return PALETTES.find((p) => p.id === id) ?? PALETTES[0];
 };

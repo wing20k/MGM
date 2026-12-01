@@ -17,6 +17,11 @@ import type { ShapeId } from "../src/mgm/shapes";
 import { PALETTES } from "../src/mgm/colours";
 import { Segmented } from "./controls";
 import { pictureAsPiece } from "./rebuiltImport";
+import { BrandLogoPicture } from "../src/mgm/brandLogoPicture";
+import { brandHasLogo, brandLogoSrc, brandLogoView, isBrandLogoSrc } from "../src/mgm/logos";
+import { onWhite } from "../src/mgm/shared";
+import { useActiveBrand } from "../src/brand";
+import { LogoFields } from "./Extras";
 
 type Drag =
   | { kind: "piece"; id: string; mode: "move" | "size"; x0: number; y0: number; start: Piece; starts: Piece[] }
@@ -86,6 +91,7 @@ export const LayoutEditor: React.FC<{
   const [frameW, setFrameW] = useState(960);
 
   const sel = shownPieces.find((p) => p.id === selected) ?? null;
+  const brand = useActiveBrand();
   const setPiece = (id: string, patch: Partial<Piece>) => set({ pieces: pieces.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
   const stepsOf = (id: string) => shownSteps.filter((s) => s.piece === id && MOVES[s.move]).sort((a, b) => stepAt(a, props.itemTimes) - stepAt(b, props.itemTimes));
   const comesIn = (p: Piece) => MOVES[stepsOf(p.id)[0]?.move]?.kind === "in";
@@ -262,6 +268,26 @@ export const LayoutEditor: React.FC<{
     const rest = pieces.filter((q) => q.id !== id);
     set({ pieces: back ? [p, ...rest] : [...rest, p] });
   };
+  // The brand's logo, a sixth of the frame high, in the middle.
+  const addLogo = () => {
+    const src = brandLogoSrc("primary");
+    const aspect = brandLogoView(src, onWhite(props.colour))?.aspect ?? 2.5;
+    const fa = frameWidth(props) / 1080;
+    let h = 1 / 6;
+    let w = (h * aspect) / fa;
+    if (w > 0.45) (w = 0.45), (h = (w * fa) / aspect);
+    let name = "logo";
+    for (let i = 2; pieces.some((q) => q.name === name); i++) name = `logo-${i}`;
+    const p: Piece = { id: newId(), name, kind: "picture", src, x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+    set({ pieces: [...pieces, p] });
+    setSelected(p.id);
+  };
+  // A logo's box takes its new file's shape, about its middle, as tall.
+  const setLogo = (p: Piece, src: string) => {
+    const aspect = brandLogoView(src, onWhite(props.colour))?.aspect ?? p.w / p.h;
+    const w = (p.h * aspect) / (frameWidth(props) / 1080);
+    setPiece(p.id, { src, x: p.x + p.w / 2 - w / 2, w });
+  };
   const addText = () => {
     const p: Piece = { id: newId(), name: `text-${pieces.filter((q) => q.kind === "text").length + 1}`, kind: "text", text: "Words", x: 0.35, y: 0.45, w: 0.3, h: 0.1 };
     set({ pieces: [...pieces, p] });
@@ -292,6 +318,8 @@ export const LayoutEditor: React.FC<{
   const drawPiece = (p: Piece, box: { x: number; y: number; w: number; h: number }) => {
     const w = box.w * frameW;
     const h = box.h * frameW * (1080 / fw);
+    if (p.kind === "picture" && isBrandLogoSrc(p.src))
+      return <BrandLogoPicture plain src={p.src} colour={props.colour} style={{ transform: p.flip ? "scaleX(-1)" : undefined, filter: pieceFilter(p, props.colour, u) }} />;
     if (p.kind === "picture" && p.src)
       return <img src={p.src} alt="" draggable={false} style={{ transform: p.flip ? "scaleX(-1)" : undefined, filter: pieceFilter(p, props.colour, u), ...cropView(p.crop) }} />;
     if (p.kind === "shape")
@@ -401,6 +429,7 @@ export const LayoutEditor: React.FC<{
                 <input type="file" accept="image/*,.svg" multiple hidden onChange={(e) => (addPictures([...(e.target.files ?? [])]), (e.target.value = ""))} />
               </label>
               <button onClick={addText}>Add words</button>
+              <button onClick={addLogo} title={brandHasLogo(brand, "primary") ? "The brand's logo, in the version for the colour" : "This brand has no logo yet: add one in Settings › Brands"}>Add the logo</button>
               <select value="" onChange={(e) => e.target.value && addShape(e.target.value as ShapeId)}>
                 <option value="">Add a shape…</option>
                 {ADDABLE.map(([s, label]) => (
@@ -432,7 +461,8 @@ export const LayoutEditor: React.FC<{
                   )}
                 </div>
                 {sel.kind === "shape" && <ShapeColours piece={sel} onChange={(patch) => setPiece(sel.id, patch)} />}
-                {sel.kind === "picture" && <PictureColour piece={sel} colour={props.colour} onChange={(patch) => setPiece(sel.id, patch)} />}
+                {sel.kind === "picture" && isBrandLogoSrc(sel.src) && <LogoFields src={sel.src} hasSecondary={brandHasLogo(brand, "secondary")} onChange={(src) => setLogo(sel, src)} />}
+                {sel.kind === "picture" && !isBrandLogoSrc(sel.src) && <PictureColour piece={sel} colour={props.colour} onChange={(patch) => setPiece(sel.id, patch)} />}
                 {sel.kind === "text" && <WordsColour piece={sel} colour={props.colour} onChange={(patch) => setPiece(sel.id, patch)} />}
                 {sel.kind !== "text" && (
                   <label className="check">
@@ -492,7 +522,7 @@ export const LayoutEditor: React.FC<{
                 <div key={p.id} className={`co-row folded${p.id === selected ? " sel" : ""}`} onClick={() => setSelected(p.id)}>
                   <span className="co-summary">
                     {p.name}
-                    <span className="muted"> · {p.kind === "text" ? "words" : p.kind === "shape" ? (p.text?.trim() ? "box with words" : "shape") : "picture"}{p.link ? `, ${p.link}` : ""}{comesIn(p) ? ", comes in later" : ""}</span>
+                    <span className="muted"> · {p.kind === "text" ? "words" : p.kind === "shape" ? (p.text?.trim() ? "box with words" : "shape") : isBrandLogoSrc(p.src) ? "brand logo" : "picture"}{p.link ? `, ${p.link}` : ""}{comesIn(p) ? ", comes in later" : ""}</span>
                   </span>
                 </div>
               ))}

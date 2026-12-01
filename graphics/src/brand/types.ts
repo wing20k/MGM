@@ -71,18 +71,10 @@ export type BrandProfile = {
     primary?: BrandLogoSlot | null;
     /** Light/white-text primary logo for dark backgrounds. */
     primaryLight?: BrandLogoSlot | null;
-    /** Optional dedicated monochrome dark primary logo for light backgrounds. */
-    primaryMono?: BrandLogoSlot | null;
-    /** Optional dedicated monochrome white primary logo for dark backgrounds. */
-    primaryMonoLight?: BrandLogoSlot | null;
     /** Secondary logo for light backgrounds. */
     secondary?: BrandLogoSlot | null;
     /** Light/white secondary logo for dark backgrounds. */
     secondaryLight?: BrandLogoSlot | null;
-    /** Dark corner bug for light backgrounds / black bug mode. */
-    bug?: BrandLogoSlot | null;
-    /** Light/white corner bug for dark backgrounds / white bug mode. */
-    bugLight?: BrandLogoSlot | null;
   };
   supportContact?: string;
 };

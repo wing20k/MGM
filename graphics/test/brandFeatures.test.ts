@@ -15,8 +15,7 @@ import {
   type BrandProfile,
 } from "../src/brand";
 import { accentOf, bgImageUrl, brandAccent, brandAccents, brandDarks, darkInk, inkA, inkOf, withBrand } from "../src/mgm/shared";
-import { pickBrandBug, pickBrandLogo, pickBrandLogoForMode } from "../src/mgm/logos";
-import { logoPlan } from "../src/mgm/logo";
+import { brandHasLogo, brandLogoSrc, brandLogoView, isBrandLogoSrc, pickBrandLogo, readBrandLogoSrc } from "../src/mgm/logos";
 import { textOnBox } from "../src/mgm/colours";
 
 const slot = (file: string): BrandLogoSlot => ({
@@ -153,86 +152,48 @@ describe("Logo slot selection & monochrome handling", () => {
     assert.equal(pickBrandLogo(brand, "secondary", false)?.file, "/brand/sec-white.png");
   });
 
-  it("uses grayscale(1) instead of brightness(0) when monochrome has no dedicated mono artwork", () => {
-    const brand = makeBrand({
-      logos: {
-        primary: slot("/brand/crest-black-text.png"),
-        primaryLight: slot("/brand/crest-white-text.png"),
-      },
-    });
-    setActiveBrand(brand);
+  it("falls back to the other version when the brand has only one", () => {
+    const brand = makeBrand({ logos: { primary: slot("/brand/only-dark.png") } });
+    assert.equal(pickBrandLogo(brand, "primary", false)?.file, "/brand/only-dark.png");
+    assert.equal(pickBrandLogo(brand, "secondary", true), null);
+    assert.equal(brandHasLogo(brand, "primary"), true);
+    assert.equal(brandHasLogo(brand, "secondary"), false);
+  });
+});
 
-    const onLight = pickBrandLogoForMode(brand, "primary", true, true);
-    assert.equal(onLight?.slot.file, "/brand/crest-black-text.png");
-    assert.equal(onLight?.filter, "grayscale(1)");
-
-    const onDark = pickBrandLogoForMode(brand, "primary", false, true);
-    assert.equal(onDark?.slot.file, "/brand/crest-white-text.png");
-    assert.equal(onDark?.filter, "grayscale(1)");
-
-    const plan = logoPlan({
-      fps: 30,
-      durationInSeconds: 5,
-      colour: "midnight",
-      backgroundStyle: "solid",
-      textScale: 1,
-      assetBase: "",
-      logos: "primary",
-      logoColours: "mono",
-    });
-    assert.equal(plan.placed.length, 1);
-    assert.equal(plan.placed[0].f.file, "/brand/crest-white-text.png");
-    assert.equal(plan.placed[0].filter, "grayscale(1)");
+describe("the brand logo as a picture (4.0)", () => {
+  const brand = makeBrand({
+    logos: {
+      primary: { file: "/brand/dark.png", width: 1000, height: 500, box: { l: 0.1, t: 0.2, w: 0.8, h: 0.4 } },
+      primaryLight: slot("/brand/light.png"),
+    },
   });
 
-  it("uses dedicated primaryMono / primaryMonoLight without destructive filters when provided", () => {
-    const brand = makeBrand({
-      logos: {
-        primary: slot("/brand/crest-black-text.png"),
-        primaryLight: slot("/brand/crest-white-text.png"),
-        primaryMono: slot("/brand/crest-mono-black.png"),
-        primaryMonoLight: slot("/brand/crest-mono-white.png"),
-      },
-    });
-    const onLight = pickBrandLogoForMode(brand, "primary", true, true);
-    assert.equal(onLight?.slot.file, "/brand/crest-mono-black.png");
-    assert.equal(onLight?.filter, undefined);
-
-    const onDark = pickBrandLogoForMode(brand, "primary", false, true);
-    assert.equal(onDark?.slot.file, "/brand/crest-mono-white.png");
-    assert.equal(onDark?.filter, undefined);
+  it("names which logo and which version in its source", () => {
+    assert.equal(brandLogoSrc("primary"), "brand-logo:primary");
+    assert.equal(brandLogoSrc("secondary", "dark"), "brand-logo:secondary:dark");
+    assert.deepEqual(readBrandLogoSrc("brand-logo:secondary:light"), { which: "secondary", on: "light" });
+    assert.deepEqual(readBrandLogoSrc("brand-logo:primary:nonsense"), { which: "primary", on: "auto" });
+    assert.equal(isBrandLogoSrc("brand-logo:primary"), true);
+    assert.equal(isBrandLogoSrc("/uploads/a.png"), false);
+    assert.equal(isBrandLogoSrc(undefined), false);
   });
 
-  it("uses bug / bugLight directly with no filter when primaryMono slots are unset", () => {
-    const brand = makeBrand({
-      logos: {
-        primary: slot("/brand/crest-black-text.png"),
-        primaryLight: slot("/brand/crest-white-text.png"),
-        bug: slot("/brand/bug-mono-black.png"),
-        bugLight: slot("/brand/bug-mono-white.png"),
-      },
-    });
-    const onLight = pickBrandLogoForMode(brand, "primary", true, true);
-    assert.equal(onLight?.slot.file, "/brand/bug-mono-black.png");
-    assert.equal(onLight?.filter, undefined);
-
-    const onDark = pickBrandLogoForMode(brand, "primary", false, true);
-    assert.equal(onDark?.slot.file, "/brand/bug-mono-white.png");
-    assert.equal(onDark?.filter, undefined);
+  it("follows the graphic's colour unless a version is chosen", () => {
+    assert.equal(brandLogoView("brand-logo:primary", true, "", brand)?.url, "/brand/dark.png");
+    assert.equal(brandLogoView("brand-logo:primary", false, "", brand)?.url, "/brand/light.png");
+    assert.equal(brandLogoView("brand-logo:primary:light", false, "", brand)?.url, "/brand/dark.png");
+    assert.equal(brandLogoView("brand-logo:primary:dark", true, "/base", brand)?.url, "/base/brand/light.png");
+    assert.equal(brandLogoView("brand-logo:secondary", true, "", brand), null);
   });
 
-  it("picks native corner bugs without destructive filters and full colour primary when bugInk is full", () => {
-    const brand = makeBrand({
-      logos: {
-        primary: slot("/brand/crest-black-text.png"),
-        primaryLight: slot("/brand/crest-white-text.png"),
-        bug: slot("/brand/bug-black.png"),
-        bugLight: slot("/brand/bug-white.png"),
-      },
-    });
-    assert.deepEqual(pickBrandBug(brand, "white"), { slot: brand.logos.bugLight! });
-    assert.deepEqual(pickBrandBug(brand, "black"), { slot: brand.logos.bug! });
-    assert.deepEqual(pickBrandBug(brand, "full"), { slot: brand.logos.primaryLight! });
+  it("is cut to the logo's drawn area, and takes that area's shape", () => {
+    const v = brandLogoView("brand-logo:primary", true, "", brand)!;
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(v.crop).map(([k, n]) => [k, Math.round(n * 100) / 100])),
+      { l: 0.1, t: 0.2, r: 0.1, b: 0.4 },
+    );
+    assert.equal(v.aspect, (1000 * 0.8) / (500 * 0.4));
   });
 });
 

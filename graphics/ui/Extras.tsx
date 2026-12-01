@@ -5,6 +5,9 @@ import { LABEL_TEXT_SIZE, REVEAL_STYLES, type RevealStyle } from "../src/mgm/cal
 import { asCalloutDrawn, CLEAN_TEXT_SIZE, CLEAN_THICKNESS, CURVE, drawSecondsOf, pictureBox, type Extra, EXTRA_NAMES, type ExtraKind, extraName, extraTimes, isHand, isLine, onlyPinned, PINNABLE } from "../src/mgm/extras";
 import { accentOf } from "../src/mgm/shared";
 import { isMapSrc, mapHasShadow, mapNaturalSize } from "../src/mgm/mapSrc";
+import { brandHasLogo, brandLogoSrc, brandLogoView, isBrandLogoSrc, type LogoOn, type LogoWhich, readBrandLogoSrc } from "../src/mgm/logos";
+import { onWhite } from "../src/mgm/shared";
+import { useActiveBrand } from "../src/brand";
 import { type PictureLook } from "../src/mgm/pictureLook";
 import { measureCutout, PictureLookControls } from "./PictureLook";
 import { AddMapButton, EditMapButton } from "./MapEditor";
@@ -64,8 +67,9 @@ const fresh = (kind: ExtraKind): Extra => {
   return { id, kind, x: 0.3, y: 0.38, w: 0.4, h: 0.24, colour: "#000000", alpha: 0.5 };
 };
 
-/** A picture's width over its height: an upload's own, or a map's frame. */
-const shapeOf = (src: string): Promise<number> => {
+/** A picture's width over its height: an upload's own, a map's frame, or the brand logo's drawn area. */
+const shapeOf = (src: string, colour = ""): Promise<number> => {
+  if (isBrandLogoSrc(src)) return Promise.resolve(brandLogoView(src, onWhite(colour))?.aspect ?? 2.5);
   if (isMapSrc(src)) {
     const n = mapNaturalSize(src);
     return Promise.resolve(n ? n.w / n.h : 16 / 9);
@@ -80,7 +84,7 @@ const shapeOf = (src: string): Promise<number> => {
 
 /** How a picture starts: measured as the slots' pictures are (a see-through one is a cut-out; one dark colour starts in white). */
 const lookOf = async (src: string): Promise<PictureLook | null> => {
-  if (isMapSrc(src)) return null;
+  if (isMapSrc(src) || isBrandLogoSrc(src)) return null;
   const m = await measureCutout(src);
   return m.cutout ? { of: src, cutout: true, tint: m.dark ? "ink" : null, shadow: !m.dark } : null;
 };
@@ -90,8 +94,10 @@ const keepMiddle = (e: Extra, aspect: number, area: number) => pictureBox(aspect
 const mapCard = (src: string) => mapHasShadow(src);
 
 /** A picture extra for `src`, sized to its shape in an area of shape `area`, and measured. */
-const freshPicture = async (src: string, area = 16 / 9): Promise<Extra> => {
-  const [aspect, look] = await Promise.all([shapeOf(src), lookOf(src)]);
+const freshPicture = async (src: string, area = 16 / 9, colour = ""): Promise<Extra> => {
+  const [aspect, look] = await Promise.all([shapeOf(src, colour), lookOf(src)]);
+  // A logo starts smaller than a picture (a sixth of the height), with no shadow.
+  if (isBrandLogoSrc(src)) return { id: newId(), kind: "picture", src, noShadow: true, ...pictureBox(aspect, undefined, 1 / 6, area) };
   return { id: newId(), kind: "picture", src, ...pictureBox(aspect, undefined, undefined, area), ...(look ? { pictureLook: look } : {}) };
 };
 
@@ -226,7 +232,8 @@ export const ExtrasForm: React.FC<{ type: GraphicType; props: Props; set: (p: Pr
     const slideSrc: string | undefined = typeof on === "number" ? (type === "carousel" ? props.images : props.slides)?.[on] : undefined;
     return slideSrc ? shapeOf(slideSrc) : 16 / 9;
   };
-  const addPicture = async (src: string) => add("picture", await freshPicture(src, await areaOf(pinnable ? slideOnScreen() : null)));
+  const addPicture = async (src: string) => add("picture", await freshPicture(src, await areaOf(pinnable ? slideOnScreen() : null), props.colour));
+  const brandNow = useActiveBrand();
   /** The chosen picture's box after its picture or crop changes: the new shape, about its middle, as tall. */
   const reshape = async (x: Extra, aspect: number) => keepMiddle(x, aspect, await areaOf(pinnable ? x.slide : null));
   const uploadPicture = async (file: File | undefined, then: (src: string) => void) => {
@@ -362,7 +369,9 @@ export const ExtrasForm: React.FC<{ type: GraphicType; props: Props; set: (p: Pr
           <input type="file" accept={IMAGE_ACCEPT} hidden onChange={(ev) => (void uploadPicture(ev.target.files?.[0], (src) => void addPicture(src)), (ev.target.value = ""))} />
         </label>
         <AddMapButton label="Map…" onAdd={(src) => void addPicture(src)} />
+        <button onClick={() => void addPicture(brandLogoSrc("primary"))} title="The brand's logo, in the version for the graphic's colour">Logo</button>
       </div>
+      {!brandHasLogo(brandNow, "primary") && list.some((x) => isBrandLogoSrc(x.src)) && <p className="hint">This brand has no logo yet: add one in Settings › Brands. Until then it shows as an outline.</p>}
       {pictureNote && <p className="hint">{pictureNote}</p>}
       {pinnable && (
         <>
@@ -403,7 +412,7 @@ export const ExtrasForm: React.FC<{ type: GraphicType; props: Props; set: (p: Pr
       {list.length > 0 && !e && <p className="hint">Choose one in the list, or click it on the preview, to change it.</p>}
       {e && t && (
         <>
-          <h3 className="sub-head">{EXTRA_NAMES[e.kind]}</h3>
+          <h3 className="sub-head">{isBrandLogoSrc(e.src) ? "Logo" : EXTRA_NAMES[e.kind]}</h3>
           {pinnable && (
             <>
               <label>
@@ -419,7 +428,16 @@ export const ExtrasForm: React.FC<{ type: GraphicType; props: Props; set: (p: Pr
               {pinned && slideOnScreen() !== e.slide && <p className="hint">Move the playhead to {slideWord.toLowerCase()} {e.slide! + 1} to drag it on the preview.</p>}
             </>
           )}
-          {e.kind === "picture" && e.src && (
+          {e.kind === "picture" && isBrandLogoSrc(e.src) && (
+            <LogoFields
+              src={e.src}
+              hasSecondary={brandHasLogo(brandNow, "secondary")}
+              noShadow={!!e.noShadow}
+              onShadow={(on) => update({ noShadow: !on || undefined })}
+              onChange={(src) => void shapeOf(src, props.colour).then((a) => reshape(e, a)).then((box) => setLatest(e.id, { src, ...box }))}
+            />
+          )}
+          {e.kind === "picture" && e.src && !isBrandLogoSrc(e.src) && (
             <>
               <div className="tool-row">
                 {isMapSrc(e.src) ? (
@@ -898,5 +916,29 @@ export const ExtrasEditor: React.FC<{ type: string; props: Props; onPatch: (patc
         );
       })}
     </div>
+  );
+};
+
+/** A brand logo's choices: which logo, and which version (for the graphic's colour, or always the light or dark one). */
+export const LogoFields: React.FC<{ src: string; hasSecondary: boolean; noShadow?: boolean; onShadow?: (on: boolean) => void; onChange: (src: string) => void }> = ({ src, hasSecondary, noShadow, onShadow, onChange }) => {
+  const { which, on } = readBrandLogoSrc(src);
+  return (
+    <>
+      {(hasSecondary || which === "secondary") && (
+        <>
+          <label>Logo</label>
+          <Segmented value={which} options={[["primary", "Primary"], ["secondary", "Secondary"]]} onChange={(w: LogoWhich) => onChange(brandLogoSrc(w, on))} />
+        </>
+      )}
+      <label>
+        Version <Tip text="Which of the brand's logo files: the one for the graphic's colour, or always the one for light or dark backgrounds (over footage, pick the one that reads on it)." />
+      </label>
+      <Segmented value={on} options={[["auto", "For the colour"], ["light", "For light"], ["dark", "For dark"]]} onChange={(o: LogoOn) => onChange(brandLogoSrc(which, o))} />
+      {onShadow && (
+        <label className="check">
+          <input type="checkbox" checked={!noShadow} onChange={(ev) => onShadow(ev.target.checked)} /> Shadow
+        </label>
+      )}
+    </>
   );
 };

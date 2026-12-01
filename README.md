@@ -33,7 +33,6 @@ Runs completely locally on your Mac with zero cloud accounts, zero subscription 
 | | **Pictures** | Multi-image layouts (1–6 pictures or maps) revealing together or in turn |
 | | **Slide Rebuilder** | Break a `.pptx` slide into independent shapes, text, and images with custom entrances |
 | | **Custom** | Sandboxed HTML5 Canvas animations generated with your own AI chatbot prompt |
-| **Brand** | **Logo** | Centred intro/outro logo lockup with optional web address, or transparent Corner Bug |
 
 Every graphic also supports **Extras** (overlay shapes, arrows, hand-drawn circles, labels, and pictures) and **Maps** (built-in Natural Earth vector atlas with custom pins and animated routes inside any picture slot).
 

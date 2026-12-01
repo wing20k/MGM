@@ -160,7 +160,7 @@ describe("templates", () => {
 
   test("deleting keeps it in .history; only its owner (or an admin) can", async () => {
     const { root, store } = setUp();
-    const t = (await store.save({ type: "logo", name: "L", scope: "team", props: {} })).template;
+    const t = (await store.save({ type: "framed", name: "L", scope: "team", props: {} })).template;
     const other = templateStore({ mine: path.join(root, "m2"), team: path.join(root, "team"), teamAvailable: () => true, uploads: path.join(root, "u2"), user: { id: "sam", name: "Sam" }, isAdmin: async () => false });
     await assert.rejects(other.remove("team", t.id), /Only Alex/);
     await store.remove("team", t.id);
@@ -196,7 +196,7 @@ describe("templates", () => {
 
   test("someone else's team template can't be edited or brought back, except by an admin", async () => {
     const { root, store } = setUp();
-    const t = (await store.save({ type: "logo", name: "L", scope: "team", props: {} })).template;
+    const t = (await store.save({ type: "framed", name: "L", scope: "team", props: {} })).template;
     const sam = (admin) => templateStore({ mine: path.join(root, "m2"), team: path.join(root, "team"), teamAvailable: () => true, uploads: path.join(root, "u2"), user: { id: "sam", name: "Sam" }, isAdmin: async () => admin });
     await assert.rejects(sam(false).edit("team", t.id, { name: "Mine now" }), /Only Alex/);
     assert.equal((await sam(true).edit("team", t.id, { name: "Fixed" })).name, "Fixed");
@@ -225,8 +225,8 @@ describe("templates", () => {
   test("Mine needs no Team folder; Team does", async () => {
     const root = scratch();
     const store = templateStore({ mine: path.join(root, "mine"), team: path.join(root, "team"), teamAvailable: () => false, uploads: root, user: { id: "a", name: "A" }, isAdmin: async () => false });
-    await assert.rejects(store.save({ type: "logo", name: "L", scope: "team", props: {} }), /Team folder/);
-    assert.ok((await store.save({ type: "logo", name: "L", scope: "mine", props: {} })).template);
+    await assert.rejects(store.save({ type: "framed", name: "L", scope: "team", props: {} }), /Team folder/);
+    assert.ok((await store.save({ type: "framed", name: "L", scope: "mine", props: {} })).template);
     assert.equal((await store.list()).teamAvailable, false);
   });
 });

@@ -19,9 +19,8 @@ Motion Graphics Maker ships with a clean **Default Neutral** palette and open-so
    - Choose your **Default background style** (**Subtle gradient**, **Solid colour**, or any of your named custom background sets) — new graphics open on this background automatically.
    - Optionally upload a **Corner watermark** (transparent PNG/SVG with adjustable corner, width, and opacity). Editors can toggle the watermark on/off per graphic from the Stage card.
 7. **Logos:**
-   - Upload transparent PNG or SVG files for **Primary**, **Secondary**, and **Corner bug** — each with a variant **for light backgrounds** (dark text/artwork, used on White and light swatches) and a variant **for dark backgrounds** (white/light text/artwork, used on dark brand colours).
-   - Optionally upload dedicated **Primary monochrome** variants (dark for light backgrounds, white for dark backgrounds) so crests and multi-colour marks render as clean single-colour artwork when **Monochrome** is selected in the Logo graphic.
-   - The app automatically measures the exact visible bounds of each logo so lockups and corner bugs align consistently.
+   - Upload transparent PNG or SVG files for **Primary** and (optionally) **Secondary**, each with a version **for light backgrounds** (dark text/artwork, used on White and light swatches) and one **for dark backgrounds** (white/light artwork, used on dark brand colours).
+   - The app measures each logo's drawn edges, so it's placed by the logo itself. Editors add it to any graphic as a **Logo** extra, or as a piece in the Slide Rebuilder, and it picks the version for the colour.
 8. Click **Save & use**. Every graphic updates immediately.
 
 ## Sharing a Brand Pack (`.mgmbrand.zip`)

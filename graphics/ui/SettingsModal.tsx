@@ -67,25 +67,13 @@ const LOGO_SLOTS: {
     {
       key: "primary",
       label: "Primary logo (for light backgrounds)",
-      hint: "Dark-text or full-colour logo used on White and light backgrounds (also used everywhere if no dark-background variant is set).",
+      hint: "Dark-text or full-colour logo for White and light backgrounds (also used on dark ones if there's no dark-background version).",
       preview: "light",
     },
     {
       key: "primaryLight",
       label: "Primary logo (for dark backgrounds)",
       hint: "White-text or light-coloured variant used on dark brand colours.",
-      preview: "dark",
-    },
-    {
-      key: "primaryMono",
-      label: "Primary monochrome (for light bg)",
-      hint: "Optional single-colour dark logo used when Monochrome is selected on White and light backgrounds.",
-      preview: "light",
-    },
-    {
-      key: "primaryMonoLight",
-      label: "Primary monochrome (for dark bg)",
-      hint: "Optional single-colour white logo used when Monochrome is selected on dark brand colours.",
       preview: "dark",
     },
     {
@@ -100,19 +88,7 @@ const LOGO_SLOTS: {
       hint: "Optional white or light-coloured secondary variant for dark brand colours.",
       preview: "dark",
     },
-    {
-      key: "bug",
-      label: "Corner bug (dark / black)",
-      hint: "Optional dark mark for Corner bug mode in Black (falls back to Primary monochrome / Primary).",
-      preview: "light",
-    },
-    {
-      key: "bugLight",
-      label: "Corner bug (white / light)",
-      hint: "Optional white mark for Corner bug mode in White (falls back to Primary monochrome / Primary).",
-      preview: "dark",
-    },
-  ];
+];
 
 const prepareBrandForEdit = (b: BrandProfile): BrandProfile => {
   const copy: BrandProfile = JSON.parse(JSON.stringify(b));
@@ -1283,7 +1259,7 @@ export const SettingsModal: React.FC<{
 
                     <div className="sub-head">Logos</div>
                     <p className="hint" style={{ marginTop: 4 }}>
-                      Transparent PNG or SVG logos are automatically measured so they align cleanly in the Logo graphic and Corner bug.
+                      Transparent PNG or SVG logos are measured to their drawn edges. Add one to any graphic as a Logo extra, or as a piece in the Slide Rebuilder: it picks the version for the background.
                     </p>
                     <div className="brand-logo-grid">
                       {LOGO_SLOTS.map((s) => {

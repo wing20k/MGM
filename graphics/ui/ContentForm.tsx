@@ -198,81 +198,6 @@ export const ContentForm: React.FC<{
   if (type === "custom") return <CustomForm props={props} set={set} onError={onError} />;
   if (type === "pictures") return <PicturesForm props={props} set={set} onImages={onSlideFiles} onDeck={onDeck} onCrop={onCrop} />;
 
-  if (type === "logo") {
-    const bug = props.place === "corner";
-    const raw = props.logos === "online" ? "secondary" : props.logos === "university" ? "primary" : (props.logos ?? "primary");
-    const which = bug && raw === "both" ? "secondary" : raw;
-    return (
-      <Sections
-        content={
-          <>
-            {!bug && (
-              <>
-                <label>Logos</label>
-                <Segmented
-                  value={which}
-                  options={[["primary", "Primary"], ["secondary", "Secondary"], ["both", "Primary + Secondary"]]}
-                  onChange={(v) => set({ logos: v })}
-                />
-                <label>Colours</label>
-                <Segmented value={props.logoColours ?? "full"} options={[["full", "Full colour"], ["mono", "Monochrome"]]} onChange={(v) => set({ logoColours: v })} />
-                <label>Web address (optional)</label>
-                <input value={props.webAddress ?? ""} placeholder="None, such as example.edu" onChange={(e) => set({ webAddress: e.target.value })} />
-              </>
-            )}
-            <p className="hint">Upload your organisation's logos in <b>Settings › Brands</b>.</p>
-          </>
-        }
-        stage={
-          <>
-            <label>
-              Place <Tip text="Centred: your logo on the background, as in intros and outros. Corner bug: a small semi-transparent logo in a corner over footage." />
-            </label>
-            <Segmented
-              value={bug ? "corner" : "centre"}
-              options={[["centre", "Centred"], ["corner", "Corner bug"]]}
-              onChange={(v) => set(v === "corner" ? { place: "corner", logos: "secondary", bugInk: props.bugInk ?? "white", bugOpacity: props.bugOpacity ?? 0.7 } : { place: "centre" })}
-            />
-            {bug && (
-              <>
-                <label>Logo in</label>
-                <Segmented value={props.bugInk ?? "white"} options={[["white", "White"], ["black", "Black"], ["full", "Full colour"]]} onChange={(v) => set({ bugInk: v })} />
-              </>
-            )}
-          </>
-        }
-        stageMore={
-          bug ? (
-            <>
-              <label>Corner</label>
-              <Segmented
-                value={props.corner ?? "bottomRight"}
-                options={[["topLeft", "Top left"], ["topRight", "Top right"], ["bottomLeft", "Bottom left"], ["bottomRight", "Bottom right"]]}
-                onChange={(v) => set({ corner: v })}
-              />
-              <Slider label="Size" value={props.bugWidth ?? 200} min={80} max={480} step={10} fmt={(v) => `${Math.round((v / 1920) * 100)}% of the width`} onChange={(v) => set({ bugWidth: v })} />
-              <Slider label="Strength" value={props.bugOpacity ?? 0.7} min={0.2} max={1} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set({ bugOpacity: v })} />
-              <p className="hint">
-                Over footage, ProRes 4444 with alpha. To keep it up for a whole video, move the playhead past the fade in and use <b>Save still</b>: a see-through PNG you can stretch over
-                the whole timeline in your editor.
-              </p>
-            </>
-          ) : null
-        }
-        moreSummary={bug ? `${CORNER_NAMES[props.corner ?? "bottomRight"]} · ${Math.round(((props.bugWidth ?? 200) / 1920) * 100)}%` : undefined}
-        timing={
-          <>
-            {animation()}
-            <Slider label="Fade" value={props.fadeSeconds ?? 1} min={0.2} max={3} step={0.1} fmt={(v) => `${v.toFixed(1)}s`} onChange={(v) => set({ fadeSeconds: v })} />
-            {!bug && (props.webAddress ?? "").trim() && (
-              <Slider label="Web address comes in" value={props.addressDelay ?? 0.5} min={0} max={5} step={0.1} fmt={(v) => (v === 0 ? "With the logo" : `${v.toFixed(1)}s after`)} onChange={(v) => set({ addressDelay: v })} />
-            )}
-          </>
-        }
-      />
-    );
-  }
-
   if (type === "lowerThird")
     return (
       <Sections
@@ -308,9 +233,6 @@ export const ContentForm: React.FC<{
 
   return <FullSlideForm props={props} set={set} onDeck={onDeck} onSlideFiles={onSlideFiles} onEditZoom={onEditZoom} onCrop={onCrop} />;
 };
-
-// A corner bug's corners, as the Stage card's drawer button names them.
-const CORNER_NAMES: Record<string, string> = { topLeft: "Top left", topRight: "Top right", bottomLeft: "Bottom left", bottomRight: "Bottom right" };
 
 // The Lower third's width slider goes up to this.
 const LOWER_THIRD_MAX = 80;

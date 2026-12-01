@@ -25,7 +25,6 @@ export declare const GRAPHIC_KINDS: {
   eras: Kind;
   carousel: Kind;
   pictures: Kind;
-  logo: Kind;
   rebuilt: Kind;
   custom: Kind;
 };

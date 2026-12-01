@@ -3,6 +3,7 @@
 // the frame, and each picture's drawn part is measured so steps can land on it.
 import { newId } from "./api";
 import { MOVES, type MoveId, type Piece, type Step } from "../src/mgm/rebuilt";
+import { isBrandLogoSrc } from "../src/mgm/logos";
 
 type ScenePiece = Omit<Piece, "id"> & { ref: string };
 type SceneStep = Omit<Step, "id" | "piece" | "to"> & { piece: string; to?: unknown };
@@ -84,7 +85,7 @@ export const measureDrawn = (url: string, aspect: number): Promise<Measured> => 
 export const withDrawn = async (pieces: Piece[]) =>
   Promise.all(
     pieces.map(async (p) => {
-      if (p.kind !== "picture" || !p.src || p.drawn) return p;
+      if (p.kind !== "picture" || !p.src || p.drawn || isBrandLogoSrc(p.src)) return p;
       const { drawn, dark } = await measureDrawn(p.src, (p.w * 16) / (p.h * 9));
       return { ...p, ...(drawn ? { drawn } : {}), ...(dark ? { ink: true } : {}) };
     }),

@@ -46,12 +46,8 @@ export const DEFAULT_BRAND: BrandProfile = {
   logos: {
     primary: null,
     primaryLight: null,
-    primaryMono: null,
-    primaryMonoLight: null,
     secondary: null,
     secondaryLight: null,
-    bug: null,
-    bugLight: null,
   },
   supportContact: "",
 };

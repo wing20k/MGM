@@ -35,7 +35,6 @@ export const GRAPHIC_KINDS = {
   eras: { fileLabel: "EraTimeline", overlay: footageIsOverlay },
   carousel: { fileLabel: "Carousel", overlay: footageIsOverlay },
   pictures: { fileLabel: "Pictures", overlay: footageIsOverlay },
-  logo: { fileLabel: "Logo", overlay: (p) => p?.place === "corner" },
   rebuilt: { fileLabel: "SlideRebuilder", overlay: (p) => p?.layout === "panel" || footageIsOverlay(p) },
   custom: { fileLabel: "Custom", overlay: footageIsOverlay },
 };

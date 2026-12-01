@@ -12,6 +12,8 @@ import { shapePath } from "./shapes";
 import { type Callout, CalloutLayer, type LabelLook, labelColour, type LineEnd, type RevealStyle } from "./callouts";
 import { accentOf, type Animation, BehindContext, colourById, cropView, EASE_IN_OUT, FONT_SANS, fontSans, hasOut, ramp, wrapText } from "./shared";
 import { MapSlot } from "./map";
+import { BrandLogoPicture } from "./brandLogoPicture";
+import { isBrandLogoSrc } from "./logos";
 import { isMapSrc, mapHasShadow } from "./mapSrc";
 import { joinFilters, type PictureLook, shapeShadow, TintFilters, tintFilter, tintHex } from "./pictureLook";
 
@@ -102,7 +104,7 @@ export const pictureBox = (aspect: number, about = { x: 0.5, y: 0.5 }, height = 
 export const extraName = (e: Extra) => {
   const said = e.text?.trim().split("\n")[0];
   if (e.kind === "label") return said || "Label";
-  if (e.kind === "picture") return isMapSrc(e.src) ? "Map" : "Picture";
+  if (e.kind === "picture") return isMapSrc(e.src) ? "Map" : isBrandLogoSrc(e.src) ? "Logo" : "Picture";
   return `${EXTRA_NAMES[e.kind]}${said && (e.kind === "words" || asCalloutDrawn(e) || (e.kind === "scribble" && !!e.pointer)) ? `: ${said}` : ""}`;
 };
 
@@ -536,6 +538,16 @@ const ExtraShape: React.FC<{ e: Extra; at: number; until: number | null; fw: num
           />
         )}
       </svg>
+    );
+  }
+  if (e.kind === "picture" && isBrandLogoSrc(e.src)) {
+    // The brand's logo: its box is the logo's drawn area; a shadow goes round its shape.
+    return edged(
+      <div style={wrap}>
+        <div style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, lineHeight: 0, rotate: rot ? `${rot}deg` : undefined, ...(e.noShadow ? {} : { filter: `drop-shadow(0 ${6 * u}px ${18 * u}px rgba(0,0,0,0.45))` }) }}>
+          <BrandLogoPicture src={e.src} colour={graphicColour} assetBase={assetBase} />
+        </div>
+      </div>,
     );
   }
   if (e.kind === "picture") {

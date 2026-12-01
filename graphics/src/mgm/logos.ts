@@ -1,90 +1,50 @@
-// Dynamic Logo helpers backed by the active Brand Profile's uploaded logos:
-// - `primary` / `secondary` / `bug`: dark or full-colour artwork for light backgrounds (White, Sand, etc.)
-// - `primaryLight` / `secondaryLight` / `bugLight`: light/white artwork for dark backgrounds
-// - `primaryMono` / `primaryMonoLight`: optional dedicated monochrome artwork (dark / white)
+// The brand's logo as a picture (4.0, which dropped the Logo graphic): an Extras picture or a Slide Rebuilder piece
+// whose source is `brand-logo:primary` or `brand-logo:secondary`, optionally `:light` or `:dark` for the background
+// it's for. Without one, it follows the graphic's colour. It's drawn from the active brand's uploads, cut to the
+// logo's measured drawn area, so its box is the logo itself and a brand change carries through.
 import type { BrandLogoSlot, BrandProfile } from "../brand";
+import { getActiveBrand } from "../brand";
+import type { Crop } from "./templates";
 
-export type LogoSlotKind = "primary" | "secondary" | "both" | "bug";
+const PREFIX = "brand-logo:";
 
+export type LogoWhich = "primary" | "secondary";
+export type LogoOn = "auto" | "light" | "dark";
+
+export const isBrandLogoSrc = (src: unknown): src is string => typeof src === "string" && src.startsWith(PREFIX);
+
+export const brandLogoSrc = (which: LogoWhich, on: LogoOn = "auto") => `${PREFIX}${which}${on === "auto" ? "" : `:${on}`}`;
+
+export const readBrandLogoSrc = (src: string): { which: LogoWhich; on: LogoOn } => {
+  const [which, on] = src.slice(PREFIX.length).split(":");
+  return { which: which === "secondary" ? "secondary" : "primary", on: on === "light" || on === "dark" ? on : "auto" };
+};
+
+/** Width over height of the logo's drawn area. */
 export const logoAspect = (f: BrandLogoSlot) =>
   f.box.h > 0 && f.height > 0 ? (f.width * f.box.w) / (f.height * f.box.h) : 1;
 
 export const logoUrl = (assetBase: string, f: BrandLogoSlot) =>
   f.file.startsWith("http") || f.file.startsWith("data:") ? f.file : `${assetBase}${f.file}`;
 
-export type PickedLogo = {
-  slot: BrandLogoSlot;
-  filter?: string;
+/** The uploaded file for `which` on a light or dark background, falling back to the other version. */
+export const pickBrandLogo = (brand: BrandProfile, which: LogoWhich, onLightBg: boolean): BrandLogoSlot | null => {
+  const l = brand.logos ?? {};
+  if (which === "primary") return (onLightBg ? l.primary ?? l.primaryLight : l.primaryLight ?? l.primary) ?? null;
+  return (onLightBg ? l.secondary ?? l.secondaryLight : l.secondaryLight ?? l.secondary) ?? null;
 };
 
-/** Picks the best uploaded logo file for `slot` given whether the background is light or dark. */
-export const pickBrandLogo = (
-  brand: BrandProfile,
-  slot: "primary" | "secondary" | "bug",
-  onLightBg: boolean,
-): BrandLogoSlot | null => {
-  const l = brand.logos ?? {};
-  if (slot === "primary") return (onLightBg ? l.primary ?? l.primaryLight : l.primaryLight ?? l.primary) ?? null;
-  if (slot === "secondary") return (onLightBg ? l.secondary ?? l.secondaryLight : l.secondaryLight ?? l.secondary) ?? null;
-  return (onLightBg ? l.bug ?? l.bugLight ?? l.primary : l.bugLight ?? l.bug ?? l.primaryLight ?? l.primary) ?? null;
-};
+/** Which of the brand's logos it has: for the add buttons. */
+export const brandHasLogo = (brand: BrandProfile, which: LogoWhich) => !!pickBrandLogo(brand, which, true);
 
 /**
- * Picks the best uploaded logo and CSS filter for monochrome rendering.
- * Prefers dedicated monochrome slots (`primaryMono` / `primaryMonoLight`) without destructive filters;
- * falls back to `grayscale(1)` on full-colour logos so solid-interior crests keep their detail instead
- * of collapsing into solid black or white silhouettes.
+ * The file a brand logo source draws, for a graphic whose colour is light (`lightBg`) or not, or null if the brand
+ * hasn't that logo: its address, the crop to its drawn area, and that area's shape.
  */
-export const pickBrandLogoForMode = (
-  brand: BrandProfile,
-  slot: "primary" | "secondary",
-  onLightBg: boolean,
-  mono: boolean,
-): PickedLogo | null => {
-  const l = brand.logos ?? {};
-  if (!mono) {
-    const f = pickBrandLogo(brand, slot, onLightBg);
-    return f ? { slot: f } : null;
-  }
-  if (slot === "primary") {
-    const monoDark = l.primaryMono ?? l.bug ?? null;
-    const monoWhite = l.primaryMonoLight ?? l.bugLight ?? null;
-    if (onLightBg) {
-      if (monoDark) return { slot: monoDark };
-      if (monoWhite) return { slot: monoWhite, filter: "brightness(0)" };
-    } else {
-      if (monoWhite) return { slot: monoWhite };
-      if (monoDark) return { slot: monoDark, filter: "brightness(0) invert(1)" };
-    }
-    const fallback = pickBrandLogo(brand, "primary", onLightBg);
-    return fallback ? { slot: fallback, filter: "grayscale(1)" } : null;
-  }
-  const sec = pickBrandLogo(brand, "secondary", onLightBg);
-  return sec ? { slot: sec, filter: "grayscale(1)" } : null;
-};
-
-/** Picks the best uploaded logo and CSS filter for Corner bug mode. */
-export const pickBrandBug = (
-  brand: BrandProfile,
-  ink: "white" | "black" | "full",
-): PickedLogo | null => {
-  const l = brand.logos ?? {};
-  if (ink === "full") {
-    const f = l.primaryLight ?? l.primary ?? l.bugLight ?? l.bug ?? null;
-    return f ? { slot: f } : null;
-  }
-  if (ink === "white") {
-    const nativeWhite = l.bugLight ?? l.primaryMonoLight ?? null;
-    if (nativeWhite) return { slot: nativeWhite };
-    const monoDark = l.bug ?? l.primaryMono ?? null;
-    if (monoDark) return { slot: monoDark, filter: "brightness(0) invert(1)" };
-    const full = l.primaryLight ?? l.primary ?? null;
-    return full ? { slot: full, filter: "grayscale(1)" } : null;
-  }
-  const nativeBlack = l.bug ?? l.primaryMono ?? null;
-  if (nativeBlack) return { slot: nativeBlack };
-  const monoWhite = l.bugLight ?? l.primaryMonoLight ?? null;
-  if (monoWhite) return { slot: monoWhite, filter: "brightness(0)" };
-  const full = l.primary ?? l.primaryLight ?? null;
-  return full ? { slot: full, filter: "grayscale(1)" } : null;
+export const brandLogoView = (src: string, lightBg: boolean, assetBase = "", brand: BrandProfile = getActiveBrand()) => {
+  const { which, on } = readBrandLogoSrc(src);
+  const f = pickBrandLogo(brand, which, on === "auto" ? lightBg : on === "light");
+  if (!f) return null;
+  const crop: Crop = { l: f.box.l, t: f.box.t, r: Math.max(0, 1 - f.box.l - f.box.w), b: Math.max(0, 1 - f.box.t - f.box.h) };
+  return { url: logoUrl(assetBase, f), crop, aspect: logoAspect(f) };
 };

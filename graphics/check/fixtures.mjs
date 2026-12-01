@@ -10,6 +10,23 @@ import { MORE_EXAMPLES } from "../src/mgm/examples.mjs";
 const P = (name) => `/check/${name}.png`;
 const SVG = (name) => `/check/${name}.svg`;
 const MAP = `map:${JSON.stringify({ shots: [{ frame: "world", at: 0, name: "World" }], groups: [], marks: [] })}`;
+// A brand with logos (the Logo graphic went in 4.0; the logo is now a picture): the made-up logo for light
+// backgrounds, measured as the app measures it, and the square picture for dark ones, so which is drawn shows.
+const LOGO_BRAND = {
+  id: "check", name: "Check", scope: "builtin", darkInk: "#1C1E21",
+  colours: [
+    { id: "midnight", name: "Midnight", hex: "#162032", ink: "auto" },
+    { id: "ocean", name: "Ocean", hex: "#1B6B93", ink: "auto" },
+    { id: "sand", name: "Sand", hex: "#EFECE6", ink: "auto" },
+    { id: "white", name: "White", hex: "#FFFFFF", ink: "auto" },
+  ],
+  fonts: { sans: '"Source Sans 3", Arial, sans-serif', serif: '"Source Serif 4", Georgia, serif', files: [] },
+  backgrounds: { defaultStyle: "gradient", customSets: [] },
+  logos: {
+    primary: { file: P("logo"), width: 1200, height: 400, box: { l: 40 / 1200, t: 40 / 400, w: 1120 / 1200, h: 320 / 400 } },
+    primaryLight: { file: P("square"), width: 1000, height: 1000, box: { l: 0, t: 0, w: 1, h: 1 } },
+  },
+};
 
 const bullets = [
   "Use the model for brainstorming formats, questions or alternative explanations",
@@ -605,7 +622,6 @@ export const FIXTURES = [
     },
   },
   { name: "pictures-crops", type: "pictures", props: { pictures: [P("landscape"), P("portrait")], crops: [{ t: 0.1, r: 0.2, b: 0, l: 0.05 }, { t: 0.1, r: 0.2, b: 0, l: 0.05 }] } },
-  // Logo: the corporate intro (its defaults), the Online course intro, and the rest of the choices.
   {
     name: "rebuilt-fall",
     type: "rebuilt",
@@ -721,19 +737,32 @@ export const FIXTURES = [
       ],
     },
   },
-  { name: "logo-corporate", type: "logo", props: {} },
-  { name: "logo-both", type: "logo", props: { logos: "both" } },
-  { name: "logo-white-address", type: "logo", props: { colour: "white", webAddress: "example.edu" } },
-  { name: "logo-secondary-address", type: "logo", props: { colour: "ocean", logos: "secondary", webAddress: "example.edu" } },
-  { name: "logo-secondary-white", type: "logo", props: { logos: "secondary", colour: "white" } },
-  { name: "logo-address-late", type: "logo", props: { colour: "berry", webAddress: "example.edu", addressDelay: 2 } },
-  { name: "logo-mono-white", type: "logo", props: { logoColours: "mono" } },
-  { name: "logo-mono-both", type: "logo", props: { logoColours: "mono", colour: "indigo", logos: "both" } },
-  { name: "logo-mono-colour", type: "logo", props: { logoColours: "mono", colour: "terracotta" } },
-  // Corner bugs over footage: the bug in white, 70% strong (as it starts), and the primary
-  // logo in full colour, top left, larger and solid.
-  { name: "logo-bug-white", type: "logo", props: { place: "corner", bugInk: "white", bugOpacity: 0.7, webAddress: "not shown" } },
-  { name: "logo-bug-full", type: "logo", props: { place: "corner", bugInk: "full", corner: "topLeft", bugWidth: 320, bugOpacity: 1 } },
+  // The brand's logo as a picture: as an extra on a dark colour (its dark-background file), the light one chosen
+  // over footage, and a brand with no logo (an outline); and as a Slide Rebuilder piece on White, popping in.
+  {
+    name: "extras-logo",
+    type: "quote",
+    props: {
+      __brand: LOGO_BRAND, colour: "ocean", quote: "A quote with the logo under it", attribution: "Someone",
+      extras: [
+        { id: "l1", kind: "picture", src: "brand-logo:primary", noShadow: true, x: 0.44, y: 0.78, w: 0.12, h: 0.12 * (16 / 9) },
+        { id: "l2", kind: "picture", src: "brand-logo:primary:light", x: 0.05, y: 0.05, w: 0.2, h: 0.2 * (16 / 9) * (320 / 1120) },
+      ],
+    },
+  },
+  { name: "extras-logo-none", type: "framed", props: { text: "No logo yet", backdrop: "brand", extras: [{ id: "l", kind: "picture", src: "brand-logo:primary", noShadow: true, x: 0.4, y: 0.7, w: 0.2, h: 0.1 }] } },
+  {
+    name: "rebuilt-logo",
+    type: "rebuilt",
+    props: {
+      __brand: LOGO_BRAND, colour: "white", durationInSeconds: 4,
+      pieces: [
+        { id: "t", name: "title", kind: "text", role: "title", bold: true, text: "Thanks for watching", x: 0.2, y: 0.25, w: 0.6, h: 0.15 },
+        { id: "l", name: "logo", kind: "picture", src: "brand-logo:primary", x: 0.35, y: 0.5, w: 0.3, h: 0.3 * (16 / 9) * (320 / 1120) },
+      ],
+      steps: [{ id: "1", piece: "l", move: "pop-in", at: 1 }],
+    },
+  },
   // Words timed to what's said (22 Nov 2026), with the word times of a real test clip.
   ...[
     ["said-appear", {}],

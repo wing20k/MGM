@@ -56,12 +56,8 @@ export const BUILTIN_BRAND = {
   logos: {
     primary: null,
     primaryLight: null,
-    primaryMono: null,
-    primaryMonoLight: null,
     secondary: null,
     secondaryLight: null,
-    bug: null,
-    bugLight: null,
   },
   supportContact: "",
 };

@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { isOverlay } from "../src/mgm/graphicTypes.mjs";
 import { DEFAULT_BRAND, setActiveBrand } from "../src/brand";
-import { logoPlan } from "../src/mgm/logo";
 import { applyLook, asText, durationInFrames, GRAPHIC_TYPES, GRAPHICS, hasContent, lookOnly, PAGE_RULES, showsTextSize, suggestedName, upgradeProps } from "../src/mgm/registry";
 import { ITEMS, moveItem } from "../ui/pictureLists";
 import { pieAsPercent } from "../src/mgm/chart";
@@ -85,8 +84,7 @@ describe("every graphic type", () => {
   for (const type of GRAPHIC_TYPES) {
     const g = GRAPHICS[type];
     test(`${type}: starts empty, and its example has content`, () => {
-      // The logo is the Logo graphic's content, so it can always export.
-      if (type !== "logo") assert.equal(hasContent(type, upgradeProps(type, { ...g.defaults })), false, "defaults should hold settings only");
+      assert.equal(hasContent(type, upgradeProps(type, { ...g.defaults })), false, "defaults should hold settings only");
       if (g.example && type !== "kinetic") assert.equal(hasContent(type, upgradeProps(type, { ...g.defaults, ...g.example })), true, "the example should count as content");
     });
     if (g.example)
@@ -137,7 +135,6 @@ describe("what the page knows about each type (PAGE_RULES)", () => {
     assert.equal(suggestedName("callout", { callouts: [{ text: "" }, { text: "Look here" }] }), "Look here");
     assert.equal(suggestedName("chart", {}), "chart");
     assert.equal(suggestedName("fullSlide", {}), "slide");
-    assert.equal(suggestedName("logo", { logos: "both" }), "primary and secondary");
     assert.equal(suggestedName("framed", { text: "A *marked* word" }), "A marked word");
   });
 
@@ -166,35 +163,6 @@ describe("what the page knows about each type (PAGE_RULES)", () => {
   });
 });
 
-describe("the logo bug", () => {
-  test("goes over footage, with no background, and its name says so", () => {
-    assert.equal(isOverlay("logo", { place: "corner" }), true);
-    assert.equal(isOverlay("logo", {}), false);
-    assert.equal(PAGE_RULES.logo.background({ place: "corner" }), false);
-    assert.equal(suggestedName("logo", { place: "corner", logos: "secondary" }), "bug secondary");
-  });
-
-  test("sits in its corner, its margin from the edges, at its width", () => {
-    setActiveBrand({
-      ...DEFAULT_BRAND,
-      logos: {
-        bug: { file: "/brand-assets/test/bug.png", width: 400, height: 120, box: { l: 0, t: 0, w: 1, h: 1 } },
-      },
-    });
-    try {
-      const br = logoPlan({ place: "corner", logos: "secondary", bugWidth: 200 } as never).placed[0];
-      assert.equal(Math.round(br.x + br.w), 1920 - 64);
-      assert.equal(Math.round(br.y + br.h), 1080 - 64);
-      assert.equal(br.w, 200);
-      const tl = logoPlan({ place: "corner", logos: "both", corner: "topLeft" } as never).placed;
-      assert.equal(tl.length, 1, "Corner bug shows a single logo");
-      assert.deepEqual([tl[0].x, tl[0].y], [64, 64]);
-    } finally {
-      setActiveBrand(DEFAULT_BRAND);
-    }
-  });
-});
-
 describe("pies of percentages (14 Nov)", () => {
   test("numbers after % that add up to 100 or less are parts of one whole", () => {
     assert.equal(pieAsPercent({ suffix: "%", dataText: "a, 25\nb, 45\nc, 5" }), true);
@@ -211,7 +179,6 @@ describe("Place it (14 Nov)", () => {
     assert.equal(placeable("lowerThird", {}), true);
     assert.equal(placeable("quote", { layout: "box" }), true);
     assert.equal(placeable("quote", { layout: "panel" }), false);
-    assert.equal(placeable("logo", { place: "corner" }), true);
     assert.equal(placeable("sidePanel", {}), false);
     assert.equal(placeable("custom", { freeRein: true, backdrop: "footage" }), true);
     assert.equal(placeable("custom", { freeRein: true, backdrop: "footage", noCard: true }), false);

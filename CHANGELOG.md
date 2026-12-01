@@ -9,6 +9,11 @@
 - Fresh neutral default studio colour palette (**Midnight, Ocean, Emerald, Terracotta, Ochre, Indigo, Berry, Graphite, Sand, Black, White**)
 - Fixed-size **Settings** modal with left-sidebar navigation (**Brands**, **Export**, **Team Folder**, **Integrations**) and a clean **DaVinci Resolve** integration checkbox
 
+- The brand's **logo as a picture**: **Logo** in Extras on any graphic and **Add the logo** in the Slide Rebuilder, cut to its drawn edges and in the version for the graphic's colour (or fixed to the light or dark one)
+
+### Removed
+- The **Logo** graphic and its corner bug: an end card is a Slide Rebuilder layout with the logo, and a bug is best added in the editor. Brands keep a primary and secondary logo (each for light and dark backgrounds); the monochrome and corner bug slots are gone
+
 ### Improved
 - Moved **Settings** to a right-side cog (`⚙`) icon so **Recent decks…** stays in its original position
 - Always-visible **Width** slider on the **Side panel** and **Lower third** Stage cards

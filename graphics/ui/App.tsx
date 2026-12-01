@@ -40,19 +40,17 @@ import { useDeckImports } from "./useDeckImports";
 import { EditInRebuilder } from "./EditInRebuilder";
 
 // The colour the graphics follow (27 Nov 2026): the last one picked, remembered on this Mac; Dark Green before any
-// (the Full-screen slide's own Green no longer shows). The Logo is its own (it starts White, for the corporate intro)
-// and neither follows nor sets it.
+// (the Full-screen slide's own Green no longer shows).
 const COLOUR_KEY = "mgm-colour";
 const FONT_KEY = "mgm-font";
-const ownColour = (t: GraphicType) => t === "logo";
-const ownBackground = (t: GraphicType) => t === "logo" || t === "lowerThird";
+const ownBackground = (t: GraphicType) => t === "lowerThird";
 const currentColour = (): string => storage.get(COLOUR_KEY) ?? (GRAPHICS.sidePanel.defaults.colour as string);
 const currentFont = (): string | undefined => storage.get(FONT_KEY) || undefined;
 
 const startingProps = (t: GraphicType, brand: BrandProfile = DEFAULT_BRAND) =>
   ({
     ...GRAPHICS[t].defaults,
-    ...(ownColour(t) ? {} : { colour: currentColour() }),
+    colour: currentColour(),
     ...(ownBackground(t) ? {} : { backgroundStyle: brandDefaultBackgroundStyle(brand) }),
     ...(currentFont() ? { fontOverride: currentFont() } : {}),
   }) as Props;
@@ -67,7 +65,6 @@ type Draft = {
 };
 
 // Whether a graphic has something in it worth noticing: not empty, and not the untouched example.
-// A Logo always has something to show, so it also has to differ from how it started.
 const asStarted = (t: GraphicType, p: Props) => {
   const d: Props = GRAPHICS[t].defaults;
   return Object.keys({ ...d, ...p }).every((k) => JSON.stringify(p[k] ?? null) === JSON.stringify(d[k] ?? null));
@@ -82,7 +79,7 @@ const holdsWork = (t: GraphicType, p: Props) => hasContent(t, p) && !showsExampl
 const followColour = (all: Record<GraphicType, Props>, colour: string): Record<GraphicType, Props> => {
   storage.set(COLOUR_KEY, colour);
   return Object.fromEntries(
-    GRAPHIC_TYPES.map((t) => [t, ownColour(t) || holdsWork(t, all[t]) || all[t].colour === colour ? all[t] : { ...all[t], colour }]),
+    GRAPHIC_TYPES.map((t) => [t, holdsWork(t, all[t]) || all[t].colour === colour ? all[t] : { ...all[t], colour }]),
   ) as Record<GraphicType, Props>;
 };
 
@@ -132,7 +129,6 @@ const TYPE_GROUPS: [string, GraphicType[]][] = [
   ["Words", ["sidePanel", "popupBox", "lowerThird", "quote", "framed", "callout"]],
   ["Data", ["stats", "chart", "table", "timeline", "flowchart"]],
   ["Pictures", ["fullSlide", "carousel", "pictures", "rebuilt", "custom"]],
-  ["Brand", ["logo"]],
 ];
 
 
@@ -357,12 +353,14 @@ export const App: React.FC = () => {
   const dragging = useWindowDrop(dropFiles);
 
   const loadEntry = (e: Item) => {
+    // A graphic of a type this version no longer has (the Logo, before 4.0).
+    if (!(asText(e.type, {}).type in GRAPHICS)) return setError(`This version can't open a ${e.type} graphic.`);
     const { type: t, props: p } = asText(e.type, upgradeProps(e.type, e.props));
     setType(t);
     // It keeps its own colour, and the graphics with nothing in them follow it.
     setPropsByType((all) => {
       let next = { ...all, [t]: { ...GRAPHICS[t].defaults, ...p } };
-      if (p.colour && !ownColour(t)) next = followColour(next, p.colour);
+      if (p.colour) next = followColour(next, p.colour);
       if (p.fontOverride && fontAllowedByBrand(activeBrand, p.fontOverride)) next = followFont(next, p.fontOverride);
       return next;
     });
@@ -417,7 +415,7 @@ export const App: React.FC = () => {
     const { type: to, props } = asText(t.type, upgradeProps(t.type, t.props));
     setPropsByType((all) => {
       let next = { ...all, [to]: t.includesText ? { ...GRAPHICS[to].defaults, ...props } : applyLook(to, all[to], props) };
-      if (next[to].colour && !ownColour(to)) next = followColour(next, next[to].colour);
+      if (next[to].colour) next = followColour(next, next[to].colour);
       if (next[to].fontOverride && fontAllowedByBrand(activeBrand, next[to].fontOverride)) next = followFont(next, next[to].fontOverride);
       return next;
     });
@@ -486,14 +484,13 @@ export const App: React.FC = () => {
 
   // What every graphic has round its own fields: the Stage card's colour, background, duration, text size and Move
   // and size, and the Timing tab's way back from timeline times.
-  const bug = type === "logo" && props.place === "corner";
   const sections = {
     tab: formTab,
     setTab: setFormTab,
     extras: <ExtrasForm type={type} props={props} set={set} />,
     extrasNote: (props.extras?.length ?? 0) > 0 ? String(props.extras.length) : undefined,
     timingNote: `${Number(seconds.toFixed(1))}s`,
-    stageHead: [!bug && colour?.name, isOverlay(type, props) ? "ProRes 4444 + alpha" : "ProRes 422 HQ"].filter(Boolean).join(" · "),
+    stageHead: [colour?.name, isOverlay(type, props) ? "ProRes 4444 + alpha" : "ProRes 422 HQ"].filter(Boolean).join(" · "),
     brandPicker: brands.length > 1 ? (
       <label className="stage-brand-row" title="Switch active Brand Profile">
         <span className="slider-name">Brand</span>
@@ -513,16 +510,15 @@ export const App: React.FC = () => {
     // The Stage card's fixed rows are on every graphic, greyed where they don't apply, so they never move.
     swatches: (
       <div
-        className={`swatches stage-swatches${bug ? " off" : ""}`}
+        className="swatches stage-swatches"
         style={{ gridTemplateColumns: `repeat(${Math.min(12, Math.max(1, brandSwatches.length))}, minmax(0, 1fr))` }}
         role="radiogroup"
         aria-label="Colour"
-        title={bug ? "A corner bug is the logo alone over footage: no brand colour" : undefined}
       >
         {brandSwatches.map((c) => (
-          <button key={c.id} title={bug ? undefined : c.name} role="radio" disabled={bug} aria-checked={colour?.id === c.id} className={colour?.id === c.id ? "on" : ""} style={{ background: c.hex }} onClick={() => setPropsByType((all) => {
+          <button key={c.id} title={c.name} role="radio" aria-checked={colour?.id === c.id} className={colour?.id === c.id ? "on" : ""} style={{ background: c.hex }} onClick={() => setPropsByType((all) => {
               const next = { ...all, [type]: { ...all[type], colour: c.id } };
-              return ownColour(type) ? next : followColour(next, c.id);
+              return followColour(next, c.id);
             })} />
         ))}
       </div>

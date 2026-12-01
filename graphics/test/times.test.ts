@@ -76,7 +76,7 @@ describe("older graphics keep their times", () => {
     assert.deepEqual(keys("chart", { grow: "oneByOne", charts: [{ chartType: "bar" }], revealTimes: [1, 2] }), ["chart:0:bar:0", "chart:0:bar:1"]);
     assert.deepEqual(keys("chart", { charts: [{ chartType: "pie" }], revealTimes: [1, 2] }), ["chart:0"]);
     for (const t of ["quote", "framed", "kinetic"] as const) assert.deepEqual(keys(t, { revealTimes: [2] }), ["start"]);
-    assert.equal(markKeys("logo", {}), null);
+    assert.equal(markKeys("custom", {}), null);
   });
 
   test("converting twice changes nothing more", () => {
@@ -218,8 +218,8 @@ describe("Resolve markers for extras (16 Nov 2026)", () => {
   });
 
   test("on a graphic with nothing else to time, extras take all the markers", () => {
-    const props = { durationInSeconds: 5, logos: "online", extras: [box("a")] };
-    const t = markerTargets("logo", props)!;
+    const props = { durationInSeconds: 5, code: "x", extras: [box("a")] };
+    const t = markerTargets("custom", props)!;
     assert.deepEqual(t.groups.map((g) => g.label), ["Extras"]);
     const { patch } = t.plan([[mark(4)]], null);
     assert.equal(patch.itemTimes["extra:a"].at, 4);

@@ -13,6 +13,8 @@ import { activeColours, bgImageUrl, colourById, darkInk, inkOf, wrapText } from 
 import { paletteById, normaliseHex } from "../src/mgm/colours";
 import { SHAPE_LABEL, shapePath, wordsInset } from "../src/mgm/shapes";
 import { newId } from "./api";
+import { brandLogoView, isBrandLogoSrc } from "../src/mgm/logos";
+import { onWhite } from "../src/mgm/shared";
 
 // The frame's width at 1080p: the picture's, or a side panel's. Each way in (the prompt, the
 // picture, reading a plan) sets it from the graphic first.
@@ -226,7 +228,9 @@ export const labelledPicture = async (p: RebuiltProps): Promise<Blob> => {
       g.shadowOffsetY = 10;
     }
     if (q.kind === "picture" && q.src) {
-      const loaded = await loadImage(q.src);
+      // The brand's logo: its file for the colour, cut to its drawn area.
+      const logo = isBrandLogoSrc(q.src) ? brandLogoView(q.src, onWhite(p.colour)) : null;
+      const loaded = await loadImage(logo?.url ?? q.src);
       // In one colour: drawn onto a canvas of its own, then filled with the colour where it's drawn.
       const tint = pieceTint(q, p.colour);
       let img: CanvasImageSource | null = loaded;
@@ -247,7 +251,7 @@ export const labelledPicture = async (p: RebuiltProps): Promise<Blob> => {
           g.scale(-1, 1);
           g.translate(-x, -y);
         }
-        const k = q.crop;
+        const k = logo?.crop ?? q.crop;
         if (k && loaded.naturalWidth) {
           const nw = img === loaded ? loaded.naturalWidth : (img as HTMLCanvasElement).width;
           const nh = img === loaded ? loaded.naturalHeight : (img as HTMLCanvasElement).height;

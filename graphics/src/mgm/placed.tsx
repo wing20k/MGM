@@ -17,7 +17,6 @@ export const placeable = (type: string, p: Record<string, any>): boolean => {
   if (type === "quote" || type === "stats") return p.layout === "box" || ((p.layout ?? "full") === "full" && p.backdrop === "footage");
   // Charts, tables, timelines, flowcharts and era timelines full screen straight over footage (27 Nov 2026 for all but charts).
   if (type === "chart" || type === "table" || type === "timeline" || type === "flowchart" || type === "eras") return p.layout !== "panel" && p.backdrop === "footage";
-  if (type === "logo") return p.place === "corner";
   if (type === "custom") return !!p.freeRein && p.backdrop === "footage" && !p.noCard;
   return false;
 };

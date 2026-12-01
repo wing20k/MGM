@@ -20,7 +20,6 @@ import { Flowchart, flowSteps } from "./flowchart";
 import { Eras } from "./eras";
 import { Carousel, carouselPlan, type CarouselProps } from "./carousel";
 import { MAX_PICTURES, Pictures } from "./pictures";
-import { Logo } from "./logo";
 import { Rebuilt } from "./rebuilt";
 import { Custom } from "./custom";
 import { GRAPHIC_KINDS, type GraphicType, isOverlay } from "./graphicTypes.mjs";
@@ -378,24 +377,6 @@ export const GRAPHICS: Record<
       animation: "inOut",
     },
   },
-  // Starts centred on a solid white background with the active brand's primary logo.
-  logo: {
-    label: "Logo",
-    ...GRAPHIC_KINDS.logo,
-    component: withExtras("logo", withPlace("logo", Logo)),
-    defaults: {
-      ...common,
-      durationInSeconds: 5,
-      colour: "white",
-      backgroundStyle: "solid",
-      logos: "primary",
-      logoColours: "full",
-      webAddress: "",
-      addressDelay: 0.5,
-      fadeSeconds: 1,
-      animation: "inOut",
-    },
-  },
   rebuilt: {
     label: "Slide Rebuilder",
     ...GRAPHIC_KINDS.rebuilt,
@@ -584,10 +565,6 @@ export const PAGE_RULES: Record<GraphicType, PageRules> = {
     empty: NO_PICTURE,
     background: overFootage,
   }),
-  logo: page({
-    name: (p) => `${p.place === "corner" ? "bug " : ""}${p.logos === "both" ? (p.place === "corner" ? "secondary" : "primary and secondary") : p.logos === "secondary" || p.logos === "online" ? "secondary" : "primary"}`,
-    background: (p) => p.place !== "corner",
-  }),
   rebuilt: page({ name: (p) => p.pieces?.find((q: { role?: string }) => q.role === "title")?.text || p.pieces?.[0]?.name || "slide", drop: "Drop a .pptx to rebuild one of its slides, or pictures to add as pieces", background: (p) => p.layout === "panel" || overFootage(p) }),
   custom: page({ name: (p) => said2(p.title) || said2(p.description) || "custom", drop: "Nothing to drop here: add its pictures and photos in the form", background: overFootage }),
 };
@@ -617,7 +594,6 @@ const CONTENT_KEYS: Record<GraphicType, string[]> = {
   flowchart: ["extras", "itemTimes", "title", "steps"],
   carousel: ["extras", "itemTimes", "title", "images", "crops", "captions", "imageTimes", "callouts", "looks"],
   pictures: ["extras", "itemTimes", "title", "pictures", "crops", "captions", "looks"],
-  logo: ["extras", "itemTimes", "webAddress"],
   rebuilt: ["extras", "itemTimes", "pieces", "steps", "aspect", "slideImage", "notes", "leftOut"],
   custom: ["extras", "itemTimes", "title", "description", "code", "pictures", "photos", "codeSettings"],
 };
@@ -715,7 +691,6 @@ export const hasContent = (type: GraphicType, p: Record<string, any>): boolean =
   if (type === "eras")
     return (p.eras ?? []).some((e: Record<string, any>) => said(e.range) || said(e.name) || (e.events ?? []).some((v: Record<string, any>) => said(v.date) || said(v.label)));
   if (type === "pictures") return !!p.pictures?.length;
-  if (type === "logo") return true; // the logo is the content
   if (type === "rebuilt") return !!p.pieces?.length;
   if (type === "custom") return !!String(p.code ?? "").trim();
   return !!p.images?.length;

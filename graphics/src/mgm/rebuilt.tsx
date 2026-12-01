@@ -13,6 +13,8 @@ import React from "react";
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
 import { type Beat, itemAt, outBeat, short, useBeats } from "./beats";
 import { type PathCmd, shapePath, type ShapeId, wordsInset } from "./shapes";
+import { BrandLogoPicture } from "./brandLogoPicture";
+import { isBrandLogoSrc } from "./logos";
 import { TintFilters, tintUrl } from "./pictureLook";
 import { BrandFill, type CommonProps, cropView, EASE_IN, EASE_IN_OUT, EASE_OUT, EASE_POP, fitText, FONT_SANS, FONT_SERIF, inkOf, moves, onWhite, type Animation } from "./shared";
 
@@ -613,6 +615,12 @@ const PieceView: React.FC<{ piece: Piece; st: State; extra: Extra; u: number; p:
     );
   }
   if (!piece.src) return null;
+  if (isBrandLogoSrc(piece.src))
+    return (
+      <div style={outer}>
+        <BrandLogoPicture src={piece.src} colour={p.colour} assetBase={p.assetBase} style={{ transform: piece.flip ? "scaleX(-1)" : undefined, filter: ink }} />
+      </div>
+    );
   return (
     <div style={outer}>
       <Img

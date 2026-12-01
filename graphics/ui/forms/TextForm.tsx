@@ -1,9 +1,10 @@
-import React, { useState } from "react";
-import { framedSeconds, type FramedProps, isKineticStyle, type TextItem, type TextKind } from "../../src/mgm/framed";
+import React, { useEffect, useState } from "react";
+import { primaryFontFamily, useActiveBrand } from "../../src/brand";
+import { defaultStackPace, framedSeconds, type FramedProps, isKineticStyle, type TextItem, type TextKind } from "../../src/mgm/framed";
 import { defaultKineticPace, hasWordTimes, type KineticProps, type Mark, kineticSeconds, MAX_STATEMENTS } from "../../src/mgm/kinetic";
 import { renumberItems, setMarks } from "../../src/mgm/beats";
 import { closeTo, PALETTES } from "../../src/mgm/colours";
-import { BRAND_BLACK, colourById } from "../../src/mgm/shared";
+import { colourById, darkInk, fontSans } from "../../src/mgm/shared";
 import { upload } from "../api";
 import { MarkerTimes } from "../ResolveMarkers";
 import { SaidWordsButton } from "../SaidWords";
@@ -17,9 +18,42 @@ type Line = { i: number; text: string; wait?: number | null; at?: number | null 
 // A style that suits each kind, when it's still on the first one.
 const KIND_STYLE: Record<string, string> = { keyTerm: "side", question: "box", section: "split" };
 
+// Checks whether the active sans font has a real Black/Heavy weight (900) distinct from Bold (700),
+// cached per resolved font stack once document fonts are loaded.
+const heavyWeightCache = new Map<string, boolean>();
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+const hasHeavyWeight = (family: string): boolean => {
+  if (typeof document === "undefined") return true;
+  const loaded = !document.fonts || document.fonts.status === "loaded";
+  if (loaded && heavyWeightCache.has(family)) return heavyWeightCache.get(family)!;
+  if (measureCtx === undefined) measureCtx = document.createElement("canvas").getContext("2d");
+  if (!measureCtx) return true;
+  const sample = "FOR JOB ROLES 0123";
+  measureCtx.font = `900 100px ${family}`;
+  const w900 = measureCtx.measureText(sample).width;
+  measureCtx.font = `700 100px ${family}`;
+  const w700 = measureCtx.measureText(sample).width;
+  const hasBlack = Math.abs(w900 - w700) >= 0.5;
+  if (loaded) heavyWeightCache.set(family, hasBlack);
+  return hasBlack;
+};
+
 export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ props, set, onPptx }) => {
+  const activeBrand = useActiveBrand();
+  const [, setFontsTick] = useState(0);
+  useEffect(() => {
+    if (typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded") return;
+    let alive = true;
+    void document.fonts.ready.then(() => alive && setFontsTick((n) => n + 1));
+    return () => {
+      alive = false;
+    };
+  }, [activeBrand, props.fontOverride]);
   const style: string = props.style ?? "corners";
+  const stack = style === "stack";
   const kineticStyle = isKineticStyle(style);
+  const activeSans = fontSans();
+  const missingHeavy = stack && !hasHeavyWeight(activeSans);
   const kind: TextKind = kineticStyle ? "statement" : (props.kind ?? "statement");
   const statement = kind === "statement";
   const more: TextItem[] = props.more ?? [];
@@ -44,7 +78,7 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
   const addLine = () => set({ more: [...marked(), { text: "", kind }] });
   const remove = (i: number) => {
     const to = without(i);
-    const itemTimes = renumberItems(renumberItems(renumberItems(props.itemTimes, "say", to), "mark", to), "kin", to);
+    const itemTimes = renumberItems(renumberItems(renumberItems(renumberItems(props.itemTimes, "say", to), "mark", to), "kin", to), "stack", to);
     // Kinetic styles start the first statement at the marker (`start`), so the next one's own start goes there.
     // The other styles' marker is when the frame starts, which stays.
     const first = kineticStyle && typeof more[0]?.at === "number" ? setMarks(itemTimes, () => "start", [more[0].at], "start") : itemTimes;
@@ -58,9 +92,9 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
   const brand = props.backdrop === "brand";
   // On the brand background in White, what's white elsewhere is black.
   const black = brand && props.colour === "white";
-  const mark: Mark = props.mark ?? "bold";
-  const markLabel = mark === "underline" ? "Underline" : mark === "bold" ? "Bold" : "Highlight";
-  const starTip = `Put *stars* round a word or words to ${mark === "bold" ? "make them bold" : `${mark} them`}.`;
+  const mark: Mark = props.mark ?? (stack ? "outline" : "bold");
+  const markLabel = mark === "underline" ? "Underline" : mark === "bold" ? "Bold" : mark === "outline" ? "Hollow" : "Highlight";
+  const starTip = `Put *stars* round a word or words to ${mark === "outline" ? "make them hollow letters" : mark === "bold" ? "make them bold" : `${mark} them`}.`;
   const importButton = (
     <span className="label-tools">
       {statement && <SaidWordsButton props={props} set={set} />}
@@ -101,7 +135,15 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
                     <label>Kind</label>
           <Segmented value={kind} options={TEXT_KINDS} onChange={(v) => setKind(v as TextKind)} />
           <label>Style</label>
-          <select value={style} onChange={(e) => set({ style: e.target.value, pace: undefined, itemTimes: null })}>
+          <select
+            value={style}
+            onChange={(e) => {
+              const next = e.target.value;
+              // Choosing Stack switches a default Bold mark to Hollow so starred words come out outlined.
+              const markPatch = next === "stack" && (props.mark ?? "bold") === "bold" ? { mark: "outline" } : {};
+              set({ style: next, pace: undefined, itemTimes: null, ...markPatch });
+            }}
+          >
             <optgroup label="With a shape">
               <option value="corners">Corners</option>
               <option value="box">Full box</option>
@@ -114,6 +156,7 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
               <option value="plain">Plain</option>
               <option value="focus">Focus in</option>
               <option value="typewriter">Typewriter</option>
+              <option value="stack">Stack</option>
             </optgroup>
             {statement && (
               <optgroup label="Word by word">
@@ -123,6 +166,11 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
               </optgroup>
             )}
           </select>
+          {missingHeavy && (
+            <p className="hint warn">
+              The current font ({primaryFontFamily(activeSans) || "default"}) doesn't have an Extra Bold / Black weight (900), so Stack falls back to Bold. Pick a heavier font in Stage › Font or Settings › Brands for the chunky look.
+            </p>
+          )}
           {kineticStyle && (
             <>
               <label>Text</label>
@@ -218,7 +266,7 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
               </>
             )}
             <EdgeControls props={props} set={set} title="Round the words and any lines, so they show up over bright or busy footage. The tag and bar have their own boxes, so they don't need it." />
-            <MarkControls props={props} set={set} dflt="bold" bg={brand || kineticStyle ? colourById(props.colour).hex : undefined} black={black} />
+            <MarkControls props={props} set={set} dflt={stack ? "outline" : "bold"} bg={brand || kineticStyle ? colourById(props.colour).hex : undefined} black={black} />
             {second && (
               <>
                 <label>Tag colour</label>
@@ -230,7 +278,7 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
               </>
             )}
           </Group>
-          {brand && closeTo(props.textColour ?? (black ? BRAND_BLACK : "#FFFFFF"), colourById(props.colour).hex) && <p className="hint warn">This colour is close to the background, so it may not show. Check it in Resolve.</p>}
+          {brand && closeTo(props.textColour ?? (black ? darkInk() : "#FFFFFF"), colourById(props.colour).hex) && <p className="hint warn">This colour is close to the background, so it may not show. Check it in Resolve.</p>}
         </>
       }
       timing={
@@ -245,7 +293,7 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
           <Animation props={props} set={set} />
           {kineticStyle && !timedWords && (
             <Slider
-              label={style === "words" ? "Time between words" : style === "slam" ? "Time between lines" : mark === "bold" ? "Time between bold words" : `Time between ${mark}s`}
+              label={style === "words" ? "Time between words" : style === "slam" ? "Time between lines" : mark === "bold" ? "Time between bold words" : mark === "outline" ? "Time between hollow words" : `Time between ${mark}s`}
               value={props.pace ?? defaultKineticPace(style as KineticProps["style"])}
               min={style === "words" ? 0.05 : 0.2}
               max={style === "words" ? 0.8 : 2}
@@ -266,7 +314,7 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
               {(props.wordsAtOnce ?? 0) > 0 && (
                 <>
                   <Slider label="About this many at a time" value={props.wordsAtOnce} min={2} max={10} step={1} fmt={(v) => `${v} words`} onChange={(v) => set({ wordsAtOnce: v })} />
-                  <p className="hint">On one line along the bottom, as subtitles: each run comes in as it's said and the next replaces it, breaking early at a comma, full stop or pause. Starred words are bold.</p>
+                  <p className="hint">On one line along the bottom, as subtitles: each run comes in as it's said and the next replaces it, breaking early at a comma, full stop or pause. Starred words are {mark === "outline" ? "hollow" : "bold"}.</p>
                 </>
               )}
               <label>Words to come</label>
@@ -278,6 +326,26 @@ export const TextForm: React.FC<FormProps & { onPptx: (f: File) => void }> = ({ 
             </>
           )}
           {style === "typewriter" && <Slider label="Time per letter" value={props.pace ?? 0.045} min={0.01} max={0.2} step={0.005} fmt={(v) => `${v.toFixed(3)}s`} onChange={(v) => set({ pace: v })} />}
+          {stack && (
+            <>
+              <label>Lines come in</label>
+              <Segmented
+                value={props.stackMove ?? "up"}
+                options={[["up", "Rise up"], ["left", "Draw from left"], ["right", "Draw from right"]]}
+                onChange={(v) => set({ stackMove: v === "up" ? undefined : v })}
+              />
+              <Slider
+                label="Time between lines"
+                value={props.pace ?? defaultStackPace(Math.max(1, (props.text ?? "").split("\n").filter((l: string) => l.trim()).length))}
+                min={0}
+                max={1.5}
+                step={0.05}
+                fmt={(v) => (v === 0 ? "All together" : secs(v))}
+                onChange={(v) => set({ pace: v })}
+              />
+              <p className="hint">You can also drag individual lines on the timeline below the preview to sync them to speech.</p>
+            </>
+          )}
           {second && <Slider label="Second line after the words" value={props.barDelay ?? 0.9} min={0} max={5} step={0.1} fmt={secs} onChange={(v) => set({ barDelay: v })} />}
           {hasDetail && (
             <Slider label={kind === "keyTerm" ? "Definition after the term" : "Answer after the question"} value={props.detailDelay ?? (kind === "question" ? 3 : 0.4)} min={0} max={20} step={0.1} fmt={secs} onChange={(v) => set({ detailDelay: v })} />

@@ -1,6 +1,6 @@
 // Pieces several graphics' forms share: layout, animation, colours, waits.
 import React, { useState } from "react";
-import { BRAND_BLACK } from "../../src/mgm/shared";
+import { darkInk } from "../../src/mgm/shared";
 import { type ChartSpec } from "../../src/mgm/chart";
 import { type Mark } from "../../src/mgm/kinetic";
 import { type ChartColours, closeTo, itemColour, PALETTES } from "../../src/mgm/colours";
@@ -130,11 +130,11 @@ export const MarkControls: React.FC<FormProps & { dflt: Mark; bg?: string; black
   return (
     <>
       <label>Starred words</label>
-      <Segmented value={mark} options={[["bold", "Bold"], ["highlight", "Highlight"], ["underline", "Underline"]]} onChange={(v) => set({ mark: v })} />
-      <label>{mark === "bold" ? "Word" : mark === "underline" ? "Underline" : "Highlight"} colour</label>
+      <Segmented value={mark} options={[["bold", "Bold"], ["outline", "Hollow"], ["highlight", "Highlight"], ["underline", "Underline"]]} onChange={(v) => set({ mark: v })} />
+      <label>{mark === "bold" || mark === "outline" ? "Word" : mark === "underline" ? "Underline" : "Highlight"} colour</label>
       <Segmented value={props.markColour ? "one" : "white"} options={[["white", black ? "Black" : "White"], ["one", "A colour"]]} onChange={(v) => set({ markColour: v === "one" ? PALETTES[0].colours[0] : null })} />
       {props.markColour && <ColourPicker value={props.markColour} onChange={(c) => set({ markColour: c })} />}
-      {bg && closeTo(props.markColour ?? (black ? BRAND_BLACK : "#FFFFFF"), bg) && <p className="hint warn">This colour is close to the background, so it may not show. Check it in Resolve.</p>}
+      {bg && closeTo(props.markColour ?? (black ? darkInk() : "#FFFFFF"), bg) && <p className="hint warn">This colour is close to the background, so it may not show. Check it in Resolve.</p>}
     </>
   );
 };

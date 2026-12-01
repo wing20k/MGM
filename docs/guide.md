@@ -2,9 +2,9 @@
 
 ## Interface Overview
 
-- **Top bar:** Access **Templates…**, **Save as template…**, **Team graphics…** (when a Team Folder is set), **Recent decks…**, and the **Brand switcher** (when 2+ brands exist) on the left; **Undo/Redo**, **Clear**, **Show example**, the **Exports** drawer, the **Settings** cog (`⚙`), and **Quit** on the right.
+- **Top bar:** Access **Templates…**, **Save as template…**, **Team graphics…** (when a Team Folder is set), and **Recent decks…** on the left; **Undo/Redo**, **Clear**, **Show example**, the **Exports** drawer, the **Settings** cog (`⚙`), and **Quit** on the right.
 - **Type bar:** Choose from 18 graphic types grouped by **Words**, **Data**, **Pictures**, and **Brand**.
-- **Pinned Stage Card (top left):** Always visible — pick your brand colour swatch, background style (**Subtle gradient**, **Solid colour**, or **Custom image**), optional watermark toggle, duration, text size, and layout/style/width options.
+- **Pinned Stage Card (top left):** Always visible — switch Brand Profile (when 2+ brands exist), pick your brand colour swatch, background style (**Subtle gradient**, **Solid colour**, or any configured custom background set), optional watermark toggle, duration, text size, font override, and layout/style/width options.
 - **Form Tabs (`Content · Timing · Extras`):**
   - **Content:** Words, data, slides, images, and maps.
   - **Timing:** Entrance/exit animations, stagger, and beat timings (or drag beats directly on the timeline under the preview).
@@ -22,6 +22,13 @@
 | **Save still** | Full-size PNG (transparent on overlays) | Static lower thirds, corner bugs, thumbnails, or reference frames |
 
 Exports never overwrite existing files: each export increments `_v01`, `_v02`, `_v03` automatically.
+
+## Text Graphic (Stack & Hollow)
+
+The **Text** graphic supports framed shapes, clean words-only entrances, and word-by-word kinetic styles over footage or on a brand background.
+
+- **Hollow mark (`*starred words*`):** Under **Colours and edge › Starred words**, choose **Hollow** (stored as `"outline"`, named **Hollow** so it isn't confused with the **Outline** text edge) to render starred words as outlined transparent letters. Over footage, edges and soft shadows are applied with `drop-shadow(...)` so hollow interiors stay clear. Works across standard Text styles, timed mark wipes, and word-by-word / a-few-at-a-time subtitles.
+- **Stack style:** Under **Style › Words only**, choose **Stack** for tightly stacked heavy capitals (`weight 900`, `line-height 0.92`, `1.3×` scale) that reveal line-by-line through per-line masks — either **Rise up** (default), **Draw from left**, or **Draw from right** — with an adjustable **Time between lines** slider on the **Timing** tab and draggable per-line beats on the timeline. Choosing **Stack** automatically switches a default **Bold** mark to **Hollow** so starred words appear as outlined capitals. Because Stack relies on a heavy/Black font weight (`900`), the form checks the active font and warns if it lacks a `900` weight and falls back to Bold.
 
 ## Importing Decks (`.pptx`, `.key`, `.pdf`)
 

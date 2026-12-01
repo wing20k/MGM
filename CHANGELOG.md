@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Text** *Stack* style (tightly stacked heavy capitals with staggered per-line masked rises and automatic heavy-weight font check) and *Hollow* mark for starred words (transparent outlined letters with drop-shadow edge support over footage)
 - Five **Lower third** styles (*Accent bar*, *Two-tone* with matched-width plates, *Modern card*, *Editorial line*, and classic *Solid block*) plus Left/Right alignment
 - **Side panel** *No panel (over footage)* mode for floating bullets directly over video with configurable text edge/shadow
 - Fresh neutral default studio colour palette (**Midnight, Ocean, Emerald, Terracotta, Ochre, Indigo, Berry, Graphite, Sand, Black, White**)

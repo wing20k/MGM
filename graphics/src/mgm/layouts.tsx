@@ -59,7 +59,7 @@ export const LayoutFrame: React.FC<CommonProps & LayoutProps & { noFill?: boolea
   useBeats(outBeat(durationInFrames, fps, p.animation));
   // No background at all when it's going over footage.
   const fill = p.noFill || p.footage ? null : (
-    <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} />
+    <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={p.showWatermark} />
   );
 
   if (layout === "panel") {

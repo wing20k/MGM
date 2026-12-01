@@ -5,8 +5,8 @@ import React from "react";
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine";
 import { getActiveBrand, type BrandLogoSlot, useBrand } from "../brand";
 import { type Beat, itemAt, itemBeat, itemLeft, outBeat, short, useBeats } from "./beats";
-import { logoAspect, logoUrl, pickBrandLogo } from "./logos";
-import { type Animation, BrandFill, type CommonProps, EASE_IN_OUT, fontSans, fontSerif, hasIn, hasOut, inkOf, onWhite } from "./shared";
+import { logoAspect, logoUrl, pickBrandBug, pickBrandLogoForMode } from "./logos";
+import { type Animation, BrandFill, type CommonProps, darkInk, EASE_IN_OUT, fontSans, fontSerif, hasIn, hasOut, inkOf, onWhite } from "./shared";
 
 export type LogoProps = CommonProps & {
   logos?: "primary" | "secondary" | "both";
@@ -54,34 +54,33 @@ export const logoPlan = (p: LogoProps) => {
   const light = onWhite(p.colour);
   const ink = inkOf(p.colour);
   const mono = p.logoColours === "mono";
-  const monoFilter = mono ? (light ? "brightness(0)" : "brightness(0) invert(1)") : undefined;
   const which = p.logos ?? "primary";
 
   const placed: Placed[] = [];
   let addressTop = 760;
 
   if (which === "both") {
-    const a = pickBrandLogo(brand, "primary", light);
-    const b = pickBrandLogo(brand, "secondary", light);
+    const a = pickBrandLogoForMode(brand, "primary", light, mono);
+    const b = pickBrandLogoForMode(brand, "secondary", light, mono);
     if (a) {
-      const sz = fitInside(a, 1000, PAIRED_TOP_H);
+      const sz = fitInside(a.slot, 1000, PAIRED_TOP_H);
       const top = b ? 270 : (1080 - sz.h) / 2;
-      placed.push({ f: a, x: (1920 - sz.w) / 2, y: top, ...sz, filter: monoFilter });
+      placed.push({ f: a.slot, x: (1920 - sz.w) / 2, y: top, ...sz, filter: a.filter });
       addressTop = top + sz.h + ADDRESS_GAP;
     }
     if (b) {
-      const sz = fitInside(b, 760, PAIRED_BOT_H);
+      const sz = fitInside(b.slot, 760, PAIRED_BOT_H);
       const top = a ? 860 - sz.h / 2 : (1080 - sz.h) / 2;
-      placed.push({ f: b, x: (1920 - sz.w) / 2, y: top, ...sz, filter: monoFilter });
+      placed.push({ f: b.slot, x: (1920 - sz.w) / 2, y: top, ...sz, filter: b.filter });
       if (!a) addressTop = top + sz.h + ADDRESS_GAP;
     }
   } else {
     const slot = which === "secondary" ? "secondary" : "primary";
-    const f = pickBrandLogo(brand, slot, light) ?? pickBrandLogo(brand, "primary", light);
-    if (f) {
-      const sz = fitInside(f, 1180, slot === "secondary" ? SECONDARY_H : PRIMARY_H);
+    const picked = pickBrandLogoForMode(brand, slot, light, mono) ?? pickBrandLogoForMode(brand, "primary", light, mono);
+    if (picked) {
+      const sz = fitInside(picked.slot, 1180, slot === "secondary" ? SECONDARY_H : PRIMARY_H);
       const top = (1080 - sz.h) / 2;
-      placed.push({ f, x: (1920 - sz.w) / 2, y: top, ...sz, filter: monoFilter });
+      placed.push({ f: picked.slot, x: (1920 - sz.w) / 2, y: top, ...sz, filter: picked.filter });
       addressTop = top + sz.h + ADDRESS_GAP;
     }
   }
@@ -90,15 +89,14 @@ export const logoPlan = (p: LogoProps) => {
 
 const bugPlan = (p: LogoProps, brand: ReturnType<typeof getActiveBrand>) => {
   const ink = p.bugInk ?? "white";
-  const f = pickBrandLogo(brand, "bug", ink === "black");
-  const filter = ink === "white" ? "brightness(0) invert(1)" : ink === "black" ? "brightness(0)" : undefined;
-  if (!f) return { placed: [] as Placed[], addressTop: 0, ink: "#ffffff" };
+  const picked = pickBrandBug(brand, ink);
+  if (!picked) return { placed: [] as Placed[], addressTop: 0, ink: "#ffffff" };
   const w = p.bugWidth ?? 200;
-  const h = w / logoAspect(f);
+  const h = w / logoAspect(picked.slot);
   const corner = p.corner ?? "bottomRight";
   const x = corner.endsWith("Left") ? BUG_MARGIN : 1920 - BUG_MARGIN - w;
   const y = corner.startsWith("top") ? BUG_MARGIN : 1080 - BUG_MARGIN - h;
-  return { placed: [{ f, x, y, w, h, filter }] as Placed[], addressTop: 0, ink: "#ffffff" };
+  return { placed: [{ f: picked.slot, x, y, w, h, filter: picked.filter }] as Placed[], addressTop: 0, ink: "#ffffff" };
 };
 
 const LogoImg: React.FC<{ at: Placed; u: number; assetBase: string }> = ({ at, u, assetBase }) => {
@@ -210,7 +208,7 @@ export const Logo: React.FC<LogoProps> = (p) => {
     ...(address ? [{ at: addressAt, naturalAt: p.addressDelay ?? 0.5, doneAt: addressAt + fade, label: short(`Web address: ${address}`), kind: "note", ...itemBeat(p.itemTimes, ADDRESS_KEY) } as Beat] : []),
     ...outBeat(durationInFrames, fps, p.animation, fade),
   ]);
-  const bugPlaceholderInk = p.bugInk === "black" ? "#1C1E21" : "#FFFFFF";
+  const bugPlaceholderInk = p.bugInk === "black" ? darkInk() : "#FFFFFF";
   return (
     <AbsoluteFill>
       {!bug && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={p.showWatermark} />}

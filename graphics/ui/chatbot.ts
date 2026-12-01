@@ -9,7 +9,7 @@
 // the app keeps fractions of the frame. Places next to a piece name it, so the plan still
 // works after the layout changes.
 import { frameWidth, MOVE_IDS, MOVES, type MoveId, type Piece, pieceText, pieceTint, type RebuiltProps, SIDES, sharedSizes, type Side, type Step, type Target, type Where, stepAt } from "../src/mgm/rebuilt";
-import { activeColours, bgImageUrl, BRAND_BLACK, colourById, wrapText } from "../src/mgm/shared";
+import { activeColours, bgImageUrl, colourById, darkInk, inkOf, wrapText } from "../src/mgm/shared";
 import { paletteById, normaliseHex } from "../src/mgm/colours";
 import { SHAPE_LABEL, shapePath, wordsInset } from "../src/mgm/shapes";
 import { newId } from "./api";
@@ -166,7 +166,7 @@ const ADD_SHAPES = ["rect", "roundRect", "ellipse", "rightArrow", "leftArrow", "
 const brandColours = (p: RebuiltProps) => {
   const pal = paletteById("brand").colours;
   return (
-    [...activeColours().filter((c) => pal.includes(c.hex)).map((c) => `${c.name} ${c.hex}`), "white #FFFFFF", "black #1C1E21"].join(", ") +
+    [...activeColours().filter((c) => pal.includes(c.hex)).map((c) => `${c.name} ${c.hex}`), "white #FFFFFF", `black ${darkInk()}`].join(", ") +
     (p.backdrop === "footage" ? " (it goes over video footage, with no background)" : ` (the background is ${colourById(p.colour).name}, so don't use that for something on it)`)
   );
 };
@@ -204,14 +204,14 @@ export const labelledPicture = async (p: RebuiltProps): Promise<Blob> => {
   const behind = !panel && p.backdrop === "footage" ? FOOTAGE_GREY : colourById(p.colour).hex;
   g.fillStyle = behind;
   g.fillRect(0, 0, W, H);
-  if ((panel || p.backdrop !== "footage") && p.backgroundStyle === "custom") {
+  if ((panel || p.backdrop !== "footage") && p.backgroundStyle !== "solid") {
     const bgUrl = bgImageUrl("", p.colour, p.backgroundStyle);
     const bg = bgUrl ? await loadImage(bgUrl) : null;
     if (bg) g.drawImage(bg, W - 1920, 0, 1920, H);
   }
   const later = (q: Piece) => comesInLater(p, q);
   const capOf = sharedSizes(pieces, 1, p.textScale ?? 1, p.colour);
-  const ink = p.colour === "white" ? "#231F20" : "#FFFFFF";
+  const ink = inkOf(p.colour);
   const drawPiece = async (q: Piece, x: number, y: number, w: number, h: number, alpha: number) => {
     g.save();
     g.globalAlpha = alpha;
@@ -437,7 +437,7 @@ export const readPlan = (text: string, p: RebuiltProps): ReadPlan => {
     const w = String(v).trim().toLowerCase();
     if (own && (w === "own" || w === "none" || w === "original")) return null;
     if (w === "white") return "#FFFFFF";
-    if (w === "black") return BRAND_BLACK;
+    if (w === "black") return darkInk();
     const hex = normaliseHex(String(v));
     if (hex) return hex;
     out.problems.push(`${label}: "${String(v)}" isn't a colour. Use a hex code like "#007DC5", "white" or "black".`);

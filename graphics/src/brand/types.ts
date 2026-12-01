@@ -31,11 +31,20 @@ export type BrandLogoSlot = {
   box: { l: number; t: number; w: number; h: number };
 };
 
+export type BrandBackgroundSet = {
+  id: string;
+  name: string;
+  /** Optional custom background image URLs keyed by colour id, or "_default" for all colours. */
+  images: Record<string, string>;
+};
+
 export type BrandProfile = {
   id: string;
   name: string;
   scope?: "builtin" | "local" | "team";
   colours: BrandColour[];
+  /** Dark text/line colour drawn on White and other light backgrounds (defaults to #1C1E21). */
+  darkInk?: string;
   fonts: {
     sans: string;
     serif: string;
@@ -49,17 +58,30 @@ export type BrandProfile = {
     allowedFonts?: string[];
   };
   backgrounds: {
-    defaultStyle: "gradient" | "solid" | "custom";
+    /** Default background style: "gradient", "solid", "custom", or "custom:<set-id>". */
+    defaultStyle: string;
     watermark?: BrandWatermark | null;
-    /** Optional custom background image URLs keyed by colour id, or "_default" for all colours. */
+    /** Named custom background sets (each with a default image and/or per-colour images). */
+    customSets?: BrandBackgroundSet[];
+    /** Legacy single custom background image map keyed by colour id or "_default". */
     custom?: Record<string, string>;
   };
   logos: {
+    /** Full-colour or dark-text primary logo for light backgrounds (White, Sand, etc.). */
     primary?: BrandLogoSlot | null;
+    /** Light/white-text primary logo for dark backgrounds. */
     primaryLight?: BrandLogoSlot | null;
+    /** Optional dedicated monochrome dark primary logo for light backgrounds. */
+    primaryMono?: BrandLogoSlot | null;
+    /** Optional dedicated monochrome white primary logo for dark backgrounds. */
+    primaryMonoLight?: BrandLogoSlot | null;
+    /** Secondary logo for light backgrounds. */
     secondary?: BrandLogoSlot | null;
+    /** Light/white secondary logo for dark backgrounds. */
     secondaryLight?: BrandLogoSlot | null;
+    /** Dark corner bug for light backgrounds / black bug mode. */
     bug?: BrandLogoSlot | null;
+    /** Light/white corner bug for dark backgrounds / white bug mode. */
     bugLight?: BrandLogoSlot | null;
   };
   supportContact?: string;

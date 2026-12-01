@@ -7,17 +7,20 @@ Motion Graphics Maker ships with a clean **Default Neutral** palette and open-so
 1. Click the **Settings** cog (`⚙`) in the top-right bar and stay on the **Brands** section.
 2. Click **+ New brand profile** (or **Duplicate & edit** on Default Neutral).
 3. **Brand name & support contact:** Enter your institution or faculty name (e.g., *University of Example*). The optional support contact appears in the **Version › Copy debug info** menu so editors know who to contact for help.
-4. **Brand colours (up to 16 swatches):**
+4. **Brand colours (up to 16 swatches) & dark text colour:**
    - Pick each hex colour and give it a readable name.
    - Leave **Ink** on **Auto** to automatically choose white or dark text using WCAG contrast luminance, or force **White** / **Dark** per swatch.
+   - Optionally set your brand's **Dark text colour** (used for words, rules, and accents on White and other light backgrounds; defaults to `#1C1E21`).
 5. **Typography:**
-   - Keep the bundled **Source Sans 3** / **Source Serif 4**, type a font already installed on your team's Macs, or click **Upload font (.woff2 / .ttf / .otf)…** to embed licensed institutional font files right inside the Brand Profile.
-   - After uploading, click **Use as Sans** or **Use as Serif** next to the uploaded font.
+   - Choose your default Sans and Serif fonts from the bundled **Source Sans 3** / **Source Serif 4** or any font installed on your Mac, pin favourite fonts to the graphic Font picker, and optionally show all installed Mac fonts.
 6. **Backgrounds & optional watermark:**
-   - Choose your default background style (**Subtle gradient**, **Solid colour**, or **Custom image**).
-   - Optionally upload a **Custom background image** (PNG/JPEG/WebP) and/or a **Corner watermark** (transparent PNG/SVG with adjustable corner, width, and opacity). Editors can toggle the watermark on/off per graphic from the Stage card.
+   - Add one or more named **Custom background sets** (for example, a plain branded backdrop and an alternative patterned variant). Each set can use a single fallback image for all colours or per-colour images (use **Upload multiple…** to auto-match filenames like `bg-blue.png` to your colour swatches).
+   - Full-frame background images are anchored to the bottom-right corner inside side panels and pop-up boxes so corner artwork stays visible at full scale.
+   - Choose your **Default background style** (**Subtle gradient**, **Solid colour**, or any of your named custom background sets) — new graphics open on this background automatically.
+   - Optionally upload a **Corner watermark** (transparent PNG/SVG with adjustable corner, width, and opacity). Editors can toggle the watermark on/off per graphic from the Stage card.
 7. **Logos:**
-   - Upload transparent PNG or SVG files for **Primary**, **Secondary**, and **Corner bug** (plus optional light-background variants for use on White).
+   - Upload transparent PNG or SVG files for **Primary**, **Secondary**, and **Corner bug** — each with a variant **for light backgrounds** (dark text/artwork, used on White and light swatches) and a variant **for dark backgrounds** (white/light text/artwork, used on dark brand colours).
+   - Optionally upload dedicated **Primary monochrome** variants (dark for light backgrounds, white for dark backgrounds) so crests and multi-colour marks render as clean single-colour artwork when **Monochrome** is selected in the Logo graphic.
    - The app automatically measures the exact visible bounds of each logo so lockups and corner bugs align consistently.
 8. Click **Save & use**. Every graphic updates immediately.
 

@@ -1,5 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { brandFavoriteFonts, brandIncludesSystemFonts, BrandProvider, BUNDLED_FONTS, DEFAULT_BRAND, primaryFontFamily, setActiveBrand, type BrandProfile } from "../src/brand";
+import {
+  bgStyleForSet,
+  brandDefaultBackgroundStyle,
+  brandFavoriteFonts,
+  brandIncludesSystemFonts,
+  BrandProvider,
+  brandUsableBackgroundSets,
+  BUNDLED_FONTS,
+  DEFAULT_BRAND,
+  normalizeBackgroundStyle,
+  primaryFontFamily,
+  setActiveBrand,
+  type BrandProfile,
+} from "../src/brand";
 import { hasTimelineTimes, onlyMarks } from "../src/mgm/beats";
 import { applyLook, asText, contentOf, durationInFrames, examplesOf, GRAPHIC_TYPES, GRAPHICS, type GraphicType, hasContent, isOverlay, PAGE_RULES, showsExample, showsTextSize, suggestedName, upgradeProps, withContent } from "../src/mgm/registry";
 import type { Example } from "../src/mgm/examples.mjs";
@@ -32,13 +45,15 @@ import { EditInRebuilder } from "./EditInRebuilder";
 const COLOUR_KEY = "mgm-colour";
 const FONT_KEY = "mgm-font";
 const ownColour = (t: GraphicType) => t === "logo";
+const ownBackground = (t: GraphicType) => t === "logo" || t === "lowerThird";
 const currentColour = (): string => storage.get(COLOUR_KEY) ?? (GRAPHICS.sidePanel.defaults.colour as string);
 const currentFont = (): string | undefined => storage.get(FONT_KEY) || undefined;
 
-const startingProps = (t: GraphicType) =>
+const startingProps = (t: GraphicType, brand: BrandProfile = DEFAULT_BRAND) =>
   ({
     ...GRAPHICS[t].defaults,
     ...(ownColour(t) ? {} : { colour: currentColour() }),
+    ...(ownBackground(t) ? {} : { backgroundStyle: brandDefaultBackgroundStyle(brand) }),
     ...(currentFont() ? { fontOverride: currentFont() } : {}),
   }) as Props;
 
@@ -93,6 +108,25 @@ const fontAllowedByBrand = (brand: BrandProfile, font: string | undefined): bool
   return defaults.includes(font) || brandFavoriteFonts(brand).includes(font);
 };
 
+/** Applies the active brand's default background style to empty graphics and normalises invalid custom sets. */
+const followBrandBackground = (all: Record<GraphicType, Props>, brand: BrandProfile): Record<GraphicType, Props> => {
+  const def = brandDefaultBackgroundStyle(brand);
+  return Object.fromEntries(
+    GRAPHIC_TYPES.map((t) => {
+      const cur = all[t];
+      if (ownBackground(t)) return [t, cur];
+      if (!holdsWork(t, cur)) return [t, cur.backgroundStyle === def ? cur : { ...cur, backgroundStyle: def }];
+      const norm = normalizeBackgroundStyle(cur.backgroundStyle, brand);
+      return [t, norm === cur.backgroundStyle ? cur : { ...cur, backgroundStyle: norm }];
+    }),
+  ) as Record<GraphicType, Props>;
+};
+
+const brandBgSignature = (brand: BrandProfile): string =>
+  `${brand.scope ?? "builtin"}:${brand.id}:${brandDefaultBackgroundStyle(brand)}:${brandUsableBackgroundSets(brand)
+    .map((s) => s.id)
+    .join(",")}`;
+
 // The row of graphics, by what each one mostly shows.
 const TYPE_GROUPS: [string, GraphicType[]][] = [
   ["Words", ["sidePanel", "popupBox", "lowerThird", "quote", "framed", "callout"]],
@@ -130,6 +164,8 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [brands, setBrands] = useState<BrandProfile[]>([DEFAULT_BRAND]);
   const [activeBrand, setActiveBrandState] = useState<BrandProfile>(DEFAULT_BRAND);
+  const activeBrandRef = useRef<BrandProfile>(DEFAULT_BRAND);
+  const lastBrandBgSigRef = useRef<string>(brandBgSignature(DEFAULT_BRAND));
   const [systemFonts, setSystemFonts] = useState<string[]>([]);
   const [origins, setOrigins] = useState<Record<string, { by?: string; at?: string }>>({});
   const [config, setConfig] = useState<Config | null>(null);
@@ -197,9 +233,19 @@ export const App: React.FC = () => {
     setConfig(cfg);
     setBrands(br.brands);
     setActiveBrand(br.active);
+    activeBrandRef.current = br.active;
     setActiveBrandState(br.active);
-    if (!fontAllowedByBrand(br.active, currentFont())) {
-      setPropsByType((all) => followFont(all, undefined));
+    const nextSig = brandBgSignature(br.active);
+    const bgChanged = nextSig !== lastBrandBgSigRef.current;
+    lastBrandBgSigRef.current = nextSig;
+    const clearFont = !fontAllowedByBrand(br.active, currentFont());
+    if (bgChanged || clearFont) {
+      setPropsByType((all) => {
+        let next = all;
+        if (bgChanged) next = followBrandBackground(next, br.active);
+        if (clearFont) next = followFont(next, undefined);
+        return next;
+      });
     }
   }, []);
 
@@ -220,8 +266,10 @@ export const App: React.FC = () => {
     const found = brands.find((b) => (b.scope ?? "builtin") === scope && b.id === id);
     if (!found) return;
     setActiveBrand(found);
+    activeBrandRef.current = found;
     setActiveBrandState(found);
-    setPropsByType((all) => followFont(all, undefined));
+    lastBrandBgSigRef.current = brandBgSignature(found);
+    setPropsByType((all) => followFont(followBrandBackground(all, found), undefined));
     await api("/api/settings", { activeBrandId: found.id, activeBrandScope: found.scope ?? "builtin" }).catch(() => {});
     await refreshAppState().catch(() => {});
     setTemplateNote(`Switched brand to “${found.name}”.`);
@@ -258,7 +306,7 @@ export const App: React.FC = () => {
       history.forget();
       setPropsByType((all) => {
         const back = { ...all, ...Object.fromEntries(kept.map((t) => [t, { ...GRAPHICS[t].defaults, ...upgradeProps(t, saved.propsByType[t]!) }])) };
-        return followFont(followColour(back, currentColour()), currentFont());
+        return followBrandBackground(followFont(followColour(back, currentColour()), currentFont()), activeBrandRef.current);
       });
       setNames(saved.names ?? {});
       setBeforeExample(saved.beforeExample ?? {});
@@ -289,7 +337,7 @@ export const App: React.FC = () => {
   // Back to how this graphic starts, keeping its frame rate. Undo brings it back.
   const clearGraphic = () => {
     // It keeps the colour the graphics follow (the Logo goes back to its own).
-    setPropsByType((all) => ({ ...all, [type]: { ...startingProps(type), fps: all[type].fps } }));
+    setPropsByType((all) => ({ ...all, [type]: { ...startingProps(type, activeBrand), fps: all[type].fps } }));
     setNames((n) => Object.fromEntries(Object.entries(n).filter(([k]) => k !== type)));
     setBeforeExample((b) => ({ ...b, [type]: undefined }));
     setOrigins((o) => ({ ...o, [type]: {} }));
@@ -428,9 +476,9 @@ export const App: React.FC = () => {
   const seconds = frames / props.fps;
   const brandSwatches = activeBrand.colours?.length ? activeBrand.colours : DEFAULT_BRAND.colours;
   const colour = brandSwatches.find((c) => c.id === props.colour) ?? brandSwatches[0];
-  const hasCustomBg = Boolean(activeBrand.backgrounds?.custom && Object.keys(activeBrand.backgrounds.custom).length > 0);
+  const customBgSets = brandUsableBackgroundSets(activeBrand);
   const hasWatermark = Boolean(activeBrand.backgrounds?.watermark?.file);
-  const bgValue = props.backgroundStyle === "plain" || props.backgroundStyle === "circles" ? "gradient" : (props.backgroundStyle || "gradient");
+  const bgValue = normalizeBackgroundStyle(props.backgroundStyle, activeBrand);
 
   // Place it: a graphic over footage can be moved and sized on the preview.
   const canPlace = placeable(type, props);
@@ -446,6 +494,22 @@ export const App: React.FC = () => {
     extrasNote: (props.extras?.length ?? 0) > 0 ? String(props.extras.length) : undefined,
     timingNote: `${Number(seconds.toFixed(1))}s`,
     stageHead: [!bug && colour?.name, isOverlay(type, props) ? "ProRes 4444 + alpha" : "ProRes 422 HQ"].filter(Boolean).join(" · "),
+    brandPicker: brands.length > 1 ? (
+      <label className="stage-brand-row" title="Switch active Brand Profile">
+        <span className="slider-name">Brand</span>
+        <select
+          aria-label="Active brand profile"
+          value={`${activeBrand.scope ?? "builtin"}:${activeBrand.id}`}
+          onChange={(e) => void switchBrand(e.target.value)}
+        >
+          {brands.map((b) => (
+            <option key={`${b.scope ?? "builtin"}:${b.id}`} value={`${b.scope ?? "builtin"}:${b.id}`}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    ) : null,
     // The Stage card's fixed rows are on every graphic, greyed where they don't apply, so they never move.
     swatches: (
       <div
@@ -469,7 +533,11 @@ export const App: React.FC = () => {
           <select className="stage-bg" title="Background" value={bgValue} onChange={(e) => set({ backgroundStyle: e.target.value })}>
             <option value="gradient">Subtle gradient</option>
             <option value="solid">Solid colour</option>
-            {hasCustomBg && <option value="custom">Custom image</option>}
+            {customBgSets.map((s) => (
+              <option key={s.id} value={bgStyleForSet(s)}>
+                {s.name}
+              </option>
+            ))}
           </select>
         ) : (
           <select className="stage-bg" disabled title="This graphic goes over footage, or has no background to choose" value="none">
@@ -621,21 +689,6 @@ export const App: React.FC = () => {
             <button title="Shared graphics in your Team Folder" onClick={() => setTeamOpen(true)}>Team graphics…</button>
           )}
           <button onClick={openRecentDecks}>Recent decks…</button>
-          {brands.length > 1 && (
-            <select
-              className="brand-switcher"
-              aria-label="Active brand profile"
-              title="Switch Brand Profile"
-              value={`${activeBrand.scope ?? "builtin"}:${activeBrand.id}`}
-              onChange={(e) => void switchBrand(e.target.value)}
-            >
-              {brands.map((b) => (
-                <option key={`${b.scope ?? "builtin"}:${b.id}`} value={`${b.scope ?? "builtin"}:${b.id}`}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          )}
         </div>
         <div className="header-status">
           {canPutBack && <button className="link" title="Puts back what was in the form before Show example" onClick={putBack}>Back to what you had</button>}

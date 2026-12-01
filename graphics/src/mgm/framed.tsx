@@ -13,14 +13,14 @@ import React, { useEffect, useState } from "react";
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
 import { type Beat, itemAt, itemBeat, type ItemTimes, itemLeft, itemUntil, markedStart, outBeat, short, useBeats } from "./beats";
 import { textOnBox } from "./colours";
-import { edgeOfText, Kinetic, type KineticProps, type KineticStyle, MAX_STATEMENTS, type Mark, type MoreStatement, NO_EDGE, parseKinetic } from "./kinetic";
+import { edgeOfText, hollowStyle, Kinetic, type KineticProps, type KineticStyle, MAX_STATEMENTS, type Mark, type MoreStatement, NO_EDGE, parseKinetic } from "./kinetic";
 import { accentOf, type Animation, BrandFill, colourById, type CommonProps, inkOf, EASE_IN, EASE_IN_OUT, EASE_OUT, FONT_SANS, fontSans, hasIn, hasOut, useNaturalSizes, wrapText } from "./shared";
 import { framedIsOverlay } from "./graphicTypes.mjs";
 
 export type FramedBackdrop = "footage" | "brand";
 // Across and down: any of the nine places on the screen.
 export type FramedPlace = "topLeft" | "topCenter" | "topRight" | "centerLeft" | "center" | "centerRight" | "lowerLeft" | "lowerCenter" | "lowerRight";
-export type ShapeStyle = "corners" | "box" | "side" | "split" | "underline" | "block" | "plain" | "focus" | "typewriter";
+export type ShapeStyle = "corners" | "box" | "side" | "split" | "underline" | "block" | "plain" | "focus" | "typewriter" | "stack";
 export type TextStyle = ShapeStyle | KineticStyle;
 export type TextKind = "statement" | "keyTerm" | "question" | "section";
 
@@ -49,7 +49,8 @@ export type FramedProps = CommonProps & {
   eyebrow?: string; // a question's or section's small line above the words
   detail?: string; // a key term's definition, or a question's answer, under the words
   detailDelay?: number; // seconds after the words are in that it comes
-  pace?: number; // typewriter: seconds a letter (Kinetic's styles: as in kinetic.tsx)
+  pace?: number; // typewriter: seconds a letter; stack: seconds between lines (Kinetic's styles: as in kinetic.tsx)
+  stackMove?: "up" | "left" | "right"; // stack: how each line reveals (rises up if unset, or draws on from left/right)
   align?: "center" | "left"; // Kinetic's styles
   more?: TextItem[];
   between?: number; // seconds a statement stays once it's in, before the next rolls in (stacked: before the next comes in)
@@ -81,6 +82,13 @@ export type FramedProps = CommonProps & {
 export { MAX_STATEMENTS };
 
 const LINE = 1.15;
+const STACK_LINE = 0.92;
+const STACK_IN = 0.5;
+const STACK_OUT = 0.35;
+const STACK_NEXT = 0.25;
+/** Default stagger between Stack lines when `pace` is unset (seconds). */
+export const defaultStackPace = (rows: number) => Math.min(0.08, 0.3 / Math.max(1, rows));
+export const stackLineKey = (itemIndex: number, row: number) => `stack:${itemIndex}:line:${row}`;
 const BLACK = "#231F20"; // the brand's black, for words on a pale tag or bar
 const MARK_PAD = 0.12; // a highlight's box, each side of the words, in ems
 const HOLD = 0.45; // the square holds this long before it opens
@@ -96,6 +104,7 @@ const WORDS: Record<ShapeStyle, { at: number; len: number }> = {
   plain: { at: 0.1, len: 0.4 },
   focus: { at: 0.1, len: 0.7 },
   typewriter: { at: 0.2, len: 0 },
+  stack: { at: 0.1, len: 0.6 },
 };
 const LETTER = 0.045; // the typewriter's seconds a letter
 const EYEBROW = 0.5; // a small line above, and a definition or answer below, relative to the words
@@ -153,26 +162,39 @@ const runsOf = (line: ReturnType<typeof parseKinetic>[number]): Run[] => {
   return runs;
 };
 const runsWidth = (runs: Run[], size: number, mark: Mark, weight = 400) =>
-  runs.reduce((n, r) => n + widthOf(r.text, r.marked && mark === "bold" ? 700 : weight, size) + (r.marked && mark === "highlight" ? 2 * MARK_PAD * size : 0), 0);
+  runs.reduce((n, r) => n + widthOf(r.text, r.marked && mark === "bold" ? Math.max(700, weight) : weight, size) + (r.marked && mark === "highlight" ? 2 * MARK_PAD * size : 0), 0);
 
 /** The words, with starred ones marked. `wipe` (0–1) brings a box or line in from the left. */
-const Runs: React.FC<{ runs: Run[]; mark: Mark; colour?: string; onBox?: string; wipe?: number; boldWipe?: number }> = ({ runs, mark, colour, onBox, wipe = 1, boldWipe = 1 }) => (
+const Runs: React.FC<{ runs: Run[]; mark: Mark; colour?: string; onBox?: string; wipe?: number; boldWipe?: number; weight?: number }> = ({
+  runs,
+  mark,
+  colour,
+  onBox,
+  wipe = 1,
+  boldWipe = 1,
+  weight = 400,
+}) => (
   <>
     {runs.map((r, i) => {
       if (!r.marked) return <span key={i}>{r.text}</span>;
-      // Bold from the start, unless it's been given a time: then sized for bold, regular wipes over to it.
-      if (mark === "bold")
+      // Bold / Hollow from the start, unless given a time: then plain text wipes over to the marked style.
+      if (mark === "bold" || mark === "outline") {
+        const markedStyle: React.CSSProperties =
+          mark === "outline"
+            ? hollowStyle(colour ?? "#FFFFFF")
+            : { fontWeight: Math.max(700, weight), color: colour };
         return boldWipe >= 1 ? (
-          <span key={i} style={{ fontWeight: 700, color: colour }}>
+          <span key={i} style={markedStyle}>
             {r.text}
           </span>
         ) : (
           <span key={i} style={{ position: "relative", display: "inline-block" }}>
-            <span style={{ fontWeight: 700, visibility: "hidden" }}>{r.text}</span>
+            <span style={{ ...(mark === "bold" ? { fontWeight: Math.max(700, weight) } : {}), visibility: "hidden" }}>{r.text}</span>
             <span style={{ position: "absolute", inset: 0, clipPath: `inset(0 0 0 ${boldWipe * 100}%)` }}>{r.text}</span>
-            <span style={{ position: "absolute", inset: 0, fontWeight: 700, color: colour, clipPath: `inset(0 ${(1 - boldWipe) * 100}% 0 0)` }}>{r.text}</span>
+            <span style={{ position: "absolute", inset: 0, ...markedStyle, clipPath: `inset(0 ${(1 - boldWipe) * 100}% 0 0)` }}>{r.text}</span>
           </span>
         );
+      }
       const pad = mark === "highlight" ? `0 ${MARK_PAD}em` : undefined;
       return (
         <span key={i} style={{ position: "relative", display: "inline-block", padding: pad, ...(mark === "highlight" ? NO_EDGE : {}) }}>
@@ -207,14 +229,20 @@ export const framedTimes = (p: Pick<FramedProps, "text" | "more" | "between" | "
   const items = textItems(p);
   const kind = items[0].kind;
   const typing = style === "typewriter";
+  const stacking = style === "stack";
   const letter = p.pace ?? LETTER;
   const lettersIn = (text: string) => text.replace(/\*/g, "").length * letter;
+  const stackLen = (text: string) => {
+    const rows = Math.max(1, parseKinetic(text.toUpperCase()).length);
+    const step = p.pace !== undefined ? Math.max(0, p.pace) : defaultStackPace(rows);
+    return p.pace !== undefined ? STACK_IN + (rows - 1) * step : WORDS.stack.len;
+  };
   const own = markedStart(p.itemTimes);
   // With no in animation it's simply there, unless a marker sets when it starts.
   const animates = hasIn(p.animation) || typeof own === "number";
   const start = typeof own === "number" ? own : 0;
   const wordsIn = animates ? start + WORDS[style].at : 0;
-  const wordsLen = typing ? lettersIn(p.text ?? "") : WORDS[style].len;
+  const wordsLen = typing ? lettersIn(p.text ?? "") : stacking ? stackLen(p.text ?? "") : WORDS[style].len;
   const tagAt = wordsIn + (typing ? wordsLen : 0) + (p.barDelay ?? 0.9);
   const barAt = said(p.tag) ? tagAt + OPEN_LINE : tagAt;
   const allIn = !animates ? 0 : said(p.tag) || said(p.bar) ? barAt + OPEN_LINE : wordsIn + wordsLen;
@@ -230,8 +258,8 @@ export const framedTimes = (p: Pick<FramedProps, "text" | "more" | "between" | "
     const prev = list[list.length - 1];
     const after = prev ? prev.done + (s.wait ?? p.between ?? 1.7) : wordsIn;
     const at = prev && typeof s.at === "number" ? Math.max(prev.at, s.at) : after;
-    const wordsDone = prev ? at + ROLL + (typing ? lettersIn(s.text) : 0) : allIn;
-    const dAt = prev ? at + ROLL + (typing ? lettersIn(s.text) : 0) + delay(s.kind) : detailAt;
+    const wordsDone = prev ? at + (stacking ? STACK_NEXT + stackLen(s.text) : ROLL + (typing ? lettersIn(s.text) : 0)) : allIn;
+    const dAt = prev ? at + (stacking ? STACK_NEXT + stackLen(s.text) : ROLL + (typing ? lettersIn(s.text) : 0)) + delay(s.kind) : detailAt;
     list.push({ text: s.text, index, at, kind: s.kind, eyebrow: hasEyebrow(s) ? s.eyebrow.trim() : "", detail: hasDetail(s) ? s.detail.trim() : "", detailAt: dAt, done: Math.max(wordsDone, hasDetail(s) ? dAt + 0.4 : 0) });
   });
   const last = list.length ? list[list.length - 1].done : Math.max(allIn, hasDetail(items[0]) ? detailAt + 0.4 : 0);
@@ -266,13 +294,15 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   const u = width / 1920;
   const brand = !framedIsOverlay(p);
   const style = shapeOf(p.style);
+  const stack = style === "stack";
+  const lineHeight = stack ? STACK_LINE : LINE;
   const hex = colourById(p.colour).hex;
   // White words and shapes, and the brand colour for the tag and block; on the brand
   // background in White, black for both. Over footage they stay as they are.
   const ink = brand ? inkOf(p.colour) : "#FFFFFF";
   const accent = brand ? accentOf(p.colour) : hex;
-  const mark = p.mark ?? "bold";
-  const markColour = p.markColour ?? ink;
+  const mark = p.mark ?? (stack ? "outline" : "bold");
+  const markColour = mark === "outline" ? (p.markColour ?? p.textColour ?? ink) : (p.markColour ?? ink);
   const onBox = textOnBox(markColour, hex);
   const tagHex = p.tagColour ?? accent;
   // The bar stays white with black words, so on White it still stands apart from the black tag.
@@ -286,7 +316,7 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   const markOf = (i: number) => `mark:${i}`;
 
   // The words, and the largest size at which they fit.
-  const startSize = (brand ? 92 : 64) * u * p.textScale;
+  const startSize = (brand ? 92 : 64) * u * p.textScale * (stack ? 1.3 : 1);
   const startRoom = (brand ? 0.76 : 0.84) * width - 2 * startSize * 0.62;
   // A statement's lines stay as typed; anything else wraps, as a question can be long.
   const wrapped = (line: ReturnType<typeof parseKinetic>[number]) => {
@@ -301,13 +331,16 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   };
   // Each item: its rows (a statement's lines as typed, anything else wrapped), its weight, and its
   // small line above and definition or answer below.
-  const statements = list.map((s) => ({
-    ...s,
-    weight: weightOf(s.kind),
-    rows: (s.kind === "statement" ? parseKinetic(s.text) : parseKinetic(s.text).flatMap(wrapped)).map(runsOf),
-    detailRows: s.detail ? s.detail.split("\n").flatMap((l) => wrapText(l, startRoom * 0.85, startSize * DETAIL)) : [],
-    detailOwn: itemAt(p.itemTimes, detailKey(s.index), s.detailAt),
-  }));
+  const statements = list.map((s) => {
+    const rawText = stack ? s.text.toUpperCase() : s.text;
+    return {
+      ...s,
+      weight: stack ? 900 : weightOf(s.kind),
+      rows: (s.kind === "statement" ? parseKinetic(rawText) : parseKinetic(rawText).flatMap(wrapped)).map(runsOf),
+      detailRows: s.detail ? s.detail.split("\n").flatMap((l) => wrapText(l, startRoom * 0.85, startSize * DETAIL)) : [],
+      detailOwn: itemAt(p.itemTimes, detailKey(s.index), s.detailAt),
+    };
+  });
   const single = textItems(p)[0].kind === "statement";
   const stacked = p.arrange === "stacked" && statements.length > 1;
   const eyebrowAt = itemAt(p.itemTimes, "eyebrow", times.eyebrowAt);
@@ -338,9 +371,9 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   // Stacked: every item's parts, one under another.
   const eyebrowH = (s: number) => Math.max(0, ...statements.map((st) => itemEyebrowH(s, st)));
   const detailH = (s: number) => Math.max(0, ...statements.map((st) => itemDetailH(s, st)));
-  const itemH = (s: number, st: (typeof statements)[number]) => itemEyebrowH(s, st) + st.rows.length * s * LINE + itemDetailH(s, st);
+  const itemH = (s: number, st: (typeof statements)[number]) => itemEyebrowH(s, st) + st.rows.length * s * lineHeight + itemDetailH(s, st);
   const stackH = (s: number) => statements.reduce((a, st) => a + itemH(s, st), 0) + stackGap(s) * Math.max(0, statements.length - 1);
-  const wordsH = (s: number) => (stacked ? stackH(s) : eyebrowH(s) + rowCount * s * LINE + detailH(s));
+  const wordsH = (s: number) => (stacked ? stackH(s) : eyebrowH(s) + rowCount * s * lineHeight + detailH(s));
   const contentHeight = (s: number) => wordsH(s) + (hasSecond ? s * LINE + (rowCount ? s * 0.16 : 0) : 0);
   let size = startSize;
   const padXOf = (s: number) => s * 0.62;
@@ -408,7 +441,15 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   // Closing on a picture, they go first, and the picture leaves at the end instead.
   const goes = closing
     ? eased(frame, fps, closeAt, CLOSE_WORDS)
-    : !leaving ? 0 : style === "block" ? 0 : style === "side" ? eased(frame, fps, outAt + 0.3, 0.15) : eased(frame, fps, outAt, 0.2);
+    : !leaving
+      ? 0
+      : style === "block"
+        ? 0
+        : style === "stack"
+          ? eased(frame, fps, outAt + 0.45, 0.3)
+          : style === "side"
+            ? eased(frame, fps, outAt + 0.3, 0.15)
+            : eased(frame, fps, outAt, 0.2);
   const pictureIn = closing ? eased(frame, fps, closeAt + CLOSE_PICTURE.at, CLOSE_PICTURE.len) : 0;
   const lineIn = closing ? eased(frame, fps, closeAt + CLOSE_LINE.at, CLOSE_LINE.len) : 0;
   const pictureLeft = (leaving ? 1 - eased(frame, fps, outAt, 0.25) : 1) * itemLeft(p.itemTimes, "close", frame, fps);
@@ -433,13 +474,22 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   const clip = (t: { w: number; h: number }) => `inset(0 ${(1 - t.w) * 100}% ${(1 - t.h) * 100}% 0)`;
 
   // The window the first line rolls through.
-  const windowHOf = (s: number) => (stacked ? stackH(s) : rowCount * s * LINE);
+  const windowHOf = (s: number) => (stacked ? stackH(s) : rowCount * s * lineHeight);
   const windowH = windowHOf(size);
   const boxPad = size * 0.2;
 
+  const stackMove = p.stackMove ?? "up";
+  const stackInStep = (rows: number) => (p.pace !== undefined ? Math.max(0, p.pace) : defaultStackPace(rows));
+  const stackOutStep = (rows: number) => defaultStackPace(rows);
+  const stackLineStart = (s: (typeof statements)[number], i: number, k: number) => {
+    const base = statementAt(s, i) + (!stacked && i ? STACK_NEXT : 0);
+    const natural = base + k * stackInStep(s.rows.length);
+    return k === 0 ? natural : itemAt(p.itemTimes, stackLineKey(s.index, k), natural);
+  };
+
   useBeats([
     ...(animates
-      ? [{ at: start, label: { corners: "The frame opens", box: "The box draws", side: "The line draws", split: "The line draws", underline: "The line draws", block: "The block sweeps", plain: "It starts", focus: "It starts", typewriter: "It starts" }[style], kind: "item", key: "start" } as Beat]
+      ? [{ at: start, label: { corners: "The frame opens", box: "The box draws", side: "The line draws", split: "The line draws", underline: "The line draws", block: "The block sweeps", plain: "It starts", focus: "It starts", typewriter: "It starts", stack: "It starts" }[style], kind: "item", key: "start" } as Beat]
       : []),
     // The first item's small line has a time of its own; a later one's comes with its item.
     ...(statements[0]?.eyebrow ? [{ at: eyebrowAt, label: short(statements[0].eyebrow), kind: "note", ...itemBeat(p.itemTimes, "eyebrow") } as Beat] : []),
@@ -452,10 +502,26 @@ const ShapedText: React.FC<FramedProps> = (p) => {
         ...(i ? { id: `more${s.index - 1}`, endKey: sayKey(s, i) } : { key: "say:0" }),
         until: itemUntil(p.itemTimes, sayKey(s, i)) ?? (stacked ? undefined : statements[i + 1]?.at) ?? (closing ? closeAt : undefined),
       },
+      // Stack lines after the first can each be timed on the timeline, or follow the Time between lines slider.
+      ...(stack && animates && s.rows.length > 1
+        ? s.rows.slice(1).map((r, idx): Beat => {
+            const k = idx + 1;
+            const key = stackLineKey(s.index, k);
+            const natural = statementAt(s, i) + (!stacked && i ? STACK_NEXT : 0) + k * stackInStep(s.rows.length);
+            return {
+              at: itemAt(p.itemTimes, key, natural),
+              naturalAt: natural,
+              label: short(r.map((x) => x.text).join("")),
+              kind: "note",
+              ...itemBeat(p.itemTimes, key),
+              until: itemUntil(p.itemTimes, key) ?? itemUntil(p.itemTimes, sayKey(s, i)) ?? (stacked ? undefined : statements[i + 1]?.at) ?? (closing ? closeAt : undefined),
+            };
+          })
+        : []),
       ...(hasMarks(s.rows)
         ? [{
             at: markTime(s, i),
-            label: short(`${mark === "bold" ? "Bold" : mark === "underline" ? "Underline" : "Highlight"}: ${s.rows.flat().filter((x) => x.marked).map((x) => x.text).join(" ")}`),
+            label: short(`${mark === "bold" ? "Bold" : mark === "outline" ? "Hollow" : mark === "underline" ? "Underline" : "Highlight"}: ${s.rows.flat().filter((x) => x.marked).map((x) => x.text).join(" ")}`),
             kind: "note",
             ...itemBeat(p.itemTimes, markOf(s.index)),
             until: itemUntil(p.itemTimes, markOf(s.index)) ?? itemUntil(p.itemTimes, sayKey(s, i)) ?? (stacked ? undefined : statements[i + 1]?.at) ?? (closing ? closeAt : undefined),
@@ -605,45 +671,87 @@ const ShapedText: React.FC<FramedProps> = (p) => {
     </div>
   );
   // The window the words come in through: the rows' (rolling over), or the whole stack's.
+  // Hollow letters use drop-shadow (cornersEdge) rather than text-shadow so the hollow interiors stay see-through.
+  const windowEdge = mark === "outline" ? cornersEdge : wordsEdge;
   const windowStyle = (height: number): React.CSSProperties => ({
     position: "relative",
     height,
     width: w - 2 * padX,
-    overflow: style === "side" ? undefined : edgeRoom ? "clip" : "hidden",
-    overflowClipMargin: style !== "side" && edgeRoom ? edgeRoom : undefined,
-    opacity: style === "typewriter" || style === "side" || style === "underline" || style === "split" ? undefined : wordsT,
+    overflow: style === "side" || stack ? undefined : edgeRoom ? "clip" : "hidden",
+    overflowClipMargin: style !== "side" && !stack && edgeRoom ? edgeRoom : undefined,
+    opacity: style === "typewriter" || style === "side" || style === "underline" || style === "split" || stack ? undefined : wordsT,
     color: p.textColour ?? undefined,
     ...splitClip,
     ...sideClip,
-    ...wordsEdge,
+    ...windowEdge,
   });
   // An item's rows; the typewriter's letter by letter, one row after another, with a cursor on the row it's on.
-  const rowsOf = (s: (typeof statements)[number], i: number) =>
-    s.rows.map((r, k) => {
+  // On Stack, each line reveals through its own clip mask (rising up, or drawing on from left/right), staggered.
+  const rowsOf = (s: (typeof statements)[number], i: number) => {
+    const outStep = stackOutStep(s.rows.length);
+    const stackOutAt = !stacked && statements[i + 1] ? statements[i + 1].at : closing ? closeAt : leaving ? outAt : null;
+    return s.rows.map((r, k) => {
       const before = s.rows.slice(0, k).reduce((n, q) => n + q.reduce((m, x) => m + x.text.length, 0), 0);
       const from = statementAt(s, i) + before * letter;
       const typed = style === "typewriter" && animates ? rowTyped(r, from, s.weight) : null;
       const cursor = typed && typed.count >= 0 && (typed.count < typed.chars || (k === s.rows.length - 1 && !statements[i + 1] && frame / fps < from + typed.chars * letter + 1.2 && Math.floor((frame / fps) * 2.5) % 2 === 0));
+      const runsEl = (
+        <Runs
+          runs={r}
+          mark={mark}
+          colour={markColour}
+          onBox={onBox}
+          weight={s.weight}
+          wipe={(!animates && !i && !markOwn(s) ? 1 : eased(frame, fps, markOwn(s) ? markTime(s, i) : s.at + ROLL * 0.6, 0.35)) * itemLeft(p.itemTimes, markOf(s.index), frame, fps)}
+          boldWipe={markOwn(s) ? eased(frame, fps, markTime(s, i), 0.35) * itemLeft(p.itemTimes, markOf(s.index), frame, fps) : 1}
+        />
+      );
+      if (stack) {
+        const lineIn = !animates && !i ? 1 : eased(frame, fps, stackLineStart(s, i, k), STACK_IN);
+        const lineGone = stackOutAt === null ? 0 : eased(frame, fps, stackOutAt + k * outStep, STACK_OUT);
+        const lineLeft = k > 0 ? itemLeft(p.itemTimes, stackLineKey(s.index, k), frame, fps) : 1;
+        const moving = lineIn < 1 || lineGone > 0;
+        const hidden = lineIn <= 0 || lineGone >= 1;
+        if (stackMove === "left" || stackMove === "right") {
+          const leftToRight = stackMove === "left";
+          const rightInset = leftToRight ? (lineIn < 1 ? `${(1 - lineIn) * 100}%` : `-${size}px`) : lineGone > 0 ? `${lineGone * 100}%` : `-${size}px`;
+          const leftInset = leftToRight ? (lineGone > 0 ? `${lineGone * 100}%` : `-${size}px`) : lineIn < 1 ? `${(1 - lineIn) * 100}%` : `-${size}px`;
+          return (
+            <div key={k} style={{ opacity: lineLeft }}>
+              <div
+                style={{
+                  display: "inline-block",
+                  clipPath: moving ? `inset(-0.25em ${rightInset} -0.25em ${leftInset})` : undefined,
+                  visibility: hidden ? "hidden" : undefined,
+                }}
+              >
+                {runsEl}
+              </div>
+            </div>
+          );
+        }
+        return (
+          <div key={k} style={{ ...(moving ? { clipPath: `inset(-0.1em -${size}px -0.12em -${size}px)` } : {}), opacity: lineLeft }}>
+            <div style={{ translate: moving ? `0 ${((1 - lineIn) - lineGone) * 1.25}em` : undefined, visibility: hidden ? "hidden" : undefined }}>
+              {runsEl}
+            </div>
+          </div>
+        );
+      }
       return (
         <div key={k} style={typed ? { position: "relative" } : undefined}>
           <div style={typed ? { clipPath: typed.count < 0 ? "inset(0 100% 0 0)" : typed.count < typed.chars ? `inset(-30% ${w - 2 * padX - typed.x}px -30% -5%)` : undefined } : undefined}>
-            <Runs
-              runs={r}
-              mark={mark}
-              colour={markColour}
-              onBox={onBox}
-              wipe={(!animates && !i && !markOwn(s) ? 1 : eased(frame, fps, markOwn(s) ? markTime(s, i) : s.at + ROLL * 0.6, 0.35)) * itemLeft(p.itemTimes, markOf(s.index), frame, fps)}
-              boldWipe={markOwn(s) ? eased(frame, fps, markTime(s, i), 0.35) * itemLeft(p.itemTimes, markOf(s.index), frame, fps) : 1}
-            />
+            {runsEl}
           </div>
           {cursor && <span style={{ position: "absolute", left: typed.x + size * 0.03, top: "12%", bottom: "12%", width: size * 0.055, background: "currentColor" }} />}
         </div>
       );
     });
+  };
 
   return (
     <AbsoluteFill>
-      {brand && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} />}
+      {brand && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={p.showWatermark} />}
 
       {/* A solid block doesn't need an edge; lines do. */}
       {shape && <div style={{ position: "absolute", inset: 0, ...(style === "block" ? {} : cornersEdge) }}>{shape}</div>}
@@ -666,7 +774,7 @@ const ShapedText: React.FC<FramedProps> = (p) => {
           top: top + padY,
           fontFamily: FONT_SANS,
           fontSize: size,
-          lineHeight: LINE,
+          lineHeight,
           color: ink,
           whiteSpace: "pre",
           opacity: 1 - goes,
@@ -685,9 +793,9 @@ const ShapedText: React.FC<FramedProps> = (p) => {
                     style={{
                       marginTop: i ? stackGap(size) : 0,
                       fontWeight: s.weight === 400 ? undefined : s.weight,
-                      opacity: comes * itemLeft(p.itemTimes, sayKey(s, i), frame, fps),
-                      translate: i ? `0 ${(1 - comes) * size * 0.3}px` : undefined,
-                      visibility: comes <= 0 ? "hidden" : undefined,
+                      opacity: (stack ? 1 : comes) * itemLeft(p.itemTimes, sayKey(s, i), frame, fps),
+                      translate: !stack && i ? `0 ${(1 - comes) * size * 0.3}px` : undefined,
+                      visibility: !stack && comes <= 0 ? "hidden" : undefined,
                       width: style === "typewriter" ? w - 2 * padX : undefined,
                     }}
                   >
@@ -715,7 +823,19 @@ const ShapedText: React.FC<FramedProps> = (p) => {
                   const comes = rollIn(i);
                   const gone = rollOut(i);
                   return (
-                    <div key={s.index} style={{ position: "absolute", left: 0, top: 0, translate: `0 ${(gone - (1 - comes)) * windowH}px`, visibility: comes <= 0 || gone >= 1 ? "hidden" : undefined, opacity: itemLeft(p.itemTimes, sayKey(s, i), frame, fps), fontWeight: s.weight === 400 ? undefined : s.weight, width: style === "typewriter" ? w - 2 * padX : undefined }}>
+                    <div
+                      key={s.index}
+                      style={{
+                        position: "absolute",
+                        left: 0,
+                        top: 0,
+                        translate: stack ? undefined : `0 ${(gone - (1 - comes)) * windowH}px`,
+                        visibility: stack ? undefined : comes <= 0 || gone >= 1 ? "hidden" : undefined,
+                        opacity: itemLeft(p.itemTimes, sayKey(s, i), frame, fps),
+                        fontWeight: s.weight === 400 ? undefined : s.weight,
+                        width: style === "typewriter" ? w - 2 * padX : undefined,
+                      }}
+                    >
                       {rowsOf(s, i)}
                     </div>
                   );

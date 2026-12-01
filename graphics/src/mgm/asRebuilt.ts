@@ -120,9 +120,10 @@ export const sidePanelAsRebuilt = (p: SidePanelProps, natural: Size[], m: Measur
   // The panel: omitted when floating straight over footage with no bar.
   const footage = p.backdrop === "footage";
   if (!footage) {
-    const panel = p.backgroundStyle === "solid"
+    const bgSrc = p.backgroundStyle === "solid" ? "" : bgImageUrl("", p.colour, p.backgroundStyle);
+    const panel = !bgSrc
       ? piece("panel", { kind: "shape", shape: "rect", fill: colourById(p.colour).hex, line: null }, at({ x: 0, y: 0, w: panelW, h: H }))
-      : piece("panel", { kind: "picture", src: bgImageUrl("", p.colour, p.backgroundStyle), crop: { t: 0, r: 0, b: 0, l: r4(1 - panelW / W) } }, at({ x: 0, y: 0, w: panelW, h: H }));
+      : piece("panel", { kind: "picture", src: bgSrc, crop: { t: 0, r: 0, b: 0, l: r4(1 - panelW / W) } }, at({ x: 0, y: 0, w: panelW, h: H }));
     all.push(panel);
     if (hasIn(p.animation)) step(panel, { move: "fly-in", from: side, at: 0, seconds: 0.6 });
   }
@@ -318,10 +319,11 @@ const frameOf = (b: Build, p: FrameProps & LayoutProps) => {
 
 /** The background of a panel or box: the frame-sized picture anchored to its bottom-right, as BrandFill draws it. */
 const boxBackground = (b: Build, p: FrameProps, box: Box) => {
-  if (p.backgroundStyle === "solid") return b.piece("background", { kind: "shape", shape: "rect", fill: colourById(p.colour).hex, line: null }, box);
+  const bgSrc = p.backgroundStyle === "solid" ? "" : bgImageUrl("", p.colour, p.backgroundStyle);
+  if (!bgSrc) return b.piece("background", { kind: "shape", shape: "rect", fill: colourById(p.colour).hex, line: null }, box);
   // The picture's bottom-right is at the box's; what shows is the box's share of it from there.
   const crop = { t: r4(1 - box.h / H), r: 0, b: 0, l: r4(1 - box.w / W) };
-  return b.piece("background", { kind: "picture", src: bgImageUrl("", p.colour, p.backgroundStyle), crop }, box);
+  return b.piece("background", { kind: "picture", src: bgSrc, crop }, box);
 };
 
 /** The common part of a copy: the graphic's look and length, and the pieces and steps built. */

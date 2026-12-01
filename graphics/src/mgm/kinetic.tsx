@@ -15,7 +15,14 @@ export { edgeOfText };
 import { accentOf, type Animation, colourById, type CommonProps, EASE_OUT, EASE_POP, FONT_SANS, inkOf, ramp, wrapText } from "./shared";
 
 export type KineticStyle = "words" | "slam" | "highlight";
-export type Mark = "bold" | "highlight" | "underline";
+export type Mark = "bold" | "outline" | "highlight" | "underline";
+
+/** Hollow outlined letters: transparent fill with an explicit stroke colour (never currentColor) and no text-shadow. */
+export const hollowStyle = (colour: string): React.CSSProperties => ({
+  color: "transparent",
+  WebkitTextStroke: `max(2px, 0.04em) ${colour}`,
+  textShadow: "none",
+});
 
 // A statement after the first: `wait` is seconds after the one before is in (empty uses `between`).
 export type MoreStatement = { text: string; wait?: number | null; at?: number | null }; // its own start, in seconds from the start of the graphic, from a Resolve marker (else the wait)
@@ -178,11 +185,15 @@ const KineticContent: React.FC<{ p: KineticProps; area: Area; id?: string; until
   const lineGone = (r: number) => itemUntil(p.itemTimes, lineKey(r)) ?? until;
   const underline = p.mark === "underline";
   const bold = p.mark === "bold";
-  const markName = underline ? "Underline" : bold ? "Bold" : "Highlight";
+  const outline = p.mark === "outline";
+  const wordMark = bold || outline;
+  const markName = underline ? "Underline" : bold ? "Bold" : outline ? "Hollow" : "Highlight";
   // White, or black on the brand background in White.
   const ink = p.backdrop === "footage" ? "#FFFFFF" : inkOf(p.colour);
   const markColour = p.markColour ?? ink;
+  const hollowColour = p.markColour ?? p.textColour ?? ink;
   const markText = underline ? ink : textOnBox(markColour, hex);
+  const textEdgeCss = outline ? edgeOfText(p, size).shapes : edgeOfText(p, size).words;
   // Every word in order, with its time and (timed) when the next one starts.
   const flat = rows.flatMap((row, r) => row.map((word, j) => ({ word, at: appear[r][j], k: plan.steps[r][j] })));
   const nextAt = (k: number) => flat[k + 1]?.at ?? null;
@@ -227,7 +238,7 @@ const KineticContent: React.FC<{ p: KineticProps; area: Area; id?: string; until
         lineHeight: LINE,
         color: p.textColour ?? ink,
         overflow: "hidden",
-        ...edgeOfText(p, size).words,
+        ...textEdgeCss,
       }}
     >
       {rows.map((row, r) => {
@@ -272,9 +283,9 @@ const KineticContent: React.FC<{ p: KineticProps; area: Area; id?: string; until
                     display: "inline-block",
                     // Room for any punctuation hung after a highlight.
                     marginRight: (j < row.length - 1 ? size * 0.26 : 0) + (word.tail?.length ?? 0) * size * 0.32,
-                    padding: word.marked && !underline && !bold ? `0 ${size * 0.12}px` : undefined,
-                    ...(word.marked && !underline && !bold ? NO_EDGE : {}),
-                    fontSize: word.marked && !bold ? size * EMPHASIS : undefined,
+                    padding: word.marked && !underline && !wordMark ? `0 ${size * 0.12}px` : undefined,
+                    ...(word.marked && !underline && !wordMark ? NO_EDGE : {}),
+                    fontSize: word.marked && !wordMark ? size * EMPHASIS : undefined,
                     transformOrigin: "50% 70%",
                     ...wordStyle,
                   }}
@@ -283,7 +294,7 @@ const KineticContent: React.FC<{ p: KineticProps; area: Area; id?: string; until
                     // The word being said, on a box in the graphic's colour.
                     <span style={{ position: "absolute", left: -size * 0.08, right: -size * 0.08, top: "6%", bottom: "0%", background: boxColour, borderRadius: size * 0.06 }} />
                   )}
-                  {word.marked && !bold && (
+                  {word.marked && !wordMark && (
                     // The highlight box, or the underline, wipes in from the left.
                     <span
                       style={{
@@ -297,17 +308,26 @@ const KineticContent: React.FC<{ p: KineticProps; area: Area; id?: string; until
                       }}
                     />
                   )}
-                  {word.marked && bold ? (
-                    // Sized for bold; regular wipes over to bold, in its colour.
+                  {word.marked && wordMark ? (
+                    // Sized for bold/hollow; plain text wipes over to the marked style.
                     <>
-                      <span style={{ fontWeight: 700, visibility: "hidden" }}>{word.text}</span>
+                      <span style={{ ...(bold ? { fontWeight: 700 } : {}), visibility: "hidden" }}>{word.text}</span>
                       <span style={{ position: "absolute", inset: 0, clipPath: `inset(0 0 0 ${hl * 100}%)` }}>{word.text}</span>
-                      <span style={{ position: "absolute", inset: 0, fontWeight: 700, color: markColour, clipPath: `inset(0 ${(1 - hl) * 100}% 0 0)` }}>{word.text}</span>
+                      <span
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          ...(outline ? hollowStyle(hollowColour) : { fontWeight: 700, color: markColour }),
+                          clipPath: `inset(0 ${(1 - hl) * 100}% 0 0)`,
+                        }}
+                      >
+                        {word.text}
+                      </span>
                     </>
                   ) : (
                     <span style={{ position: "relative", ...(saying ? { color: textOnBox(boxColour, hex), ...NO_EDGE } : {}) }}>{word.text}</span>
                   )}
-                  {word.marked && !underline && !bold && (
+                  {word.marked && !underline && !wordMark && (
                     // The word in its colour on the box, uncovered with the box.
                     <span
                       style={{
@@ -418,8 +438,10 @@ const FewAtATime: React.FC<{ p: KineticProps; area: Area }> = ({ p, area }) => {
   const until = runs.map(([, b], r) => (r < runs.length - 1 ? Math.min(timed[runs[r + 1][0]].at, timed[b].at + 1.6) : end));
   const now = runs.findIndex(([a], r) => t >= timed[a].at - (p.said === "light" ? 0.15 : 0) && t < until[r]);
   const light = p.said === "light";
+  const outline = p.mark === "outline";
   const ink = p.backdrop === "footage" ? "#FFFFFF" : inkOf(p.colour);
   const hex = colourById(p.colour).hex;
+  const hollowColour = p.markColour ?? p.textColour ?? ink;
   const boxColour = p.markColour ?? (p.backdrop === "footage" ? accentOf(p.colour) : ink);
   // One size for every run: the longest fits on one line, at about subtitle size or smaller.
   let size = Math.round(84 * u * p.textScale);
@@ -428,6 +450,7 @@ const FewAtATime: React.FC<{ p: KineticProps; area: Area }> = ({ p, area }) => {
   useBeats(timed.map((x, k): Beat => ({ at: x.at, label: x.label, kind: "item", key: wordKey(0, k), lane: "Words", until: timed[k + 1]?.at ?? end })));
   if (now < 0) return null;
   const [a, b] = runs[now];
+  const fewEdgeCss = outline ? edgeOfText(p, size).shapes : edgeOfText(p, size).words;
   return (
     <div style={{ position: "relative", width: w, height: h }}>
       <div
@@ -443,7 +466,7 @@ const FewAtATime: React.FC<{ p: KineticProps; area: Area }> = ({ p, area }) => {
           fontSize: size,
           lineHeight: LINE,
           color: p.textColour ?? ink,
-          ...edgeOfText(p, size).words,
+          ...fewEdgeCss,
         }}
       >
         {timed.slice(a, b + 1).map((x, j) => {
@@ -457,11 +480,21 @@ const FewAtATime: React.FC<{ p: KineticProps; area: Area }> = ({ p, area }) => {
             style = { opacity: Math.min(1, s * 2.5), scale: `${interpolate(s, [0, 1], [0.5, 1], { easing: EASE_POP })}`, translate: `0 ${(1 - s) * 20 * u}px` };
           }
           if (p.popStars && x.marked && t >= t0) style.scale = `${Number(style.scale ?? 1) * interpolate(frame, [t0 * fps, (t0 + 0.45) * fps], [1.3, 1], { ...clamp, easing: EASE_POP })}`;
+          const markedCss: React.CSSProperties = !x.marked
+            ? {}
+            : outline
+              ? { fontWeight: 700, ...hollowStyle(saying ? textOnBox(boxColour, hex) : hollowColour) }
+              : { fontWeight: 700, color: p.markColour && !saying ? p.markColour : undefined };
+          const sayingCss: React.CSSProperties = saying
+            ? outline && x.marked
+              ? {}
+              : { color: textOnBox(boxColour, hex), ...NO_EDGE }
+            : {};
           return (
             <span key={k} style={{ position: "relative", display: "inline-block", marginRight: j < b - a ? size * 0.26 : 0, transformOrigin: "50% 70%", ...style }}>
               {saying && <span style={{ position: "absolute", left: -size * 0.08, right: -size * 0.08, top: "6%", bottom: "0%", background: boxColour, borderRadius: size * 0.06 }} />}
-              {/* Starred words are bold, in the colour chosen for them, a few at a time. */}
-              <span style={{ position: "relative", ...(x.marked ? { fontWeight: 700, color: p.markColour && !saying ? p.markColour : undefined } : {}), ...(saying ? { color: textOnBox(boxColour, hex), ...NO_EDGE } : {}) }}>
+              {/* Starred words are bold (or hollow), in the colour chosen for them, a few at a time. */}
+              <span style={{ position: "relative", ...markedCss, ...sayingCss }}>
                 {x.text}
                 {x.tail ?? ""}
               </span>

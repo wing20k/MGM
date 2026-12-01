@@ -5,10 +5,13 @@ import type { BrandProfile } from "./types";
  * (Source Sans 3 + Source Serif 4) and generated Solid/Gradient backgrounds — ready out of the box
  * with zero proprietary assets.
  */
+export const DEFAULT_DARK_INK = "#1C1E21";
+
 export const DEFAULT_BRAND: BrandProfile = {
   id: "default",
   name: "Default Neutral",
   scope: "builtin",
+  darkInk: DEFAULT_DARK_INK,
   colours: [
     { id: "midnight", name: "Midnight", hex: "#162032", ink: "auto" },
     { id: "ocean", name: "Ocean", hex: "#1B6B93", ink: "auto" },
@@ -37,17 +40,41 @@ export const DEFAULT_BRAND: BrandProfile = {
       widthPct: 12,
       opacity: 0.85,
     },
+    customSets: [],
     custom: {},
   },
   logos: {
     primary: null,
     primaryLight: null,
+    primaryMono: null,
+    primaryMonoLight: null,
     secondary: null,
     secondaryLight: null,
     bug: null,
     bugLight: null,
   },
   supportContact: "",
+};
+
+/** Parses a 3- or 6-digit hex colour into [r, g, b], falling back to DEFAULT_DARK_INK. */
+export const hexToRgb = (hex: string | undefined | null): [number, number, number] => {
+  const clean = String(hex ?? DEFAULT_DARK_INK).replace("#", "").trim();
+  const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean.slice(0, 6);
+  const n = parseInt(full, 16);
+  if (!/^[0-9a-f]{6}$/i.test(full) || Number.isNaN(n)) return [28, 30, 33];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+/** Normalises a valid 3- or 6-digit hex string to #RRGGBB, or returns fallback. */
+export const normalizeBrandHex = (hex: string | undefined | null, fallback = DEFAULT_DARK_INK): string => {
+  const clean = String(hex ?? "").replace("#", "").trim();
+  if (/^[0-9a-f]{3}$/i.test(clean)) {
+    return `#${clean.split("").map((c) => c + c).join("").toUpperCase()}`;
+  }
+  if (/^[0-9a-f]{6}$/i.test(clean)) {
+    return `#${clean.toUpperCase()}`;
+  }
+  return fallback;
 };
 
 /** WCAG relative luminance (0 = black, 1 = white) for auto-contrast ink selection. */

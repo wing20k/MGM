@@ -2,18 +2,25 @@
 // colours, fonts, backgrounds, watermark, and auto-measured logos), Export defaults, Team Folder, and Integrations.
 import React, { useEffect, useState } from "react";
 import {
+  bgStyleForSet,
+  type BrandBackgroundSet,
   type BrandColour,
+  brandCustomBackgroundSets,
+  brandDefaultBackgroundStyle,
   brandFavoriteFonts,
   brandIncludesSystemFonts,
   type BrandLogoSlot,
   type BrandProfile,
   BUNDLED_FONTS,
   DEFAULT_BRAND,
+  DEFAULT_DARK_INK,
   isLightColour,
   makeFontStack,
+  normalizeBrandHex,
   primaryFontFamily,
 } from "../src/brand";
 import { api } from "./api";
+import { ConfirmModal } from "./ConfirmModal";
 import { Segmented, Slider } from "./controls";
 
 type SettingsTab = "brands" | "export" | "team" | "integrations" | "updates";
@@ -51,14 +58,96 @@ type BrandListResponse = {
   teamAvailable: boolean;
 };
 
-const LOGO_SLOTS: { key: keyof NonNullable<BrandProfile["logos"]>; label: string; hint: string }[] = [
-  { key: "primary", label: "Primary logo", hint: "Main logo (used on dark backgrounds, or all backgrounds if no light variant is set)." },
-  { key: "primaryLight", label: "Primary (light bg)", hint: "Optional darker/colour variant used on White and light backgrounds." },
-  { key: "secondary", label: "Secondary logo", hint: "Optional department, programme, or sub-brand mark." },
-  { key: "secondaryLight", label: "Secondary (light bg)", hint: "Optional secondary variant for light backgrounds." },
-  { key: "bug", label: "Corner bug", hint: "Optional mark for the Logo graphic's Corner bug mode (falls back to Secondary/Primary)." },
-  { key: "bugLight", label: "Corner bug (light bg)", hint: "Optional dark variant of the corner bug." },
-];
+const LOGO_SLOTS: {
+  key: keyof NonNullable<BrandProfile["logos"]>;
+  label: string;
+  hint: string;
+  preview: "light" | "dark";
+}[] = [
+    {
+      key: "primary",
+      label: "Primary logo (for light backgrounds)",
+      hint: "Dark-text or full-colour logo used on White and light backgrounds (also used everywhere if no dark-background variant is set).",
+      preview: "light",
+    },
+    {
+      key: "primaryLight",
+      label: "Primary logo (for dark backgrounds)",
+      hint: "White-text or light-coloured variant used on dark brand colours.",
+      preview: "dark",
+    },
+    {
+      key: "primaryMono",
+      label: "Primary monochrome (for light bg)",
+      hint: "Optional single-colour dark logo used when Monochrome is selected on White and light backgrounds.",
+      preview: "light",
+    },
+    {
+      key: "primaryMonoLight",
+      label: "Primary monochrome (for dark bg)",
+      hint: "Optional single-colour white logo used when Monochrome is selected on dark brand colours.",
+      preview: "dark",
+    },
+    {
+      key: "secondary",
+      label: "Secondary logo (for light backgrounds)",
+      hint: "Optional department, programme, or sub-brand mark for White and light backgrounds.",
+      preview: "light",
+    },
+    {
+      key: "secondaryLight",
+      label: "Secondary logo (for dark backgrounds)",
+      hint: "Optional white or light-coloured secondary variant for dark brand colours.",
+      preview: "dark",
+    },
+    {
+      key: "bug",
+      label: "Corner bug (dark / black)",
+      hint: "Optional dark mark for Corner bug mode in Black (falls back to Primary monochrome / Primary).",
+      preview: "light",
+    },
+    {
+      key: "bugLight",
+      label: "Corner bug (white / light)",
+      hint: "Optional white mark for Corner bug mode in White (falls back to Primary monochrome / Primary).",
+      preview: "dark",
+    },
+  ];
+
+const prepareBrandForEdit = (b: BrandProfile): BrandProfile => {
+  const copy: BrandProfile = JSON.parse(JSON.stringify(b));
+  const sets = brandCustomBackgroundSets(copy);
+  copy.darkInk = normalizeBrandHex(copy.darkInk, DEFAULT_DARK_INK);
+  copy.backgrounds = {
+    ...copy.backgrounds,
+    defaultStyle: brandDefaultBackgroundStyle(copy),
+    customSets: sets,
+  };
+  return copy;
+};
+
+const matchColourForFilename = (filename: string, colours: BrandColour[]): string | null => {
+  const stem = slugId(filename.replace(/\.[^.]+$/, ""));
+  if (!stem) return null;
+  if (stem === "default" || stem === "_default" || stem === "all") return "_default";
+  const stripped = stem.replace(/^(?:bg|background|slide)-/, "");
+  const sorted = [...colours].sort((a, b) => b.id.length - a.id.length);
+  for (const c of sorted) {
+    const nameSlug = slugId(c.name);
+    if (stripped === c.id || stem === c.id || stripped === nameSlug || stem === nameSlug) return c.id;
+  }
+  for (const c of sorted) {
+    const nameSlug = slugId(c.name);
+    if (
+      stem.endsWith(`-${c.id}`) ||
+      stem.includes(`-${c.id}-`) ||
+      (nameSlug && (stem.endsWith(`-${nameSlug}`) || stem.includes(`-${nameSlug}-`)))
+    ) {
+      return c.id;
+    }
+  }
+  return null;
+};
 
 const slugId = (s: string) =>
   s
@@ -105,11 +194,11 @@ const measureLogoFile = (file: File): Promise<{ width: number; height: number; b
         const box =
           maxX >= minX && maxY >= minY
             ? {
-                l: Math.round((minX / cw) * 10000) / 10000,
-                t: Math.round((minY / ch) * 10000) / 10000,
-                w: Math.round(((maxX - minX + 1) / cw) * 10000) / 10000,
-                h: Math.round(((maxY - minY + 1) / ch) * 10000) / 10000,
-              }
+              l: Math.round((minX / cw) * 10000) / 10000,
+              t: Math.round((minY / ch) * 10000) / 10000,
+              w: Math.round(((maxX - minX + 1) / cw) * 10000) / 10000,
+              h: Math.round(((maxY - minY + 1) / ch) * 10000) / 10000,
+            }
             : { l: 0, t: 0, w: 1, h: 1 };
         resolve({ width: w, height: h, box });
       } catch {
@@ -315,6 +404,7 @@ export const SettingsModal: React.FC<{
   const [updateCheck, setUpdateCheck] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<BrandProfile | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
 
@@ -334,7 +424,7 @@ export const SettingsModal: React.FC<{
     void loadAll();
     api<{ fonts: string[] }>("/api/system-fonts")
       .then((r) => setSystemFonts(r.fonts ?? []))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const flash = (msg: string) => {
@@ -388,7 +478,7 @@ export const SettingsModal: React.FC<{
     const baseName = from.id === "default" ? "University Brand" : `${from.name} copy`;
     const id = `${slugId(baseName)}-${Math.random().toString(36).slice(2, 6)}`;
     const copy: BrandProfile = {
-      ...JSON.parse(JSON.stringify(from)),
+      ...prepareBrandForEdit(from),
       id,
       name: baseName,
       scope: "local",
@@ -405,7 +495,7 @@ export const SettingsModal: React.FC<{
       return;
     }
     setEditScope(b.scope === "team" ? "team" : "local");
-    setEditing(JSON.parse(JSON.stringify(b)));
+    setEditing(prepareBrandForEdit(b));
     setNote("");
     setError("");
   };
@@ -417,12 +507,28 @@ export const SettingsModal: React.FC<{
     setBusy(true);
     setError("");
     try {
+      const cleanedSets = (editing.backgrounds?.customSets ?? []).map((s, idx) => ({
+        id: s.id || `set-${idx + 1}`,
+        name: s.name.trim() || `Background ${idx + 1}`,
+        images: Object.fromEntries(Object.entries(s.images ?? {}).filter(([, v]) => Boolean(v))),
+      }));
+      const draft: BrandProfile = {
+        ...editing,
+        name: editing.name.trim(),
+        darkInk: normalizeBrandHex(editing.darkInk, DEFAULT_DARK_INK),
+        backgrounds: {
+          ...editing.backgrounds,
+          customSets: cleanedSets,
+          custom: {},
+        },
+      };
+      draft.backgrounds.defaultStyle = brandDefaultBackgroundStyle(draft);
       const r = await api<{ brand: BrandProfile }>("/api/brands", {
-        brand: { ...editing, name: editing.name.trim() },
+        brand: draft,
         scope: editScope,
         activate,
       });
-      setEditing(r.brand);
+      setEditing(prepareBrandForEdit(r.brand));
       await loadAll();
       await onChanged();
       flash(`Saved brand “${r.brand.name}”.`);
@@ -435,13 +541,14 @@ export const SettingsModal: React.FC<{
 
   const deleteBrand = async (b: BrandProfile) => {
     if (!b.scope || b.scope === "builtin") return;
-    if (!window.confirm(`Delete brand profile “${b.name}”? Existing exports are never touched.`)) return;
     setBusy(true);
+    setError("");
     try {
       const res = await fetch(`/api/brands/${encodeURIComponent(b.scope)}/${encodeURIComponent(b.id)}`, { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? res.statusText);
-      if (editing?.id === b.id) setEditing(null);
+      setConfirmDelete(null);
+      if (editing?.id === b.id && editScope === b.scope) setEditing(null);
       await loadAll();
       await onChanged();
       flash(`Deleted “${b.name}”.`);
@@ -537,20 +644,76 @@ export const SettingsModal: React.FC<{
     }
   };
 
-  const handleCustomBgUpload = async (file: File) => {
+  const updateBackgroundSets = (updater: (sets: BrandBackgroundSet[]) => BrandBackgroundSet[]) => {
+    if (!editing) return;
+    const currentSets = editing.backgrounds?.customSets ?? brandCustomBackgroundSets(editing);
+    const nextSets = updater(currentSets);
+    setEditing({
+      ...editing,
+      backgrounds: {
+        ...editing.backgrounds,
+        customSets: nextSets,
+        custom: {},
+      },
+    });
+  };
+
+  const addBackgroundSet = () => {
+    if (!editing) return;
+    const currentSets = editing.backgrounds?.customSets ?? brandCustomBackgroundSets(editing);
+    if (currentSets.length >= 6) return;
+    const n = currentSets.length + 1;
+    let id = `set-${n}`;
+    const used = new Set(currentSets.map((s) => s.id));
+    while (used.has(id)) id = `set-${Math.random().toString(36).slice(2, 6)}`;
+    updateBackgroundSets((sets) => [...sets, { id, name: `Background ${n}`, images: {} }]);
+  };
+
+  const handleSetImageUpload = async (setIdx: number, colourKey: string, file: File) => {
     if (!editing) return;
     setBusy(true);
     setError("");
     try {
       const url = await uploadBrandAsset(editScope, editing.id, file);
-      setEditing({
-        ...editing,
-        backgrounds: {
-          ...editing.backgrounds,
-          custom: { ...(editing.backgrounds?.custom ?? {}), _default: url },
-        },
-      });
-      flash("Uploaded custom background image. Click Save brand to apply.");
+      updateBackgroundSets((sets) =>
+        sets.map((s, i) => (i === setIdx ? { ...s, images: { ...s.images, [colourKey]: url } } : s)),
+      );
+      flash("Uploaded background image. Click Save & use to apply.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSetBatchUpload = async (setIdx: number, files: FileList) => {
+    if (!editing || !files.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      const additions: Record<string, string> = {};
+      const unmatched: string[] = [];
+      for (const file of Array.from(files)) {
+        const key = matchColourForFilename(file.name, editing.colours);
+        if (!key) {
+          unmatched.push(file.name);
+          continue;
+        }
+        additions[key] = await uploadBrandAsset(editScope, editing.id, file);
+      }
+      const matchedCount = Object.keys(additions).length;
+      if (matchedCount > 0) {
+        updateBackgroundSets((sets) =>
+          sets.map((s, i) => (i === setIdx ? { ...s, images: { ...s.images, ...additions } } : s)),
+        );
+      }
+      if (unmatched.length) {
+        setError(
+          `Uploaded ${matchedCount} image${matchedCount === 1 ? "" : "s"}, but couldn't match filename${unmatched.length === 1 ? "" : "s"} to a colour: ${unmatched.join(", ")}. Upload those individually below.`,
+        );
+      } else {
+        flash(`Matched and uploaded ${matchedCount} background image${matchedCount === 1 ? "" : "s"}. Click Save & use to apply.`);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -627,650 +790,818 @@ export const SettingsModal: React.FC<{
                 {!editing ? (
                   <>
                     <h4 className="settings-pane-title">Brand Profiles</h4>
-                <p className="hint" style={{ marginTop: 0 }}>
-                  Brand Profiles control your colours, fonts, backgrounds, watermark, and logos across every graphic. Export a <code>.mgmbrand.zip</code> pack to share your university's brand with colleagues.
-                </p>
-                <div className="tool-row" style={{ marginTop: 4 }}>
-                  <button className="primary" style={{ width: "auto", margin: 0, padding: "6px 12px" }} onClick={() => startNewBrand(activeBrand)}>
-                    + New brand profile
-                  </button>
-                  <label className="filebtn" style={{ margin: 0 }}>
-                    Import Brand Pack…
-                    <input
-                      type="file"
-                      accept=".zip,.mgmbrand.zip"
-                      hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f) void importBrandPack(f, "local");
-                      }}
-                    />
-                  </label>
-                  {teamAvailable && (
-                    <label className="filebtn" style={{ margin: 0 }}>
-                      Import to Team Folder…
-                      <input
-                        type="file"
-                        accept=".zip,.mgmbrand.zip"
-                        hidden
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          e.target.value = "";
-                          if (f) void importBrandPack(f, "team");
-                        }}
-                      />
-                    </label>
-                  )}
-                </div>
+                    <p className="hint" style={{ marginTop: 0 }}>
+                      Brand Profiles control your colours, fonts, backgrounds, watermark, and logos across every graphic. Export a <code>.mgmbrand.zip</code> pack to share your university's brand with colleagues.
+                    </p>
+                    <div className="tool-row" style={{ marginTop: 4 }}>
+                      <button className="primary" style={{ width: "auto", margin: 0, padding: "6px 12px" }} onClick={() => startNewBrand(activeBrand)}>
+                        + New brand profile
+                      </button>
+                      <label className="filebtn" style={{ margin: 0 }}>
+                        Import Brand Pack…
+                        <input
+                          type="file"
+                          accept=".zip,.mgmbrand.zip"
+                          hidden
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            if (f) void importBrandPack(f, "local");
+                          }}
+                        />
+                      </label>
+                      {teamAvailable && (
+                        <label className="filebtn" style={{ margin: 0 }}>
+                          Import to Team Folder…
+                          <input
+                            type="file"
+                            accept=".zip,.mgmbrand.zip"
+                            hidden
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = "";
+                              if (f) void importBrandPack(f, "team");
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
 
-                <div className="brand-list">
-                  {brands.map((b) => {
-                    const isActive = b.id === activeBrand.id && (b.scope ?? "builtin") === (activeBrand.scope ?? "builtin");
-                    return (
-                      <div key={`${b.scope}:${b.id}`} className={`brand-card${isActive ? " on" : ""}`}>
-                        <div className="brand-card-head">
-                          <div className="brand-card-title">
-                            <strong>{b.name}</strong>
-                            <span className="tag">{b.scope === "builtin" ? "Built-in" : b.scope === "team" ? "Team" : "Local"}</span>
-                            {isActive && <span className="tag active-tag">Active</span>}
+                    <div className="brand-list">
+                      {brands.map((b) => {
+                        const isActive = b.id === activeBrand.id && (b.scope ?? "builtin") === (activeBrand.scope ?? "builtin");
+                        return (
+                          <div key={`${b.scope}:${b.id}`} className={`brand-card${isActive ? " on" : ""}`}>
+                            <div className="brand-card-head">
+                              <div className="brand-card-title">
+                                <strong>{b.name}</strong>
+                                <span className="tag">{b.scope === "builtin" ? "Built-in" : b.scope === "team" ? "Team" : "Local"}</span>
+                                {isActive && <span className="tag active-tag">Active</span>}
+                              </div>
+                              <div className="brand-card-actions">
+                                {!isActive && (
+                                  <button disabled={busy} onClick={() => void activateBrand(b)}>
+                                    Use
+                                  </button>
+                                )}
+                                <button disabled={busy} onClick={() => openEditor(b)}>
+                                  {b.scope === "builtin" ? "Duplicate & edit" : "Edit"}
+                                </button>
+                                {b.scope !== "builtin" && (
+                                  <a className="filebtn" style={{ margin: 0, textDecoration: "none" }} href={`/api/brands/${encodeURIComponent(b.scope ?? "local")}/${encodeURIComponent(b.id)}/export`}>
+                                    Export pack
+                                  </a>
+                                )}
+                                {b.scope !== "builtin" && (
+                                  <button disabled={busy} onClick={() => setConfirmDelete(b)}>
+                                    Delete
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="brand-swatch-strip">
+                              {b.colours.map((c) => (
+                                <span key={c.id} title={`${c.name} (${c.hex})`} style={{ background: c.hex }} />
+                              ))}
+                            </div>
+                            <div className="brand-card-meta">
+                              Fonts: {primaryFontFamily(b.fonts?.sans) || "Source Sans 3"} / {primaryFontFamily(b.fonts?.serif) || "Source Serif 4"}
+                              {brandFavoriteFonts(b).length > 0 ? ` · ${brandFavoriteFonts(b).length} favourite${brandFavoriteFonts(b).length === 1 ? "" : "s"}` : ""}
+                              {brandIncludesSystemFonts(b) ? " · + all Mac fonts" : ""}
+                            </div>
                           </div>
-                          <div className="brand-card-actions">
-                            {!isActive && (
-                              <button disabled={busy} onClick={() => void activateBrand(b)}>
-                                Use
-                              </button>
-                            )}
-                            <button disabled={busy} onClick={() => openEditor(b)}>
-                              {b.scope === "builtin" ? "Duplicate & edit" : "Edit"}
-                            </button>
-                            {b.scope !== "builtin" && (
-                              <a className="filebtn" style={{ margin: 0, textDecoration: "none" }} href={`/api/brands/${encodeURIComponent(b.scope ?? "local")}/${encodeURIComponent(b.id)}/export`}>
-                                Export pack
-                              </a>
-                            )}
-                            {b.scope !== "builtin" && (
-                              <button disabled={busy} onClick={() => void deleteBrand(b)}>
-                                Delete
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                        <div className="brand-swatch-strip">
-                          {b.colours.map((c) => (
-                            <span key={c.id} title={`${c.name} (${c.hex})`} style={{ background: c.hex }} />
-                          ))}
-                        </div>
-                        <div className="brand-card-meta">
-                          Fonts: {primaryFontFamily(b.fonts?.sans) || "Source Sans 3"} / {primaryFontFamily(b.fonts?.serif) || "Source Serif 4"}
-                          {brandFavoriteFonts(b).length > 0 ? ` · ${brandFavoriteFonts(b).length} favourite${brandFavoriteFonts(b).length === 1 ? "" : "s"}` : ""}
-                          {brandIncludesSystemFonts(b) ? " · + all Mac fonts" : ""}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                        );
+                      })}
+                    </div>
 
-                <div className="sub-head" style={{ marginTop: 14 }}>
-                  Fonts ({activeBrand.name})
-                </div>
-                <BrandFontsEditor
-                  fonts={activeBrand.fonts ?? DEFAULT_BRAND.fonts}
-                  systemFonts={systemFonts}
-                  onChange={(next) => void updateActiveBrandFonts(next)}
-                />
-              </>
-            ) : (
-              <div className="brand-editor">
-                <div className="tool-row" style={{ marginTop: 0, justifyContent: "space-between" }}>
-                  <button onClick={() => setEditing(null)}>← All brands</button>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button disabled={busy} onClick={() => void saveEditingBrand(false)}>
-                      Save
-                    </button>
-                    <button className="primary" style={{ width: "auto", margin: 0, padding: "6px 14px" }} disabled={busy} onClick={() => void saveEditingBrand(true)}>
-                      Save & use
-                    </button>
-                  </div>
-                </div>
-
-                <div className="row">
-                  <div>
-                    <label>Brand name</label>
-                    <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="e.g. University of Example" />
-                  </div>
-                  <div>
-                    <label>Support contact (optional)</label>
-                    <input
-                      value={editing.supportContact ?? ""}
-                      onChange={(e) => setEditing({ ...editing, supportContact: e.target.value })}
-                      placeholder="e.g. media-team@example.edu"
-                    />
-                  </div>
-                </div>
-
-                {teamAvailable && (
-                  <>
-                    <label>Save location</label>
-                    <Segmented
-                      value={editScope}
-                      options={[
-                        ["local", "This Mac only"],
-                        ["team", "Team Folder (shared)"],
-                      ]}
-                      onChange={(v) => setEditScope(v as "local" | "team")}
+                    <div className="sub-head" style={{ marginTop: 14 }}>
+                      Fonts ({activeBrand.name})
+                    </div>
+                    <BrandFontsEditor
+                      fonts={activeBrand.fonts ?? DEFAULT_BRAND.fonts}
+                      systemFonts={systemFonts}
+                      onChange={(next) => void updateActiveBrandFonts(next)}
                     />
                   </>
-                )}
+                ) : (
+                  <div className="brand-editor">
+                    <div className="tool-row" style={{ marginTop: 0, justifyContent: "space-between" }}>
+                      <button onClick={() => setEditing(null)}>← All brands</button>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button disabled={busy} onClick={() => void saveEditingBrand(false)}>
+                          Save
+                        </button>
+                        <button className="primary" style={{ width: "auto", margin: 0, padding: "6px 14px" }} disabled={busy} onClick={() => void saveEditingBrand(true)}>
+                          Save & use
+                        </button>
+                      </div>
+                    </div>
 
-                <div className="sub-head">Brand colours ({editing.colours.length}/16)</div>
-                <p className="hint" style={{ marginTop: 4 }}>
-                  Text ink switches automatically between light and dark using WCAG contrast (or override per swatch).
-                </p>
-                <div className="brand-colours-edit">
-                  {editing.colours.map((c, idx) => {
-                    const light = isLightColour(c.hex, c.ink);
-                    return (
-                      <div key={idx} className="brand-colour-row">
+                    <div className="row">
+                      <div>
+                        <label>Brand name</label>
+                        <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="e.g. University of Example" />
+                      </div>
+                      <div>
+                        <label>Support contact (optional)</label>
+                        <input
+                          value={editing.supportContact ?? ""}
+                          onChange={(e) => setEditing({ ...editing, supportContact: e.target.value })}
+                          placeholder="e.g. media-team@example.edu"
+                        />
+                      </div>
+                    </div>
+
+                    {teamAvailable && (
+                      <>
+                        <label>Save location</label>
+                        <Segmented
+                          value={editScope}
+                          options={[
+                            ["local", "This Mac only"],
+                            ["team", "Team Folder (shared)"],
+                          ]}
+                          onChange={(v) => setEditScope(v as "local" | "team")}
+                        />
+                      </>
+                    )}
+
+                    <div className="sub-head">Brand colours ({editing.colours.length}/16)</div>
+                    <p className="hint" style={{ marginTop: 4 }}>
+                      Text ink switches automatically between light and dark using WCAG contrast (or override per swatch).
+                    </p>
+                    <div className="brand-colours-edit">
+                      {editing.colours.map((c, idx) => {
+                        const light = isLightColour(c.hex, c.ink);
+                        return (
+                          <div key={idx} className="brand-colour-row">
+                            <input
+                              type="color"
+                              value={/^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : "#162032"}
+                              onChange={(e) => updateColour(idx, { hex: e.target.value.toUpperCase() })}
+                            />
+                            <input
+                              value={c.name}
+                              placeholder="Name"
+                              onChange={(e) => updateColour(idx, { name: e.target.value, id: slugId(e.target.value) || c.id })}
+                            />
+                            <input
+                              className="hex-input"
+                              value={c.hex}
+                              onChange={(e) => updateColour(idx, { hex: e.target.value })}
+                            />
+                            <select
+                              value={c.ink ?? "auto"}
+                              onChange={(e) => updateColour(idx, { ink: e.target.value as BrandColour["ink"] })}
+                              title="Text colour on this background"
+                            >
+                              <option value="auto">Ink: Auto ({light ? "Dark" : "White"})</option>
+                              <option value="light">Ink: White</option>
+                              <option value="dark">Ink: Dark</option>
+                            </select>
+                            <button disabled={idx === 0} title="Move up" onClick={() => moveColour(idx, -1)}>↑</button>
+                            <button disabled={idx === editing.colours.length - 1} title="Move down" onClick={() => moveColour(idx, 1)}>↓</button>
+                            <button
+                              disabled={editing.colours.length <= 1}
+                              title="Remove colour"
+                              onClick={() => setEditing({ ...editing, colours: editing.colours.filter((_, i) => i !== idx) })}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {editing.colours.length < 16 && (
+                      <button style={{ marginTop: 6 }} onClick={addColour}>
+                        + Add colour
+                      </button>
+                    )}
+
+                    <div className="brand-asset-row" style={{ marginTop: 10 }}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                        <strong>Dark text colour (on light backgrounds)</strong>
+                        <span className="hint" style={{ margin: 0 }}>
+                          Text, rules, and accents drawn on White and other light swatches (default {DEFAULT_DARK_INK}).
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <input
                           type="color"
-                          value={/^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : "#162032"}
-                          onChange={(e) => updateColour(idx, { hex: e.target.value.toUpperCase() })}
-                        />
-                        <input
-                          value={c.name}
-                          placeholder="Name"
-                          onChange={(e) => updateColour(idx, { name: e.target.value, id: slugId(e.target.value) || c.id })}
+                          value={normalizeBrandHex(editing.darkInk, DEFAULT_DARK_INK)}
+                          onChange={(e) => setEditing({ ...editing, darkInk: e.target.value.toUpperCase() })}
+                          style={{ width: 36, height: 30, padding: 1, cursor: "pointer" }}
                         />
                         <input
                           className="hex-input"
-                          value={c.hex}
-                          onChange={(e) => updateColour(idx, { hex: e.target.value })}
+                          style={{ width: 88, fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12.5 }}
+                          value={editing.darkInk ?? DEFAULT_DARK_INK}
+                          onChange={(e) => setEditing({ ...editing, darkInk: e.target.value })}
                         />
-                        <select
-                          value={c.ink ?? "auto"}
-                          onChange={(e) => updateColour(idx, { ink: e.target.value as BrandColour["ink"] })}
-                          title="Text colour on this background"
-                        >
-                          <option value="auto">Ink: Auto ({light ? "Dark" : "White"})</option>
-                          <option value="light">Ink: White</option>
-                          <option value="dark">Ink: Dark</option>
-                        </select>
-                        <button disabled={idx === 0} title="Move up" onClick={() => moveColour(idx, -1)}>↑</button>
-                        <button disabled={idx === editing.colours.length - 1} title="Move down" onClick={() => moveColour(idx, 1)}>↓</button>
-                        <button
-                          disabled={editing.colours.length <= 1}
-                          title="Remove colour"
-                          onClick={() => setEditing({ ...editing, colours: editing.colours.filter((_, i) => i !== idx) })}
-                        >
-                          ×
-                        </button>
+                        {normalizeBrandHex(editing.darkInk, DEFAULT_DARK_INK) !== DEFAULT_DARK_INK && (
+                          <button onClick={() => setEditing({ ...editing, darkInk: DEFAULT_DARK_INK })}>Reset</button>
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-                {editing.colours.length < 16 && (
-                  <button style={{ marginTop: 6 }} onClick={addColour}>
-                    + Add colour
-                  </button>
-                )}
+                    </div>
 
-                <div className="sub-head">Fonts</div>
-                <BrandFontsEditor
-                  fonts={editing.fonts}
-                  systemFonts={systemFonts}
-                  onChange={(next) => setEditing({ ...editing, fonts: next })}
-                />
-
-                <div className="sub-head">Backgrounds & corner watermark</div>
-                <label>Default background style</label>
-                <Segmented
-                  value={editing.backgrounds?.defaultStyle ?? "gradient"}
-                  options={[
-                    ["gradient", "Subtle gradient"],
-                    ["solid", "Solid colour"],
-                    ["custom", "Custom image"],
-                  ]}
-                  onChange={(v) =>
-                    setEditing({
-                      ...editing,
-                      backgrounds: { ...editing.backgrounds, defaultStyle: v as "gradient" | "solid" | "custom" },
-                    })
-                  }
-                />
-                <div className="brand-asset-row" style={{ marginTop: 8 }}>
-                  <span>
-                    Custom background image: {editing.backgrounds?.custom?._default ? "Uploaded" : "None (uses Gradient/Solid)"}
-                  </span>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <label className="filebtn" style={{ margin: 0 }}>
-                      Upload background…
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        hidden
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          e.target.value = "";
-                          if (f) void handleCustomBgUpload(f);
-                        }}
-                      />
-                    </label>
-                    {editing.backgrounds?.custom?._default && (
-                      <button
-                        onClick={() =>
-                          setEditing({
-                            ...editing,
-                            backgrounds: { ...editing.backgrounds, custom: undefined },
-                          })
-                        }
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="brand-asset-row" style={{ marginTop: 8 }}>
-                  <span>
-                    Corner watermark (optional): {editing.backgrounds?.watermark?.file ? "Uploaded" : "None"}
-                  </span>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    <label className="filebtn" style={{ margin: 0 }}>
-                      Upload PNG/SVG…
-                      <input
-                        type="file"
-                        accept="image/png,image/svg+xml,image/webp"
-                        hidden
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          e.target.value = "";
-                          if (f) void handleWatermarkUpload(f);
-                        }}
-                      />
-                    </label>
-                    {editing.backgrounds?.watermark?.file && (
-                      <button
-                        onClick={() =>
-                          setEditing({
-                            ...editing,
-                            backgrounds: { ...editing.backgrounds, watermark: null },
-                          })
-                        }
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {editing.backgrounds?.watermark?.file && (
-                  <div className="props" style={{ marginTop: 6 }}>
-                    <label>Corner</label>
-                    <Segmented
-                      value={editing.backgrounds.watermark.corner}
-                      options={[
-                        ["topLeft", "Top left"],
-                        ["topRight", "Top right"],
-                        ["bottomLeft", "Bottom left"],
-                        ["bottomRight", "Bottom right"],
-                      ]}
-                      onChange={(v) =>
-                        setEditing({
-                          ...editing,
-                          backgrounds: {
-                            ...editing.backgrounds,
-                            watermark: { ...editing.backgrounds.watermark!, corner: v as any },
-                          },
-                        })
-                      }
+                    <div className="sub-head">Fonts</div>
+                    <BrandFontsEditor
+                      fonts={editing.fonts}
+                      systemFonts={systemFonts}
+                      onChange={(next) => setEditing({ ...editing, fonts: next })}
                     />
-                    <Slider
-                      label="Size"
-                      value={editing.backgrounds.watermark.widthPct}
-                      min={5}
-                      max={35}
-                      step={1}
-                      fmt={(v) => `${v}% width`}
-                      onChange={(v) =>
-                        setEditing({
-                          ...editing,
-                          backgrounds: {
-                            ...editing.backgrounds,
-                            watermark: { ...editing.backgrounds.watermark!, widthPct: v },
-                          },
-                        })
-                      }
-                    />
-                    <Slider
-                      label="Opacity"
-                      value={editing.backgrounds.watermark.opacity}
-                      min={0.05}
-                      max={1}
-                      step={0.05}
-                      fmt={(v) => `${Math.round(v * 100)}%`}
-                      onChange={(v) =>
-                        setEditing({
-                          ...editing,
-                          backgrounds: {
-                            ...editing.backgrounds,
-                            watermark: { ...editing.backgrounds.watermark!, opacity: v },
-                          },
-                        })
-                      }
-                    />
-                  </div>
-                )}
 
-                <div className="sub-head">Logos</div>
-                <p className="hint" style={{ marginTop: 4 }}>
-                  Transparent PNG or SVG logos are automatically measured so they align cleanly in the Logo graphic and Corner bug.
-                </p>
-                <div className="brand-logo-grid">
-                  {LOGO_SLOTS.map((s) => {
-                    const current = editing.logos?.[s.key];
-                    return (
-                      <div key={s.key} className="brand-logo-slot">
-                        <div className="brand-logo-preview">
-                          {current ? <img src={current.file} alt={s.label} /> : <span className="muted">Not set</span>}
-                        </div>
-                        <div className="brand-logo-meta">
-                          <strong>{s.label}</strong>
-                          <span className="hint" style={{ margin: 0 }}>{s.hint}</span>
-                          <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-                            <label className="filebtn small" style={{ margin: 0 }}>
-                              {current ? "Replace…" : "Upload…"}
-                              <input
-                                type="file"
-                                accept="image/png,image/svg+xml,image/webp"
-                                hidden
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  e.target.value = "";
-                                  if (f) void handleLogoUpload(s.key, f);
-                                }}
-                              />
-                            </label>
-                            {current && (
-                              <button
-                                className="link"
-                                onClick={() => {
-                                  const nextLogos = { ...(editing.logos ?? {}) };
-                                  delete nextLogos[s.key];
-                                  setEditing({ ...editing, logos: nextLogos });
-                                }}
-                              >
-                                Remove
-                              </button>
-                            )}
+                    <div className="sub-head">Backgrounds & corner watermark</div>
+                    {(() => {
+                      const bgSets = editing.backgrounds?.customSets ?? brandCustomBackgroundSets(editing);
+                      const usableSets = bgSets.filter((s) => Object.values(s.images ?? {}).some(Boolean));
+                      const defaultBgVal = brandDefaultBackgroundStyle({
+                        ...editing,
+                        backgrounds: { ...editing.backgrounds, customSets: bgSets, custom: {} },
+                      });
+                      return (
+                        <>
+                          <label>Default background style</label>
+                          <select
+                            value={defaultBgVal}
+                            onChange={(e) =>
+                              setEditing({
+                                ...editing,
+                                backgrounds: { ...editing.backgrounds, defaultStyle: e.target.value },
+                              })
+                            }
+                          >
+                            <option value="gradient">Subtle gradient</option>
+                            <option value="solid">Solid colour</option>
+                            {usableSets.map((s) => (
+                              <option key={s.id} value={bgStyleForSet(s)}>
+                                {s.name.trim() || s.id}
+                              </option>
+                            ))}
+                          </select>
+
+                          <div className="brand-bg-sets" style={{ marginTop: 8 }}>
+                            <div className="brand-bg-sets-head">
+                              <span className="hint" style={{ margin: 0 }}>
+                                <strong>Custom background sets</strong> — add one or more named image sets (e.g. Plain artwork, With circles). Each set can have a single image or one per brand colour.
+                              </span>
+                              {bgSets.length < 6 && (
+                                <button type="button" onClick={addBackgroundSet}>
+                                  + Add background set
+                                </button>
+                              )}
+                            </div>
+
+                            {bgSets.map((set, setIdx) => {
+                              const perColourCount = editing.colours.filter((c) => Boolean(set.images?.[c.id])).length;
+                              const hasDefaultImg = Boolean(set.images?._default);
+                              return (
+                                <div key={set.id} className="brand-bg-set-card">
+                                  <div className="brand-bg-set-top">
+                                    <input
+                                      value={set.name}
+                                      placeholder="Background name (e.g. Artwork, With circles)"
+                                      onChange={(e) =>
+                                        updateBackgroundSets((sets) =>
+                                          sets.map((s, i) => (i === setIdx ? { ...s, name: e.target.value } : s)),
+                                        )
+                                      }
+                                    />
+                                    <label className="filebtn small" style={{ margin: 0 }} title="Select multiple images named after your brand colours (e.g. bg-blue.png)">
+                                      Upload multiple…
+                                      <input
+                                        type="file"
+                                        accept="image/png,image/jpeg,image/webp"
+                                        multiple
+                                        hidden
+                                        onChange={(e) => {
+                                          const fl = e.target.files;
+                                          if (fl?.length) void handleSetBatchUpload(setIdx, fl);
+                                          e.target.value = "";
+                                        }}
+                                      />
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateBackgroundSets((sets) => sets.filter((_, i) => i !== setIdx))}
+                                    >
+                                      Remove set
+                                    </button>
+                                  </div>
+
+                                  <div className="brand-bg-default-row">
+                                    <span>
+                                      Fallback image (all colours): {hasDefaultImg ? "Uploaded" : "None"}
+                                    </span>
+                                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                      {hasDefaultImg && (
+                                        <img className="brand-bg-thumb" src={set.images._default} alt="" />
+                                      )}
+                                      <label className="filebtn small" style={{ margin: 0 }}>
+                                        {hasDefaultImg ? "Replace…" : "Upload…"}
+                                        <input
+                                          type="file"
+                                          accept="image/png,image/jpeg,image/webp"
+                                          hidden
+                                          onChange={(e) => {
+                                            const f = e.target.files?.[0];
+                                            e.target.value = "";
+                                            if (f) void handleSetImageUpload(setIdx, "_default", f);
+                                          }}
+                                        />
+                                      </label>
+                                      {hasDefaultImg && (
+                                        <button
+                                          type="button"
+                                          className="link"
+                                          onClick={() =>
+                                            updateBackgroundSets((sets) =>
+                                              sets.map((s, i) => {
+                                                if (i !== setIdx) return s;
+                                                const nextImages = { ...s.images };
+                                                delete nextImages._default;
+                                                return { ...s, images: nextImages };
+                                              }),
+                                            )
+                                          }
+                                        >
+                                          Remove
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <details className="brand-bg-colours-details">
+                                    <summary>
+                                      Per-colour images ({perColourCount}/{editing.colours.length} set)
+                                    </summary>
+                                    <div className="brand-bg-colours-list">
+                                      {editing.colours.map((c) => {
+                                        const imgUrl = set.images?.[c.id];
+                                        return (
+                                          <div key={c.id} className="brand-bg-colour-item">
+                                            <span className="brand-bg-swatch" style={{ background: c.hex }} />
+                                            <span className="brand-bg-colour-name">{c.name}</span>
+                                            {imgUrl ? (
+                                              <img className="brand-bg-thumb" src={imgUrl} alt="" />
+                                            ) : (
+                                              <span className="hint" style={{ margin: 0 }}>Not set</span>
+                                            )}
+                                            <label className="filebtn small" style={{ margin: 0 }}>
+                                              {imgUrl ? "Replace…" : "Upload…"}
+                                              <input
+                                                type="file"
+                                                accept="image/png,image/jpeg,image/webp"
+                                                hidden
+                                                onChange={(e) => {
+                                                  const f = e.target.files?.[0];
+                                                  e.target.value = "";
+                                                  if (f) void handleSetImageUpload(setIdx, c.id, f);
+                                                }}
+                                              />
+                                            </label>
+                                            {imgUrl && (
+                                              <button
+                                                type="button"
+                                                className="link"
+                                                onClick={() =>
+                                                  updateBackgroundSets((sets) =>
+                                                    sets.map((s, i) => {
+                                                      if (i !== setIdx) return s;
+                                                      const nextImages = { ...s.images };
+                                                      delete nextImages[c.id];
+                                                      return { ...s, images: nextImages };
+                                                    }),
+                                                  )
+                                                }
+                                              >
+                                                Remove
+                                              </button>
+                                            )}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </details>
+                                </div>
+                              );
+                            })}
                           </div>
-                        </div>
+                        </>
+                      );
+                    })()}
+
+                    <div className="brand-asset-row" style={{ marginTop: 8 }}>
+                      <span>
+                        Corner watermark (optional): {editing.backgrounds?.watermark?.file ? "Uploaded" : "None"}
+                      </span>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <label className="filebtn" style={{ margin: 0 }}>
+                          Upload PNG/SVG…
+                          <input
+                            type="file"
+                            accept="image/png,image/svg+xml,image/webp"
+                            hidden
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = "";
+                              if (f) void handleWatermarkUpload(f);
+                            }}
+                          />
+                        </label>
+                        {editing.backgrounds?.watermark?.file && (
+                          <button
+                            onClick={() =>
+                              setEditing({
+                                ...editing,
+                                backgrounds: { ...editing.backgrounds, watermark: null },
+                              })
+                            }
+                          >
+                            Remove
+                          </button>
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+                    </div>
+                    {editing.backgrounds?.watermark?.file && (
+                      <div className="props" style={{ marginTop: 6 }}>
+                        <label>Corner</label>
+                        <Segmented
+                          value={editing.backgrounds.watermark.corner}
+                          options={[
+                            ["topLeft", "Top left"],
+                            ["topRight", "Top right"],
+                            ["bottomLeft", "Bottom left"],
+                            ["bottomRight", "Bottom right"],
+                          ]}
+                          onChange={(v) =>
+                            setEditing({
+                              ...editing,
+                              backgrounds: {
+                                ...editing.backgrounds,
+                                watermark: { ...editing.backgrounds.watermark!, corner: v as any },
+                              },
+                            })
+                          }
+                        />
+                        <Slider
+                          label="Size"
+                          value={editing.backgrounds.watermark.widthPct}
+                          min={5}
+                          max={35}
+                          step={1}
+                          fmt={(v) => `${v}% width`}
+                          onChange={(v) =>
+                            setEditing({
+                              ...editing,
+                              backgrounds: {
+                                ...editing.backgrounds,
+                                watermark: { ...editing.backgrounds.watermark!, widthPct: v },
+                              },
+                            })
+                          }
+                        />
+                        <Slider
+                          label="Opacity"
+                          value={editing.backgrounds.watermark.opacity}
+                          min={0.05}
+                          max={1}
+                          step={0.05}
+                          fmt={(v) => `${Math.round(v * 100)}%`}
+                          onChange={(v) =>
+                            setEditing({
+                              ...editing,
+                              backgrounds: {
+                                ...editing.backgrounds,
+                                watermark: { ...editing.backgrounds.watermark!, opacity: v },
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                    )}
 
-        {tab === "export" && settings && (
-          <div className="settings-pane">
-            <h4 className="settings-pane-title">Export defaults</h4>
-            <label>Default export format</label>
-            <Segmented
-              value={settings.defaultFormat}
-              options={[
-                ["prores", "ProRes (.mov — 4444 alpha / 422 HQ)"],
-                ["mp4", "H.264 (.mp4 — web & review)"],
-              ]}
-              onChange={(v) => setSettings({ ...settings, defaultFormat: v as "prores" | "mp4" })}
-            />
-            <p className="hint">
-              ProRes works natively in DaVinci Resolve, Adobe Premiere Pro, Final Cut Pro, and Avid Media Composer (overlays export with alpha in ProRes 4444). You can still switch format per export on the Export bar.
-            </p>
-
-            <label>Default resolution</label>
-            <Segmented
-              value={settings.defaultSize}
-              options={[
-                ["4k", "4K (3840 × 2160)"],
-                ["1080", "1080p (1920 × 1080)"],
-              ]}
-              onChange={(v) => setSettings({ ...settings, defaultSize: v as "4k" | "1080" })}
-            />
-
-            <label>Default frame rate</label>
-            <Segmented
-              value={String(settings.defaultFps)}
-              options={[
-                ["24", "24 fps"],
-                ["25", "25 fps"],
-                ["30", "30 fps"],
-                ["50", "50 fps"],
-              ]}
-              onChange={(v) => setSettings({ ...settings, defaultFps: Number(v) })}
-            />
-
-            <label>Default export folder (optional)</label>
-            <div className="folder">
-              <input
-                value={settings.defaultExportFolder}
-                placeholder="Last used folder"
-                onChange={(e) => setSettings({ ...settings, defaultExportFolder: e.target.value })}
-              />
-              <button onClick={() => void chooseFolderFor("defaultExportFolder", "Choose default export folder:")}>Choose…</button>
-              {settings.defaultExportFolder && (
-                <button onClick={() => setSettings({ ...settings, defaultExportFolder: "" })}>Clear</button>
-              )}
-            </div>
-
-            <div className="deck-actions" style={{ marginTop: 14 }}>
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() =>
-                  void saveSettings({
-                    defaultFormat: settings.defaultFormat,
-                    defaultSize: settings.defaultSize,
-                    defaultFps: settings.defaultFps,
-                    defaultExportFolder: settings.defaultExportFolder,
-                  })
-                }
-              >
-                Save export defaults
-              </button>
-            </div>
-          </div>
-        )}
-
-        {tab === "team" && settings && (
-          <div className="settings-pane">
-            <h4 className="settings-pane-title">Team Folder</h4>
-            <p className="hint" style={{ marginTop: 0 }}>
-              Point to any folder synced across your media team — SharePoint / OneDrive, Google Drive, Dropbox, or a mounted network share (SMB/NAS) — to share <b>Brand Profiles</b>, <b>Team Templates</b>, and <b>Team Graphics</b> automatically. Leave blank to run in solo mode.
-            </p>
-
-            <label>Shared Team Folder</label>
-            <div className="folder">
-              <input
-                value={settings.teamFolder}
-                placeholder="Not configured (solo mode)"
-                onChange={(e) => setSettings({ ...settings, teamFolder: e.target.value })}
-              />
-              <button onClick={() => void chooseFolderFor("teamFolder", "Choose shared Team Folder:")}>Choose…</button>
-              {settings.teamFolder && (
-                <button onClick={() => setSettings({ ...settings, teamFolder: "" })}>Clear</button>
-              )}
-            </div>
-
-            <p className="hint">
-              Status:{" "}
-              {!settings.teamFolder ? (
-                <span>Solo mode (no Team Folder set)</span>
-              ) : settings.teamAvailable ? (
-                <span style={{ color: "var(--accent)" }}>Connected</span>
-              ) : (
-                <span style={{ color: "var(--danger)" }}>Folder not currently reachable</span>
-              )}
-            </p>
-
-            <label>Team support contact (optional, shown in Debug Info)</label>
-            <input
-              value={settings.supportContact}
-              placeholder="e.g. media-support@example.edu"
-              onChange={(e) => setSettings({ ...settings, supportContact: e.target.value })}
-            />
-
-            <div className="deck-actions" style={{ marginTop: 14 }}>
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() =>
-                  void saveSettings(
-                    {
-                      teamFolder: settings.teamFolder.trim(),
-                      supportContact: settings.supportContact.trim(),
-                    },
-                    "Team settings saved.",
-                  )
-                }
-              >
-                Save Team settings
-              </button>
-            </div>
-          </div>
-        )}
-
-        {tab === "integrations" && settings && (
-          <div className="settings-pane">
-            <h4 className="settings-pane-title">Integrations</h4>
-            <p className="hint" style={{ marginTop: 0 }}>
-              Enable integrations for the video editing software you use. Turning an integration off hides its buttons and panels cleanly from the app.
-            </p>
-
-            <div className="integration-list">
-              <label className="integration-item">
-                <input
-                  type="checkbox"
-                  disabled={busy}
-                  checked={settings.resolveEnabled !== "off"}
-                  onChange={(e) => {
-                    const next: "auto" | "off" = e.target.checked ? "auto" : "off";
-                    setSettings({ ...settings, resolveEnabled: next });
-                    void saveSettings(
-                      { resolveEnabled: next },
-                      e.target.checked ? "DaVinci Resolve integration enabled." : "DaVinci Resolve integration disabled.",
-                    );
-                  }}
-                />
-                <div className="integration-meta">
-                  <strong>DaVinci Resolve</strong>
-                  <span>
-                    Import exports into the Media Pool, place clips on the timeline, grab video frames, time graphics to markers, and reopen graphics from Resolve.
-                  </span>
-                </div>
-              </label>
-            </div>
-
-            <p className="hint" style={{ marginTop: 6 }}>
-              Exports in ProRes (.mov) and H.264 (.mp4) work in any editor — including Adobe Premiere Pro, Final Cut Pro, and Avid Media Composer. Direct integrations for additional editors can be added here in future releases.
-            </p>
-          </div>
-        )}
-
-        {tab === "updates" && settings && (
-          <div className="settings-pane">
-            <h4 className="settings-pane-title">Updates</h4>
-            <p className="hint" style={{ marginTop: 0 }}>
-              Motion Graphics Maker can check quietly for new releases when it opens. Updates are never installed automatically — you always choose whether to download or skip a version.
-            </p>
-
-            <div className="integration-list">
-              <label className="integration-item">
-                <input
-                  type="checkbox"
-                  disabled={busy}
-                  checked={settings.updateSource !== "off"}
-                  onChange={(e) => {
-                    const next: "github" | "off" = e.target.checked ? "github" : "off";
-                    setSettings({ ...settings, updateSource: next });
-                    void saveSettings(
-                      { updateSource: next },
-                      e.target.checked ? "Automatic update checks enabled." : "Automatic update checks turned off.",
-                    );
-                  }}
-                />
-                <div className="integration-meta">
-                  <strong>Automatically check for updates</strong>
-                  <span>Show a banner with release notes when a newer version is available, so you can choose to download it or skip it.</span>
-                </div>
-              </label>
-            </div>
-
-            {settings.skippedVersion && (
-              <div className="brand-asset-row" style={{ marginTop: 8 }}>
-                <span>Skipped version: <strong>{settings.skippedVersion}</strong></span>
-                <button
-                  disabled={busy}
-                  onClick={() => void saveSettings({ skippedVersion: "" }, "Cleared skipped version.")}
-                >
-                  Clear
-                </button>
+                    <div className="sub-head">Logos</div>
+                    <p className="hint" style={{ marginTop: 4 }}>
+                      Transparent PNG or SVG logos are automatically measured so they align cleanly in the Logo graphic and Corner bug.
+                    </p>
+                    <div className="brand-logo-grid">
+                      {LOGO_SLOTS.map((s) => {
+                        const current = editing.logos?.[s.key];
+                        return (
+                          <div key={s.key} className="brand-logo-slot">
+                            <div className={`brand-logo-preview ${s.preview === "light" ? "on-light" : "on-dark"}`}>
+                              {current ? <img src={current.file} alt={s.label} /> : <span className="muted">Not set</span>}
+                            </div>
+                            <div className="brand-logo-meta">
+                              <strong>{s.label}</strong>
+                              <span className="hint" style={{ margin: 0 }}>{s.hint}</span>
+                              <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+                                <label className="filebtn small" style={{ margin: 0 }}>
+                                  {current ? "Replace…" : "Upload…"}
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/svg+xml,image/webp"
+                                    hidden
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = "";
+                                      if (f) void handleLogoUpload(s.key, f);
+                                    }}
+                                  />
+                                </label>
+                                {current && (
+                                  <button
+                                    className="link"
+                                    onClick={() => {
+                                      const nextLogos = { ...(editing.logos ?? {}) };
+                                      delete nextLogos[s.key];
+                                      setEditing({ ...editing, logos: nextLogos });
+                                    }}
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
-            <div className="deck-actions" style={{ marginTop: 12 }}>
-              <button
-                disabled={busy || checkingUpdate}
-                onClick={async () => {
-                  setCheckingUpdate(true);
-                  setError("");
-                  try {
-                    const r = await api<UpdateCheckResult>("/api/update?includeSkipped=1");
-                    setUpdateCheck(r);
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setCheckingUpdate(false);
-                  }
-                }}
-              >
-                {checkingUpdate ? "Checking…" : "Check for updates now"}
-              </button>
-            </div>
+            {tab === "export" && settings && (
+              <div className="settings-pane">
+                <h4 className="settings-pane-title">Export defaults</h4>
+                <label>Default export format</label>
+                <Segmented
+                  value={settings.defaultFormat}
+                  options={[
+                    ["prores", "ProRes (.mov — 4444 alpha / 422 HQ)"],
+                    ["mp4", "H.264 (.mp4 — web & review)"],
+                  ]}
+                  onChange={(v) => setSettings({ ...settings, defaultFormat: v as "prores" | "mp4" })}
+                />
+                <p className="hint">
+                  ProRes works natively in DaVinci Resolve, Adobe Premiere Pro, Final Cut Pro, and Avid Media Composer (overlays export with alpha in ProRes 4444). You can still switch format per export on the Export bar.
+                </p>
 
-            {updateCheck && (
-              <div className="brand-asset-row" style={{ marginTop: 10 }}>
-                <span>
-                  {!updateCheck.configured
-                    ? updateCheck.source === "off"
-                      ? `Update checks are turned off (installed: v${updateCheck.current}).`
-                      : `You're running v${updateCheck.current} (release feed will activate once published).`
-                    : updateCheck.available && updateCheck.latest
-                      ? `Version ${updateCheck.latest} is available (you have ${updateCheck.current}).`
-                      : `You're up to date (v${updateCheck.current}).`}
-                </span>
-                {updateCheck.available && updateCheck.latest && (
+                <label>Default resolution</label>
+                <Segmented
+                  value={settings.defaultSize}
+                  options={[
+                    ["4k", "4K (3840 × 2160)"],
+                    ["1080", "1080p (1920 × 1080)"],
+                  ]}
+                  onChange={(v) => setSettings({ ...settings, defaultSize: v as "4k" | "1080" })}
+                />
+
+                <label>Default frame rate</label>
+                <Segmented
+                  value={String(settings.defaultFps)}
+                  options={[
+                    ["24", "24 fps"],
+                    ["25", "25 fps"],
+                    ["30", "30 fps"],
+                    ["50", "50 fps"],
+                  ]}
+                  onChange={(v) => setSettings({ ...settings, defaultFps: Number(v) })}
+                />
+
+                <label>Default export folder (optional)</label>
+                <div className="folder">
+                  <input
+                    value={settings.defaultExportFolder}
+                    placeholder="Last used folder"
+                    onChange={(e) => setSettings({ ...settings, defaultExportFolder: e.target.value })}
+                  />
+                  <button onClick={() => void chooseFolderFor("defaultExportFolder", "Choose default export folder:")}>Choose…</button>
+                  {settings.defaultExportFolder && (
+                    <button onClick={() => setSettings({ ...settings, defaultExportFolder: "" })}>Clear</button>
+                  )}
+                </div>
+
+                <div className="deck-actions" style={{ marginTop: 14 }}>
                   <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void saveSettings({
+                        defaultFormat: settings.defaultFormat,
+                        defaultSize: settings.defaultSize,
+                        defaultFps: settings.defaultFps,
+                        defaultExportFolder: settings.defaultExportFolder,
+                      })
+                    }
+                  >
+                    Save export defaults
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {tab === "team" && settings && (
+              <div className="settings-pane">
+                <h4 className="settings-pane-title">Team Folder</h4>
+                <p className="hint" style={{ marginTop: 0 }}>
+                  Point to any folder synced across your media team — SharePoint / OneDrive, Google Drive, Dropbox, or a mounted network share (SMB/NAS) — to share <b>Brand Profiles</b>, <b>Team Templates</b>, and <b>Team Graphics</b> automatically. Leave blank to run in solo mode.
+                </p>
+
+                <label>Shared Team Folder</label>
+                <div className="folder">
+                  <input
+                    value={settings.teamFolder}
+                    placeholder="Not configured (solo mode)"
+                    onChange={(e) => setSettings({ ...settings, teamFolder: e.target.value })}
+                  />
+                  <button onClick={() => void chooseFolderFor("teamFolder", "Choose shared Team Folder:")}>Choose…</button>
+                  {settings.teamFolder && (
+                    <button onClick={() => setSettings({ ...settings, teamFolder: "" })}>Clear</button>
+                  )}
+                </div>
+
+                <p className="hint">
+                  Status:{" "}
+                  {!settings.teamFolder ? (
+                    <span>Solo mode (no Team Folder set)</span>
+                  ) : settings.teamAvailable ? (
+                    <span style={{ color: "var(--accent)" }}>Connected</span>
+                  ) : (
+                    <span style={{ color: "var(--danger)" }}>Folder not currently reachable</span>
+                  )}
+                </p>
+
+                <label>Team support contact (optional, shown in Debug Info)</label>
+                <input
+                  value={settings.supportContact}
+                  placeholder="e.g. media-support@example.edu"
+                  onChange={(e) => setSettings({ ...settings, supportContact: e.target.value })}
+                />
+
+                <div className="deck-actions" style={{ marginTop: 14 }}>
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void saveSettings(
+                        {
+                          teamFolder: settings.teamFolder.trim(),
+                          supportContact: settings.supportContact.trim(),
+                        },
+                        "Team settings saved.",
+                      )
+                    }
+                  >
+                    Save Team settings
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {tab === "integrations" && settings && (
+              <div className="settings-pane">
+                <h4 className="settings-pane-title">Integrations</h4>
+                <p className="hint" style={{ marginTop: 0 }}>
+                  Enable integrations for the video editing software you use. Turning an integration off hides its buttons and panels cleanly from the app.
+                </p>
+
+                <div className="integration-list">
+                  <label className="integration-item">
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={settings.resolveEnabled !== "off"}
+                      onChange={(e) => {
+                        const next: "auto" | "off" = e.target.checked ? "auto" : "off";
+                        setSettings({ ...settings, resolveEnabled: next });
+                        void saveSettings(
+                          { resolveEnabled: next },
+                          e.target.checked ? "DaVinci Resolve integration enabled." : "DaVinci Resolve integration disabled.",
+                        );
+                      }}
+                    />
+                    <div className="integration-meta">
+                      <strong>DaVinci Resolve</strong>
+                      <span>
+                        Import exports into the Media Pool, place clips on the timeline, grab video frames, time graphics to markers, and reopen graphics from Resolve.
+                      </span>
+                    </div>
+                  </label>
+                </div>
+
+                <p className="hint" style={{ marginTop: 6 }}>
+                  Exports in ProRes (.mov) and H.264 (.mp4) work in any editor — including Adobe Premiere Pro, Final Cut Pro, and Avid Media Composer. Direct integrations for additional editors can be added here in future releases.
+                </p>
+              </div>
+            )}
+
+            {tab === "updates" && settings && (
+              <div className="settings-pane">
+                <h4 className="settings-pane-title">Updates</h4>
+                <p className="hint" style={{ marginTop: 0 }}>
+                  Motion Graphics Maker can check quietly for new releases when it opens. Updates are never installed automatically — you always choose whether to download or skip a version.
+                </p>
+
+                <div className="integration-list">
+                  <label className="integration-item">
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={settings.updateSource !== "off"}
+                      onChange={(e) => {
+                        const next: "github" | "off" = e.target.checked ? "github" : "off";
+                        setSettings({ ...settings, updateSource: next });
+                        void saveSettings(
+                          { updateSource: next },
+                          e.target.checked ? "Automatic update checks enabled." : "Automatic update checks turned off.",
+                        );
+                      }}
+                    />
+                    <div className="integration-meta">
+                      <strong>Automatically check for updates</strong>
+                      <span>Show a banner with release notes when a newer version is available, so you can choose to download it or skip it.</span>
+                    </div>
+                  </label>
+                </div>
+
+                {settings.skippedVersion && (
+                  <div className="brand-asset-row" style={{ marginTop: 8 }}>
+                    <span>Skipped version: <strong>{settings.skippedVersion}</strong></span>
+                    <button
+                      disabled={busy}
+                      onClick={() => void saveSettings({ skippedVersion: "" }, "Cleared skipped version.")}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+
+                <div className="deck-actions" style={{ marginTop: 12 }}>
+                  <button
+                    disabled={busy || checkingUpdate}
                     onClick={async () => {
+                      setCheckingUpdate(true);
+                      setError("");
                       try {
-                        await api("/api/update/download", {});
-                        flash(`Downloading version ${updateCheck.latest} to your Downloads folder…`);
+                        const r = await api<UpdateCheckResult>("/api/update?includeSkipped=1");
+                        setUpdateCheck(r);
                       } catch (e) {
                         setError((e as Error).message);
+                      } finally {
+                        setCheckingUpdate(false);
                       }
                     }}
                   >
-                    {updateCheck.downloadUrl ? "Download update" : "View release"}
+                    {checkingUpdate ? "Checking…" : "Check for updates now"}
                   </button>
+                </div>
+
+                {updateCheck && (
+                  <div className="brand-asset-row" style={{ marginTop: 10 }}>
+                    <span>
+                      {!updateCheck.configured
+                        ? updateCheck.source === "off"
+                          ? `Update checks are turned off (installed: v${updateCheck.current}).`
+                          : `You're running v${updateCheck.current} (release feed will activate once published).`
+                        : updateCheck.available && updateCheck.latest
+                          ? `Version ${updateCheck.latest} is available (you have ${updateCheck.current}).`
+                          : `You're up to date (v${updateCheck.current}).`}
+                    </span>
+                    {updateCheck.available && updateCheck.latest && (
+                      <button
+                        onClick={async () => {
+                          try {
+                            await api("/api/update/download", {});
+                            flash(`Downloading version ${updateCheck.latest} to your Downloads folder…`);
+                          } catch (e) {
+                            setError((e as Error).message);
+                          }
+                        }}
+                      >
+                        {updateCheck.downloadUrl ? "Download update" : "View release"}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
           </div>
-        )}
-          </div>
         </div>
       </div>
+      {confirmDelete && (
+        <ConfirmModal
+          title="Delete brand profile?"
+          message={`Delete “${confirmDelete.name}”? Existing exports are never touched.`}
+          confirmLabel={busy ? "Deleting…" : "Delete"}
+          danger
+          busy={busy}
+          onConfirm={() => void deleteBrand(confirmDelete)}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
     </div>
   );
 };

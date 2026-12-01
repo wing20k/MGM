@@ -3,6 +3,7 @@
 
 import React, { useEffect, useState } from "react";
 import { api, type Config, storage } from "./api";
+import { ConfirmModal } from "./ConfirmModal";
 
 // "1.0.0" shows as 1.0; "1.2.3" stays 1.2.3.
 const shortVersion = (v: string) => v.replace(/\.0$/, "");
@@ -99,6 +100,9 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
   const [phase, setPhase] = useState<Phase>({ kind: "running" });
   const [justUpdated, setJustUpdated] = useState<Notes | null>(null);
   const [versionMenu, setVersionMenu] = useState(false);
+  const [confirmKind, setConfirmKind] = useState<null | "quit" | "quit-force" | "go-back">(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [headerError, setHeaderError] = useState("");
   // `shown`: the details in a box to copy by hand, when the browser won't let the page copy (or they couldn't be got).
   const [copied, setCopied] = useState<"" | "busy" | "done" | { shown: string }>("");
   // Environment and log details for troubleshooting, copied to the clipboard.
@@ -216,11 +220,12 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
 
   const downloadUpdate = async () => {
     if (!update?.latest) return;
+    setHeaderError("");
     try {
       const r = await api<{ ok: boolean; download?: UpdateDownload; openedUrl?: string | null }>("/api/update/download", {});
       if (r.download) setDownload(r.download);
     } catch (err) {
-      window.alert((err as Error).message);
+      setHeaderError((err as Error).message);
     }
   };
 
@@ -232,14 +237,19 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
     setUpdate((u) => (u ? { ...u, available: false } : u));
   };
 
-  const quit = async () => {
-    if (!window.confirm("Quit the Motion Graphics Maker?")) return;
+  const runQuit = async (force: boolean) => {
+    setConfirmBusy(true);
     try {
-      await api("/api/quit", {});
+      await api("/api/quit", force ? { force: true } : {});
     } catch {
-      if (!window.confirm("An export is still running. Quitting cancels it. Quit anyway?")) return;
-      await api("/api/quit", { force: true }).catch(() => {});
+      if (!force) {
+        setConfirmBusy(false);
+        setConfirmKind("quit-force");
+        return;
+      }
     }
+    setConfirmBusy(false);
+    setConfirmKind(null);
     setPhase({ kind: "stopped" });
     // The app's own window can close itself; a browser tab may not, and keeps the message.
     window.close();
@@ -248,26 +258,33 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
   const startUpdate = async () => {
     if (!update?.latest) return;
     const to = update.latest;
+    setHeaderError("");
     try {
       await api("/api/update", {});
     } catch (err) {
-      return window.alert((err as Error).message);
+      setHeaderError((err as Error).message);
+      return;
     }
     storage.set(UPDATED_KEY, to);
     setPhase({ kind: "updating", to });
     waitForVersion(UPDATED_KEY, update.current, to, (still) => setPhase({ kind: "update-failed", to, still }));
   };
 
-  const goBack = async () => {
+  const runGoBack = async () => {
     const to = update?.previous;
     if (!to) return;
-    setVersionMenu(false);
-    if (!window.confirm(`Go back to version ${shortVersion(to)}? The app restarts. You can update again from the banner.`)) return;
+    setConfirmBusy(true);
+    setHeaderError("");
     try {
       await api("/api/go-back", {});
     } catch (err) {
-      return window.alert((err as Error).message);
+      setConfirmBusy(false);
+      setConfirmKind(null);
+      setHeaderError((err as Error).message);
+      return;
     }
+    setConfirmBusy(false);
+    setConfirmKind(null);
     // No flag to remember this across a reload, unlike an update: the older version's
     // page wouldn't know to clear it.
     setPhase({ kind: "going-back", to });
@@ -330,7 +347,14 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
                   You're on version {shortVersion(update.current)}. If something's wrong with it, you can go back to the
                   version you had before.
                 </p>
-                <button onClick={goBack}>Go back to {shortVersion(update.previous)}</button>{" "}
+                <button
+                  onClick={() => {
+                    setVersionMenu(false);
+                    setConfirmKind("go-back");
+                  }}
+                >
+                  Go back to {shortVersion(update.previous)}
+                </button>{" "}
               </>
             )}
             <div className="version-close">
@@ -339,10 +363,18 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
           </div>
         )}
         {children}
-        <button className="quit" onClick={quit}>
+        <button className="quit" onClick={() => setConfirmKind("quit")}>
           Quit
         </button>
       </header>
+      {headerError && (
+        <div className="banner">
+          <div className="banner-row">
+            <span className="error" style={{ margin: 0 }}>{headerError}</span>
+            <button onClick={() => setHeaderError("")}>Dismiss</button>
+          </div>
+        </div>
+      )}
 
       {update?.available && dismissedVersion !== update.latest && (
         <div className="banner update">
@@ -426,6 +458,39 @@ export const Header: React.FC<{ config: Config | null; pageDetails?: () => strin
             )}
           </div>
         </div>
+      )}
+      {confirmKind === "quit" && (
+        <ConfirmModal
+          title="Quit Motion Graphics Maker?"
+          message="This stops the local app server and closes the window."
+          confirmLabel={confirmBusy ? "Quitting…" : "Quit"}
+          danger
+          busy={confirmBusy}
+          onConfirm={() => void runQuit(false)}
+          onCancel={() => setConfirmKind(null)}
+        />
+      )}
+      {confirmKind === "quit-force" && (
+        <ConfirmModal
+          title="An export is still running"
+          message="Quitting now will cancel the export in progress. Quit anyway?"
+          confirmLabel={confirmBusy ? "Quitting…" : "Quit anyway"}
+          cancelLabel="Keep running"
+          danger
+          busy={confirmBusy}
+          onConfirm={() => void runQuit(true)}
+          onCancel={() => setConfirmKind(null)}
+        />
+      )}
+      {confirmKind === "go-back" && update?.previous && (
+        <ConfirmModal
+          title={`Go back to version ${shortVersion(update.previous)}?`}
+          message="The app will restart on the previous version. You can update again from the banner."
+          confirmLabel={confirmBusy ? "Restarting…" : "Go back"}
+          busy={confirmBusy}
+          onConfirm={() => void runGoBack()}
+          onCancel={() => setConfirmKind(null)}
+        />
       )}
     </>
   );

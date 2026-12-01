@@ -3,7 +3,22 @@
 // timing helpers, text fitting, and natural image sizing.
 import React, { useEffect, useState } from "react";
 import { continueRender, delayRender, Easing, Img, interpolate } from "../engine";
-import { brandColourById, brandColours, brandIsLight, brandSansFont, brandSerifFont, DEFAULT_BRAND, getActiveBrand, shiftHex, useBrand } from "../brand";
+import {
+  brandColourById,
+  brandColours,
+  brandCustomBgImage,
+  brandDarkInk,
+  brandIsLight,
+  brandSansFont,
+  brandSerifFont,
+  DEFAULT_BRAND,
+  DEFAULT_DARK_INK,
+  getActiveBrand,
+  hexToRgb,
+  normalizeBackgroundStyle,
+  shiftHex,
+  useBrand,
+} from "../brand";
 import { mapNaturalSize } from "./mapSrc";
 
 // Live list of colours for the active brand (also keeps DEFAULT_BRAND.colours as fallback).
@@ -14,26 +29,29 @@ export type ColourId = string;
 export const colourById = (id: string) => brandColourById(id);
 
 // What a graphic draws its words, lines and shapes in on its background: white on dark colours,
-// near-black on light colours (White or any light brand colour via WCAG luminance).
-export const BRAND_BLACK = "#1C1E21";
+// or the active brand's dark text colour (default #1C1E21) on light colours.
+export const BRAND_BLACK = DEFAULT_DARK_INK;
+export const darkInk = () => brandDarkInk();
+export const darkInkA = (a: number) => {
+  const [r, g, b] = hexToRgb(darkInk());
+  return `rgba(${r},${g},${b},${a})`;
+};
 export const onWhite = (colour: string) => brandIsLight(colour);
-export const inkOf = (colour: string) => (onWhite(colour) ? BRAND_BLACK : "#FFFFFF");
-export const inkA = (colour: string, a: number) => (onWhite(colour) ? `rgba(28,30,33,${a})` : `rgba(255,255,255,${a})`);
+export const inkOf = (colour: string) => (onWhite(colour) ? darkInk() : "#FFFFFF");
+export const inkA = (colour: string, a: number) => (onWhite(colour) ? darkInkA(a) : `rgba(255,255,255,${a})`);
 export const edgeOf = (colour: string) => inkA(colour, 0.85);
 /** The brand colour where something is drawn in it (a callout, a highlight): dark ink on light backgrounds. */
-export const accentOf = (colour: string) => (onWhite(colour) ? BRAND_BLACK : colourById(colour).hex);
+export const accentOf = (colour: string) => (onWhite(colour) ? darkInk() : colourById(colour).hex);
 
-// Background styles for the public generic app:
-// "gradient" (subtle depth from the brand colour — default), "solid" (flat colour),
-// "custom" (uploaded brand background image), plus legacy "plain"/"circles" mapped gracefully.
-export type BackgroundStyle = "gradient" | "solid" | "custom" | "plain" | "circles";
+// Background styles: "gradient" (subtle depth from the brand colour), "solid" (flat colour),
+// "custom" or "custom:<set-id>" (named custom background image sets), plus legacy "plain"/"circles".
+export type BackgroundStyle = "gradient" | "solid" | "custom" | "plain" | "circles" | (string & {});
 
 /** Custom background image URL from the active Brand Profile, or "" when using generated Solid/Gradient. */
 export const bgImageUrl = (assetBase: string, colour: string, style: BackgroundStyle): string => {
-  if (style !== "custom") return "";
   const brand = getActiveBrand();
   const c = colourById(colour);
-  const file = brand.backgrounds?.custom?.[c.id] || brand.backgrounds?.custom?._default || "";
+  const file = brandCustomBgImage(brand, c.id, style);
   if (!file) return "";
   return file.startsWith("http") || file.startsWith("data:") ? file : `${assetBase}${file}`;
 };
@@ -136,8 +154,8 @@ export const BrandFill: React.FC<{
   const brand = useBrand() || getActiveBrand();
   const c = colourById(colour);
   const light = onWhite(colour);
-  const mode = style === "plain" || style === "circles" ? "gradient" : style || brand.backgrounds?.defaultStyle || "gradient";
-  const customFile = brand.backgrounds?.custom?.[c.id] || brand.backgrounds?.custom?._default || null;
+  const mode = normalizeBackgroundStyle(style, brand);
+  const customFile = brandCustomBgImage(brand, c.id, mode);
   const watermark = brand.backgrounds?.watermark;
 
   const background =
@@ -155,10 +173,18 @@ export const BrandFill: React.FC<{
 
   const fill = (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: c.hex, background }}>
-      {mode === "custom" && customFile && (
+      {customFile && (
         <Img
           src={resolveAsset(assetBase, customFile)}
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+          style={{
+            position: "absolute",
+            right: 0,
+            bottom: 0,
+            width: frameWidth,
+            height: frameHeight,
+            objectFit: "cover",
+            objectPosition: "right bottom",
+          }}
         />
       )}
       {showWatermark && mode !== "solid" && watermark?.file && (

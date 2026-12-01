@@ -157,6 +157,8 @@ export const SectionsContext = createContext<{
   timingNote?: React.ReactNode;
   /** The Stage card's heading, right side: the colour's name and the export format. */
   stageHead?: React.ReactNode;
+  /** Optional Brand Profile switcher shown at the top of the Stage card when multiple brands exist. */
+  brandPicker?: React.ReactNode;
   swatches?: React.ReactNode;
   /** Background and duration, on one line; the drawer's button goes at its end. */
   stageRow?: React.ReactNode;
@@ -235,6 +237,7 @@ export const Sections: React.FC<{ content: React.ReactNode; timing?: React.React
         <div className="props stage-body">
           {/* The same rows on every graphic, in the same places (greyed where they don't apply); the graphic's own
               rows (its layout) come after them, so switching graphics doesn't move these. */}
+          {shared.brandPicker}
           {shared.swatches}
           <div className="stage-row">
             {shared.stageRow}

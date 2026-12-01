@@ -132,6 +132,7 @@ export const MORE_EXAMPLES = {
     { name: "A section title", about: "Kind: Section title, on the brand background, with a side rule.", props: { style: "side", kind: "section", eyebrow: "Part 2", text: "Methods", backdrop: "brand" } },
     { name: "Words that slam in", about: "Style: Slam, on the brand background. *Stars* mark the words to highlight.", props: { style: "slam", backdrop: "brand", text: "Every great story\nstarts with a *question*" } },
     { name: "Typed over footage", about: "Style: Typewriter, with a soft shadow, in the lower left.", props: { style: "typewriter", textEdge: "shadow", place: "lowerLeft", text: "Recorded in the lab, March 2026" } },
+    { name: "A stack of capitals", about: "Style: Stack, with a Hollow mark so *starred* words become outlined capitals.", props: { style: "stack", mark: "outline", textEdge: "shadow", place: "topLeft", text: "*Demand*\nfor job roles\nof the future" } },
     {
       name: "With extras",
       about: "Extras tab: a hand-drawn circle with an arrow and words, drawing on, and a drawn arrow on its own time.",

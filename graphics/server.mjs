@@ -631,7 +631,7 @@ app.delete("/api/brands/:scope/:id", async (req, res) => {
   try {
     await brands.remove(req.params.id, req.params.scope);
     const s = await refreshSettings();
-    if (s.activeBrandId === req.params.id && s.activeBrandScope === req.params.scope) {
+    if (s.activeBrandId === req.params.id && (!s.activeBrandScope || s.activeBrandScope === req.params.scope)) {
       await updateSettings((cur) => {
         cur.activeBrandId = "default";
         cur.activeBrandScope = "builtin";

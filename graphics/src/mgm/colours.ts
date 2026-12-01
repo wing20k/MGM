@@ -1,6 +1,6 @@
 // Colours for charts: preset palettes + dynamic Brand palette built from the active Brand Profile.
 import type React from "react";
-import { activeColours, onWhite } from "./shared";
+import { activeColours, darkInk, onWhite } from "./shared";
 
 export type ChartColours = "white" | "one" | "multi";
 export type FillStyle = "solid" | "outline";
@@ -61,7 +61,7 @@ export const closeTo = (hex: string, bg: string) => {
 export const textOnBox = (box: string, brand: string) => {
   const [r, g, b] = rgb(box);
   if ((0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.62) return "#FFFFFF";
-  return closeTo(box, brand) ? "#1C1E21" : brand;
+  return closeTo(box, brand) ? darkInk() : brand;
 };
 
 export const itemColour = (

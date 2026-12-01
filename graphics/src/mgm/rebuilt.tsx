@@ -652,7 +652,7 @@ export const Rebuilt: React.FC<RebuiltProps> = (p) => {
       <AbsoluteFill>
         <TintFilters hexes={pieceTints(pieces, p.colour)} />
         <div style={{ position: "absolute", top: 0, bottom: 0, width: panelW, [side]: 0, translate: `${offset}px 0`, overflow: "hidden" }}>
-          <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} />
+          <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={p.showWatermark} />
           {drawn}
         </div>
       </AbsoluteFill>
@@ -660,7 +660,7 @@ export const Rebuilt: React.FC<RebuiltProps> = (p) => {
   }
   return (
     <AbsoluteFill>
-      {p.backdrop !== "footage" && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} />}
+      {p.backdrop !== "footage" && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={p.showWatermark} />}
       <TintFilters hexes={pieceTints(pieces, p.colour)} />
       <AbsoluteFill style={{ opacity: enter * (1 - exit) }}>{drawn}</AbsoluteFill>
     </AbsoluteFill>

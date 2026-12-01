@@ -6,7 +6,7 @@ import { joinFilters, lookAt, lookSize, type PictureLook, shapeShadow, TintFilte
 import { isMapSrc, mapHasShadow, mapNaturalSize } from "./mapSrc";
 import React, { useEffect, useRef, useState } from "react";
 import { AbsoluteFill, continueRender, delayRender, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
-import { accentOf, type Animation, BRAND_BLACK, BrandFill, colourById, type CommonProps, edgeOfText, type TextEdge, inkA, inkOf, onWhite, exitRamp, fitText, FONT_SANS, FONT_SERIF, EASE_IN_OUT, EASE_OUT, hasIn, hasOut, moves, ramp, textLines, useNaturalSizes, cropView } from "./shared";
+import { accentOf, type Animation, BrandFill, colourById, type CommonProps, darkInk, darkInkA, edgeOfText, type TextEdge, inkA, inkOf, onWhite, exitRamp, fitText, FONT_SANS, FONT_SERIF, EASE_IN_OUT, EASE_OUT, hasIn, hasOut, moves, ramp, textLines, useNaturalSizes, cropView } from "./shared";
 import { shiftHex } from "../brand";
 import { type Beat, hasMarks, itemAt, itemBeat, itemLeft, listTimes, markedAt, outBeat, short, useBeats } from "./beats";
 import { type ItemMoves, itemGoneAt, itemMoveStyle, itemOutTimes } from "./itemMoves";
@@ -380,7 +380,7 @@ export const SidePanel: React.FC<SidePanelProps> = (p) => {
           opacity: outOpacity,
         }}
       >
-        {!footage && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} />}
+        {!footage && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={p.showWatermark} />}
         <TintFilters hexes={images.map((src, i) => tintHex(lookAt(p.panelLooks, i, src), p.colour))} />
         <div
           style={{
@@ -521,7 +521,7 @@ export const PopupBox: React.FC<PopupBoxProps> = (p) => {
           translate: `0 ${offset}px`,
         }}
       >
-        <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} />
+        <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={p.showWatermark} />
         <div
           style={{
             position: "absolute",
@@ -646,8 +646,8 @@ export const LowerThird: React.FC<LowerThirdProps> = (p) => {
     const barScale = Math.max(0, Math.min(1, barIn * (1 - barOut)));
     const darkPlate = hex.toLowerCase() !== "#000000";
     const cardBg = darkPlate ? "rgba(15, 19, 26, 0.86)" : "rgba(255, 255, 255, 0.94)";
-    const cardInk = darkPlate ? "#FFFFFF" : BRAND_BLACK;
-    const cardSub = darkPlate ? "rgba(255, 255, 255, 0.8)" : "rgba(28, 30, 33, 0.78)";
+    const cardInk = darkPlate ? "#FFFFFF" : darkInk();
+    const cardSub = darkPlate ? "rgba(255, 255, 255, 0.8)" : darkInkA(0.78);
     const barW = 10 * u;
     const clip = right
       ? `inset(0 0 0 ${(1 - plateOpen) * 100}%)`
@@ -724,8 +724,8 @@ export const LowerThird: React.FC<LowerThirdProps> = (p) => {
     const topOpen = (animIn ? ramp(frame, fps, 0, 0.42) : 1) * (1 - exit);
     const botOpen = (animIn ? ramp(frame, fps, 0.14, 0.42) : 1) * (1 - exit);
     const wipe = (v: number) => (right ? `inset(0 0 0 ${(1 - v) * 100}%)` : `inset(0 ${(1 - v) * 100}% 0 0)`);
-    const subBg = light ? BRAND_BLACK : "#FFFFFF";
-    const subInk = light ? "#FFFFFF" : BRAND_BLACK;
+    const subBg = light ? darkInk() : "#FFFFFF";
+    const subInk = light ? "#FFFFFF" : darkInk();
     return (
       <AbsoluteFill>
         <div
@@ -858,8 +858,8 @@ export const LowerThird: React.FC<LowerThirdProps> = (p) => {
     const ruleIn = animIn ? ramp(frame, fps, 0, 0.4) : 1;
     const ruleOut = animOut ? exitRamp(frame, fps, durationInFrames, 0.4) : 0;
     const ruleScale = Math.max(0, Math.min(1, ruleIn * (1 - ruleOut)));
-    const textCol = light ? BRAND_BLACK : "#FFFFFF";
-    const ruleCol = light ? BRAND_BLACK : hex;
+    const textCol = light ? darkInk() : "#FFFFFF";
+    const ruleCol = light ? darkInk() : hex;
     const shadow = light
       ? `0 ${2 * u}px ${14 * u}px rgba(255,255,255,0.65)`
       : `0 ${2 * u}px ${16 * u}px rgba(0,0,0,0.75), 0 0 ${6 * u}px rgba(0,0,0,0.55)`;
@@ -1157,7 +1157,7 @@ export const FullSlide: React.FC<FullSlideProps> = (p) => {
   const footage = p.backdrop === "footage";
   return (
     <AbsoluteFill style={footage ? edgeOfText(p, 90 * u).shapes : undefined}>
-      {!footage && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} />}
+      {!footage && <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={p.showWatermark} />}
       <TintFilters hexes={plan.slides.map((src, i) => tintHex(lookAt(p.looks, i, src), p.colour))} />
       {plan.slides.map((src, i) => {
         const first = i === 0;

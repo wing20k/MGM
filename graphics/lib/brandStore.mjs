@@ -26,6 +26,7 @@ export const BUILTIN_BRAND = {
   id: "default",
   name: "Default Neutral",
   scope: "builtin",
+  darkInk: "#1C1E21",
   colours: [
     { id: "midnight", name: "Midnight", hex: "#162032", ink: "auto" },
     { id: "ocean", name: "Ocean", hex: "#1B6B93", ink: "auto" },
@@ -49,11 +50,14 @@ export const BUILTIN_BRAND = {
   backgrounds: {
     defaultStyle: "gradient",
     watermark: { file: null, corner: "bottomRight", widthPct: 12, opacity: 0.85 },
+    customSets: [],
     custom: {},
   },
   logos: {
     primary: null,
     primaryLight: null,
+    primaryMono: null,
+    primaryMonoLight: null,
     secondary: null,
     secondaryLight: null,
     bug: null,

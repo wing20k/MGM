@@ -132,4 +132,9 @@ run(
   { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" },
 );
 
+// The unpacked app electron-builder leaves beside the .dmg: macOS registers it as the app, so a Dock icon, Launchpad
+// or Resolve can end up opening this build copy instead of the one in Applications. Only the .dmg is needed.
+const unpacked = path.join(root, "output", "release", "mac-arm64");
+fs.rmSync(unpacked, { recursive: true, force: true });
+
 console.log(`\nmacOS Apple Silicon .dmg ready in: ${path.join(root, "output", "release")}`);

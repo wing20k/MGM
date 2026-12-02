@@ -6,6 +6,10 @@
     <title>Render Frame</title>
     <link rel="icon" href="data:," />
     <style>
+      /* As the preview (styles.css) and 3.x's exports lay out: a box's width includes its padding. */
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
       html, body, #root {
         margin: 0;
         padding: 0;

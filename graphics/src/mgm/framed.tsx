@@ -352,15 +352,13 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   const contentWidth = (s: number) => {
     const boxPad = s * 0.2;
     const line = (tagText ? widthOf(tagText, 700, s) + 2 * boxPad : 0) + (barRuns.length ? runsWidth(barRuns, s, "bold") + 2 * boxPad : 0);
-    const widest = Math.max(
+    return Math.max(
       s * 5,
       line,
       ...statements.map((st) => (st.eyebrow ? widthOf(st.eyebrow, 700, s * EYEBROW) : 0)),
       ...statements.flatMap((st) => st.detailRows.map((r) => widthOf(r, 400, s * DETAIL))),
       ...statements.flatMap((st) => st.rows.map((r) => runsWidth(r, s, mark, st.weight))),
     );
-    // Small headroom so subpixel DOM layout / kerning never clips the last glyph inside overflow: hidden.
-    return widest * 1.02 + s * 0.04;
   };
   // Each item's parts, one above another.
   const itemEyebrowH = (s: number, st: (typeof statements)[number]) => (st.eyebrow ? s * EYEBROW * 1.2 + s * 0.14 : 0);
@@ -707,7 +705,7 @@ const ShapedText: React.FC<FramedProps> = (p) => {
       );
       if (stack) {
         const lineIn = !animates && !i ? 1 : eased(frame, fps, stackLineStart(s, i, k), STACK_IN);
-        const lineGone = stackOutAt === null ? 0 : eased(frame, fps, stackOutAt + k * outStep, STACK_OUT);
+        const lineGone = stackOutAt === null ? 0 : eased(frame, fps, stackOutAt + k * outStep, STACK_OUT, EASE_IN);
         const lineLeft = k > 0 ? itemLeft(p.itemTimes, stackLineKey(s.index, k), frame, fps) : 1;
         const moving = lineIn < 1 || lineGone > 0;
         const hidden = lineIn <= 0 || lineGone >= 1;

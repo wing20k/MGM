@@ -23,6 +23,8 @@
 
 ### Fixed
 - **Text** graphic width measurement and right-edge clipping caused by passing CSS `var(...)` fonts to Canvas 2D (also fixed in Extras, Maps, and Slide Rebuilder copy)
+- Exports now lay out exactly as the preview does: boxes with padding (Lower third, Text, Stats, Extras and others) came out wider than the preview, as the export page measured widths without their padding
+- **Text**'s *Stack* lines ease out on the way off, as they ease in
 - **Callout** *Fit box to text*, pinned extras, and *Move and size* selectors updated from legacy `.__remotion-player` to `.mgm-player`
 - **Callout** label reveals (*Rises in*, *Opens from a line*, *Draws on*) across all five label styles, plus `transformOrigin` for plain Extras
 - Dev-mode export harness path (`/render.html` → `./render.tsx`) so exports work cleanly under Vite dev server as well as production builds

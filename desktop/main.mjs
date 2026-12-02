@@ -255,6 +255,8 @@ app.whenReady().then(async () => {
       showWindow: () => {
         showOrCreateWindow();
       },
+      // Version 3's folder, when someone removes it in Settings › Updates.
+      trashItem: (p) => shell.trashItem(p),
     });
 
     const { origin } = await serverApi.serverReady;

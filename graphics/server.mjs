@@ -24,6 +24,7 @@ import { slideKeys } from "./lib/panelSlide.mjs";
 import { chooseFolder, DEFAULT_DATA_DIR, getOsVersion, listSystemFonts, openAppWindow, openFileOrUrl, revealInFileManager } from "./lib/platform/mac.mjs";
 import { backUpOlderData } from "./lib/dataBackup.mjs";
 import { writeResolveScript } from "./lib/resolveScript.mjs";
+import { findOldVersion, oldInstallDir, oldVersionRunning, removeOldVersion } from "./lib/oldVersion.mjs";
 import { readCharts, readDeck, readSlides } from "./lib/pptx.mjs";
 import { pruneUploads } from "./lib/prune-uploads.mjs";
 import { findChrome, findFfmpeg, findFfprobe, hasRenderBackend, renderStillFrame, renderVideo } from "./lib/renderer.mjs";
@@ -1567,6 +1568,23 @@ app.get("/api/update", async (req, res) => {
 
 app.get("/api/update/status", (_req, res) => {
   res.json({ download: updateDownload });
+});
+
+// Version 3, still in ~/Applications after the switch (oldVersion.mjs): offered for the Trash in Settings › Updates.
+// Not from the dev copy (unless MGM_OLD_INSTALL_DIR says where to look), nor if this copy is the one there.
+const oldVersionDir = () =>
+  (DEV && !process.env.MGM_OLD_INSTALL_DIR) || (INSTALL && path.resolve(INSTALL.installDir) === path.resolve(oldInstallDir())) ? null : oldInstallDir();
+app.get("/api/old-version", async (_req, res) => {
+  const dir = oldVersionDir();
+  const found = dir ? findOldVersion(dir) : null;
+  res.json({ found, running: found ? await oldVersionRunning(dir) : false });
+});
+app.post("/api/old-version/remove", async (_req, res) => {
+  const dir = oldVersionDir();
+  if (!dir) return res.status(400).json({ error: "Version 3 isn't installed here." });
+  const r = await removeOldVersion({ dir, ...(desktopHooks.trashItem ? { trash: desktopHooks.trashItem } : {}) });
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json(r);
 });
 
 app.post("/api/update/skip", async (req, res) => {

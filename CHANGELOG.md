@@ -12,7 +12,8 @@
 - The brand's **logo as a picture**: **Logo** in Extras on any graphic and **Add the logo** in the Slide Rebuilder, cut to its drawn edges and in the version for the graphic's colour (or fixed to the light or dark one)
 
 - **Moving from version 3**: the first start copies version 3's data folder beside itself (`Motion Graphics Maker backup <date>`) before using it, so a Mac can go back
-- The desktop app writes Resolve's **Edit in Motion Graphics Maker** script each time it opens, pointing at itself, so it opens this app after a move or an update (not when Resolve is off in Settings)
+- The desktop app writes Resolve's **Motion Graphics Maker** and **Edit in Motion Graphics Maker** scripts each time it opens, in Scripts/Utility where version 3 put them, pointing at itself, so they open this app after a move or an update (not when Resolve is off in Settings, or when the app is running from its disk image or a build folder)
+- **Settings › Updates** offers to move version 3 to the Trash once you're happy with this one (never automatically, and not while it's open)
 
 ### Removed
 - The **Logo** graphic and its corner bug: an end card is a Slide Rebuilder layout with the logo, and a bug is best added in the editor. Brands keep a primary and secondary logo (each for light and dark backgrounds); the monochrome and corner bug slots are gone

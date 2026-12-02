@@ -21,6 +21,7 @@ import {
 } from "../src/brand";
 import { api } from "./api";
 import { ConfirmModal } from "./ConfirmModal";
+import { OldVersion } from "./OldVersion";
 import { Segmented, Slider } from "./controls";
 
 type SettingsTab = "brands" | "export" | "team" | "integrations" | "updates";
@@ -1562,6 +1563,8 @@ export const SettingsModal: React.FC<{
                     )}
                   </div>
                 )}
+
+                <OldVersion flash={flash} />
               </div>
             )}
           </div>

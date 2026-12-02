@@ -629,7 +629,8 @@ versions** ticked, the new version takes the old one's place wherever it's used,
 looks at the selected clips first, then those under the playhead from the top track down, then any selected in the
 media pool, and opens the first the app made on this Mac. It works after the graphic has left the Exports list (this
 Mac keeps a copy of every export's settings for a year, and the pictures they use). A graphic made on another Mac opens
-too, from Team graphics (below), if it was made since sharing began and the Team Folder is available. The app puts it in Resolve's Scripts folder each time it opens (unless Resolve is off in **Settings › Integrations**), pointing at
+too, from Team graphics (below), if it was made since sharing began and the Team Folder is available. The app puts it, and **Motion Graphics Maker** (which just opens the app), in Resolve's Scripts menu each time it opens
+(unless Resolve is off in **Settings › Integrations**, or the app is still running from its disk image), pointing at
 wherever the app is, so Resolve needs restarting once after installing, moving or updating it; give it a key in **DaVinci Resolve › Keyboard Customization**.
 
 ### Graphics made on other Macs
@@ -853,7 +854,8 @@ Version 4 uses version 3's data folder (`~/Library/Application Support/Motion Gr
 settings, draft and pictures are all there. The first time it opens, it copies that folder beside itself as
 **Motion Graphics Maker backup** and the date (the desktop app's own browser files are left out), and notes in
 `version-4.json` that it's done. To go back to version 3, quit, put the copy back in the folder's place and reinstall
-version 3. Once version 4 works, delete version 3's app from `~/Applications` so there's one to open.
+version 3. Once version 4 works, **Settings › Updates** offers **Move version 3 to the Trash** (only while version 3 is there and not
+open), so there's one app to open; Resolve's scripts already open version 4, and its titles stay.
 
 ### Reporting a problem
 

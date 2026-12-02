@@ -8,7 +8,7 @@ APP_NAME="Motion Graphics Maker"
 INSTALL_DIR="${MGM_INSTALL_DIR:-$HOME/Applications/$APP_NAME}"
 DATA_DIR="${MGM_DATA_DIR:-$HOME/Library/Application Support/$APP_NAME}"
 PORT="${MGM_PORT:-3210}"
-RESOLVE_SCRIPTS="${MGM_RESOLVE_SCRIPTS:-$HOME/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Edit}"
+RESOLVE_SCRIPTS="${MGM_RESOLVE_SCRIPTS:-$HOME/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility}"
 NODE_VERSION="22.17.1"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -137,7 +137,7 @@ exec "$NODE_BIN" server.mjs >> "$INSTALL_DIR/app.log" 2>&1
 EOF
 chmod +x "$BUNDLE/Contents/MacOS/launch"
 
-# 5. Optional DaVinci Resolve Studio edit script (installed only if DaVinci Resolve is present)
+# 5. Optional DaVinci Resolve Studio scripts, in Scripts/Utility where version 3 put them (only if Resolve is present)
 RESOLVE_APP="/Applications/DaVinci Resolve/DaVinci Resolve.app"
 if [ -d "$RESOLVE_APP" ] || [ -n "${MGM_RESOLVE_SCRIPTS:-}" ]; then
   LUA_SRC="$APP_DST/graphics/lib/resolve-edit.lua"
@@ -147,7 +147,16 @@ if [ -d "$RESOLVE_APP" ] || [ -n "${MGM_RESOLVE_SCRIPTS:-}" ]; then
       -e "s|__APP__|$BUNDLE|g" \
       -e "s|__REQUEST__|$DATA_DIR/edit-request.txt|g" \
       "$LUA_SRC" > "$RESOLVE_SCRIPTS/Edit in Motion Graphics Maker.lua"
-    echo "Installed DaVinci Resolve script: $RESOLVE_SCRIPTS/Edit in Motion Graphics Maker.lua"
+    cat > "$RESOLVE_SCRIPTS/Motion Graphics Maker.lua" <<LUA
+-- Opens the Motion Graphics Maker. Written by its installer (each update replaces it).
+local app = [[$BUNDLE]]
+-- LuaJIT gives back the exit status (0 is success); newer Luas give true.
+local status = os.execute('open "' .. app .. '"')
+if status ~= 0 and status ~= true then
+  print("Motion Graphics Maker isn't at " .. app .. ". Open it from Applications once, then restart Resolve.")
+end
+LUA
+    echo "Installed DaVinci Resolve scripts in $RESOLVE_SCRIPTS (Workspace › Scripts, after Resolve restarts)"
   fi
 fi
 

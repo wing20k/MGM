@@ -47,6 +47,8 @@ Every graphic also supports **Extras** (overlay shapes, arrows, hand-drawn circl
 2. Open the `.dmg` and drag **Motion Graphics Maker** into your **Applications** folder.
 3. Double-click it to launch (no Terminal window). Because this is an unsigned open-source app, macOS will ask you to approve it once in **System Settings › Privacy & Security › Open Anyway**.
 
+**Moving from version 3:** the app uses the same data folder (`~/Library/Application Support/Motion Graphics Maker`), so your exports list, settings and draft carry over. The first time it opens, it copies that folder beside itself as `Motion Graphics Maker backup <date>`, so going back to version 3 is a matter of putting the copy back. Delete version 3's app from `~/Applications` afterwards. Resolve's **Edit in Motion Graphics Maker** script is rewritten to open the new app each time it starts.
+
 The app can quietly check GitHub Releases for updates (configurable in **Settings › Updates**) and always lets you choose whether to download or skip an update.
 
 ## Quick Start (from source)

@@ -8,6 +8,8 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createElectronRenderBackend } from "./renderWorker.mjs";
+import { backUpOlderData } from "../graphics/lib/dataBackup.mjs";
+import { DEFAULT_DATA_DIR } from "../graphics/lib/platform/mac.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(here, "..");
@@ -17,6 +19,10 @@ app.setName("Motion Graphics Maker");
 // Match headless export colour profile and font hinting so live preview === export.
 app.commandLine.appendSwitch("force-color-profile", "srgb");
 app.commandLine.appendSwitch("font-render-hinting", "none");
+
+// Before anything writes to the data folder (the single-instance lock and the browser keep files there too): a copy of
+// an older version's data, so a Mac that goes back to 3.x can restore it.
+backUpOlderData(process.env.MGM_DATA_DIR ?? DEFAULT_DATA_DIR);
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -28,6 +34,8 @@ if (!gotLock) {
 process.env.MGM_ELECTRON = "1";
 process.env.MGM_USE_DIST = "1";
 process.env.NO_OPEN = "1";
+// Where this app is, for Resolve's script (written by the server at start).
+if (app.isPackaged && !process.env.MGM_APP_BUNDLE) process.env.MGM_APP_BUNDLE = path.resolve(process.execPath, "..", "..", "..");
 
 const bundledBinDir = app.isPackaged
   ? path.join(process.resourcesPath, "bin")

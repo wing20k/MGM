@@ -22,6 +22,8 @@ import { deckImages } from "./lib/deck-images.mjs";
 import { findMade, keepMade, madeIndex, readEditRequest, tidyMade } from "./lib/made.mjs";
 import { slideKeys } from "./lib/panelSlide.mjs";
 import { chooseFolder, DEFAULT_DATA_DIR, getOsVersion, listSystemFonts, openAppWindow, openFileOrUrl, revealInFileManager } from "./lib/platform/mac.mjs";
+import { backUpOlderData } from "./lib/dataBackup.mjs";
+import { writeResolveScript } from "./lib/resolveScript.mjs";
 import { readCharts, readDeck, readSlides } from "./lib/pptx.mjs";
 import { pruneUploads } from "./lib/prune-uploads.mjs";
 import { findChrome, findFfmpeg, findFfprobe, hasRenderBackend, renderStillFrame, renderVideo } from "./lib/renderer.mjs";
@@ -97,6 +99,9 @@ const DEFAULT_GITHUB_REPO = (() => {
 })();
 const TYPES = GRAPHIC_KINDS;
 
+// An installed copy keeps a copy of an older version's data before using it (dataBackup.mjs); the desktop app has
+// already done this before its browser wrote there.
+if (!DEV) backUpOlderData(DATA);
 await fsp.mkdir(DATA, { recursive: true });
 await fsp.mkdir(UPLOADS, { recursive: true });
 await fsp.mkdir(DECKS, { recursive: true });
@@ -171,6 +176,13 @@ const updateSettings = (change) => {
 };
 
 let cachedSettings = await readSettings();
+
+// The desktop app writes Resolve's Edit in Motion Graphics Maker script at each start, pointing at itself
+// (resolveScript.mjs), unless Resolve is turned off in Settings.
+if (process.env.MGM_APP_BUNDLE && cachedSettings.resolveEnabled !== "off") {
+  const done = writeResolveScript({ appBundle: process.env.MGM_APP_BUNDLE, dataDir: DATA, scriptsDir: process.env.MGM_RESOLVE_SCRIPTS });
+  if (done !== "same" && done !== "no Resolve") console.log(`Resolve script: ${done}`);
+}
 const refreshSettings = async () => {
   cachedSettings = await readSettings();
   return cachedSettings;

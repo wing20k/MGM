@@ -386,10 +386,13 @@ export const SettingsModal: React.FC<{
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
 
+  // The Team Folder as last saved: its status is about that one, so a folder chosen but not saved says so (2 Dec 2026).
+  const [savedTeamFolder, setSavedTeamFolder] = useState("");
   const loadAll = async () => {
     try {
       const [s, b] = await Promise.all([api<AppSettings>("/api/settings"), api<BrandListResponse>("/api/brands")]);
       setSettings(s);
+      setSavedTeamFolder(s.teamFolder ?? "");
       setBrands(b.brands);
       setActiveBrand(b.active);
       setTeamAvailable(b.teamAvailable);
@@ -530,6 +533,22 @@ export const SettingsModal: React.FC<{
       await loadAll();
       await onChanged();
       flash(`Deleted “${b.name}”.`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // A brand on this Mac copied to the Team Folder, or its team copy brought up to date (2 Dec 2026).
+  const shareBrand = async (b: BrandProfile) => {
+    setBusy(true);
+    setError("");
+    try {
+      const had = brands.some((t) => t.scope === "team" && t.id === b.id);
+      await api(`/api/brands/local/${encodeURIComponent(b.id)}/share`, {});
+      await loadAll();
+      flash(had ? `Updated the team's copy of “${b.name}”.` : `“${b.name}” is in the Team Folder: everyone on the team can use it.`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -770,7 +789,7 @@ export const SettingsModal: React.FC<{
                   <>
                     <h4 className="settings-pane-title">Brand Profiles</h4>
                     <p className="hint" style={{ marginTop: 0 }}>
-                      Brand Profiles control your colours, fonts, backgrounds, watermark, and logos across every graphic. Export a <code>.mgmbrand.zip</code> pack to share your university's brand with colleagues.
+                      Brand Profiles control your colours, fonts, backgrounds, watermark, and logos across every graphic. Share a brand with your team from its card (with a Team Folder set), or export a <code>.mgmbrand.zip</code> pack to pass it to someone else.
                     </p>
                     <div className="tool-row" style={{ marginTop: 4 }}>
                       <button className="primary" style={{ width: "auto", margin: 0, padding: "6px 12px" }} onClick={() => startNewBrand(activeBrand)}>
@@ -789,21 +808,6 @@ export const SettingsModal: React.FC<{
                           }}
                         />
                       </label>
-                      {teamAvailable && (
-                        <label className="filebtn" style={{ margin: 0 }}>
-                          Import to Team Folder…
-                          <input
-                            type="file"
-                            accept=".zip,.mgmbrand.zip"
-                            hidden
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              e.target.value = "";
-                              if (f) void importBrandPack(f, "team");
-                            }}
-                          />
-                        </label>
-                      )}
                     </div>
 
                     <div className="brand-list">
@@ -826,6 +830,15 @@ export const SettingsModal: React.FC<{
                                 <button disabled={busy} onClick={() => openEditor(b)}>
                                   {b.scope === "builtin" ? "Duplicate & edit" : "Edit"}
                                 </button>
+                                {b.scope === "local" && teamAvailable && (
+                                  <button
+                                    disabled={busy}
+                                    title="Copies this brand into the Team Folder, so everyone on the team can use it"
+                                    onClick={() => void shareBrand(b)}
+                                  >
+                                    {brands.some((t) => t.scope === "team" && t.id === b.id) ? "Update team copy" : "Share with team"}
+                                  </button>
+                                )}
                                 {b.scope !== "builtin" && (
                                   <a className="filebtn" style={{ margin: 0, textDecoration: "none" }} href={`/api/brands/${encodeURIComponent(b.scope ?? "local")}/${encodeURIComponent(b.id)}/export`}>
                                     Export pack
@@ -1404,7 +1417,9 @@ export const SettingsModal: React.FC<{
 
                 <p className="hint">
                   Status:{" "}
-                  {!settings.teamFolder ? (
+                  {settings.teamFolder.trim() !== savedTeamFolder.trim() ? (
+                    <span>Not saved yet: press Save Team settings to connect</span>
+                  ) : !settings.teamFolder ? (
                     <span>Solo mode (no Team Folder set)</span>
                   ) : settings.teamAvailable ? (
                     <span style={{ color: "var(--accent)" }}>Connected</span>

@@ -678,6 +678,18 @@ app.get("/api/brands/:scope/:id/export", async (req, res) => {
   }
 });
 
+// Share with team (2 Dec 2026): a brand on this Mac copied into the Team Folder (or its team copy brought up to date),
+// as its pack would be, without going through a file. The brand in use doesn't change.
+app.post("/api/brands/local/:id/share", async (req, res) => {
+  try {
+    if (!(teamRoot() && fs.existsSync(teamRoot()))) throw new Error("The Team Folder isn't reachable. Check Settings › Team Folder.");
+    const saved = await brands.importPack(await brands.exportPack(req.params.id, "local"), "team");
+    res.json({ brand: saved });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.post("/api/brands/import", express.raw({ type: "*/*", limit: "50mb" }), async (req, res) => {
   try {
     const scope = req.query.scope === "team" ? "team" : "local";

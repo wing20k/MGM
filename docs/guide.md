@@ -858,7 +858,7 @@ its name after the id (`<id>.json`).
 
 **Settings** (⚙ at the top right) has six parts:
 
-- **Brands**: your organisation's colours, fonts, backgrounds, watermark and logos, as Brand Profiles, with **Import Brand Pack…** and **Export pack** to pass one on as a `.mgmbrand.zip`. See [Brand setup and team sharing](brand-setup.md).
+- **Brands**: your organisation's colours, fonts, backgrounds, watermark and logos, as Brand Profiles, with **Import Brand Pack…** and **Export pack** to pass one on as a `.mgmbrand.zip`. See [Brand setup and team sharing](brand-setup.md). A brand on this Mac goes to the team with **Share with team** on its card (with a Team Folder set), and **Update team copy** passes later changes on.
 - **Export**: the folder, format, size and frame rate new exports start with.
 - **Team Folder**: a synced folder (SharePoint/OneDrive, Google Drive, Dropbox or a server) for Team templates, Team graphics and shared brands, and a team support contact.
 - **Integrations**: DaVinci Resolve on, off or Auto.

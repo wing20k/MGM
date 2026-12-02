@@ -21,6 +21,7 @@
 - **Edit in Slide Rebuilder** on Slides takes a deck's slides apart into their words, shapes and pictures, as the Slide Rebuilder's deck import does, instead of copying each slide as one picture
 - **Settings › About**, also from the app menu: version, licence, help and credits
 - A new app icon
+- **Share with team** on a brand in Settings › Brands copies it to the Team Folder (and **Update team copy** passes changes on), in place of importing its pack again
 
 ### Removed
 - The **Logo** graphic and its corner bug: an end card is a Slide Rebuilder layout with the logo, and a bug is best added in the editor. Brands keep a primary and secondary logo (each for light and dark backgrounds); the monochrome and corner bug slots are gone

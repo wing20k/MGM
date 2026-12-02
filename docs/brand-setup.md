@@ -40,6 +40,6 @@ If your media team uses **SharePoint / OneDrive**, **Google Drive**, **Dropbox**
 
 Once configured, three things sync automatically across the team:
 
-- **Shared Brand Profiles** (`brands/`) — any brand saved to *Team Folder (shared)* appears in every editor's header brand switcher.
+- **Shared Brand Profiles** (`brands/`) — a brand on your Mac goes to the team with **Share with team** on its card in **Settings › Brands** (import a pack first if you have one); it then appears in every editor's brand list. Change your copy and press **Update team copy** to pass the change on.
 - **Team Templates** (`templates/`) — look-only or full-content templates shared across the team, with non-destructive `.history` backups on edits/deletes.
 - **Team Graphics** (`graphics/`) — every export's settings and images are copied up safely so any teammate can click **Team graphics…** to open and version another editor's graphic.

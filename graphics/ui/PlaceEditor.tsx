@@ -71,11 +71,14 @@ const measure = (container: HTMLElement | null): Box | null => {
 // Lines it snaps to: action safe (3.5%), title safe (5%) and the middle, across and down.
 const LINES = [0.035, 0.05, 0.5, 0.95, 0.965];
 const SNAP = 0.01;
-/** The nearest line to any of `edges` (a box's start, middle, end), within reach: how far to move, and the line. */
-export const snapTo = (edges: number[]) => {
+/**
+ * The nearest line to any of `edges` (a box's start, middle, end), within reach: how far to move, and the line. `more`:
+ * other lines to snap to as well, such as other extras' edges and middles (2 Dec 2026).
+ */
+export const snapTo = (edges: number[], more: number[] = []) => {
   let best: { by: number; line: number } | null = null;
   for (const e of edges)
-    for (const line of LINES) {
+    for (const line of more.length ? [...LINES, ...more] : LINES) {
       const by = line - e;
       if (Math.abs(by) <= SNAP && (!best || Math.abs(by) < Math.abs(best.by))) best = { by, line };
     }

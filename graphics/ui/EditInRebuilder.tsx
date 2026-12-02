@@ -1,12 +1,15 @@
 // Edit in Slide Rebuilder (plan-animation.md, C): makes a Slide Rebuilder copy of the graphic,
 // with its pieces where they are and its timings as steps. The graphic stays as it was.
 import React, { useMemo, useState } from "react";
-import { canRebuild, type Measure, type Rebuildable, rebuildLeavesOut, rebuildLonger, rebuildOf } from "../src/mgm/asRebuilt";
+import { canRebuild, type Measure, type Rebuildable, rebuildLeavesOut, rebuildLonger, rebuildOf, type SlideScene } from "../src/mgm/asRebuilt";
+import type { Piece } from "../src/mgm/rebuilt";
 import { fontSans } from "../src/mgm/shared";
 import type { FullSlideProps } from "../src/mgm/templates";
 import { remadeAt, remadePics, slidePlan } from "../src/mgm/templates";
 import { isMapSrc } from "../src/mgm/mapSrc";
-import type { Props } from "./api";
+import { api, type Props } from "./api";
+import { deckOfSlide } from "./remade";
+import { type Scene, withDrawn } from "./rebuiltImport";
 import { Tip } from "./controls";
 
 /** A picture's size in pixels (null if it can't be read). */
@@ -48,6 +51,22 @@ const measured = async (): Promise<Measure> => {
   };
 };
 
+/**
+ * A slide that came from a deck, taken apart into its words, shapes and pictures (2 Dec 2026), as the Slide Rebuilder's
+ * own deck import does; null for one remade from its words, one not from a deck, or one whose deck has gone from
+ * Recent decks (it comes across as its picture).
+ */
+const sceneOf = async (src: string): Promise<SlideScene | null> => {
+  const d = deckOfSlide(src);
+  if (!d) return null;
+  try {
+    const scene = await api<Scene>(`/api/pptx-scene?slide=${d.n}&deck=${encodeURIComponent(d.deck)}`, {});
+    return scene.pieces.length ? { aspect: scene.aspect, pieces: scene.pieces.map(({ ref: _ref, ...q }) => q) } : null;
+  } catch {
+    return null;
+  }
+};
+
 /** The copy of each graphic (exported for checking copies against their originals). */
 export const copyOf = async (type: Rebuildable, props: Props): Promise<Props> => {
   const m = await measured();
@@ -55,7 +74,11 @@ export const copyOf = async (type: Rebuildable, props: Props): Promise<Props> =>
   const slides = type === "fullSlide" ? slidePlan(props as FullSlideProps).slides : [];
   const besideWords = slides.flatMap((_, i) => remadePics(remadeAt(props, i)).map((p) => p.src));
   const pictures = type === "sidePanel" ? props.panelImages : type === "pictures" ? props.pictures : type === "fullSlide" ? [...slides, ...besideWords] : [];
-  return rebuildOf(type, props, await sizesOf(pictures), m) as Props;
+  const scenes = await Promise.all(slides.map((src, i) => (remadeAt(props, i) ? null : sceneOf(src))));
+  const copy = rebuildOf(type, props, await sizesOf(pictures), m, scenes) as Props;
+  // A taken-apart slide's pictures: their drawn part measured, as the Slide Rebuilder's import does.
+  if (scenes.some(Boolean) && Array.isArray(copy.pieces)) copy.pieces = await withDrawn(copy.pieces as Piece[]);
+  return copy;
 };
 
 export const EditInRebuilder: React.FC<{ type: string; props: Props; onCopy: (copy: Props) => void }> = ({ type, props, onCopy }) => {
@@ -76,7 +99,7 @@ export const EditInRebuilder: React.FC<{ type: string; props: Props; onCopy: (co
       <button onClick={copy} disabled={busy}>
         Edit in Slide Rebuilder…
       </button>{" "}
-      <Tip text="Makes a Slide Rebuilder copy of this graphic: its words, pictures and background are pieces where they are now, and its timings are steps, for moves the graphic can't do. This graphic stays as it is, and changes to it later don't reach the copy." />
+      <Tip text="Makes a Slide Rebuilder copy of this graphic: its words, pictures and background are pieces where they are now, and its timings are steps, for moves the graphic can't do. A slide from a deck in Recent decks comes across taken apart, its words, shapes and pictures each a piece. This graphic stays as it is, and changes to it later don't reach the copy." />
       {left.length > 0 && <p className="hint">Not copied: {left.join(", ")}.</p>}
       {longer && (
         <p className="hint">

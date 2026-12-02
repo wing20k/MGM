@@ -10,7 +10,7 @@ import { accentOf, type Animation, BrandFill, colourById, type CommonProps, dark
 import { shiftHex } from "../brand";
 import { type Beat, hasMarks, itemAt, itemBeat, itemLeft, listTimes, markedAt, outBeat, short, useBeats } from "./beats";
 import { type ItemMoves, itemGoneAt, itemMoveStyle, itemOutTimes } from "./itemMoves";
-import { type Callout, CALLOUT_KINDS, CalloutLayer, calloutsInCrop, calloutSpan, zoomStyle } from "./callouts";
+import { type Callout, CALLOUT_KINDS, CalloutLayer, calloutsInCrop, calloutSpan, zoomStyle, alignAcross, type TextAlign } from "./callouts";
 import { type Extra, PinnedExtras, pinnedBeat, pinnedCallouts, pinnedTo } from "./extras";
 
 const useUnits = () => {
@@ -321,24 +321,24 @@ export const SidePanel: React.FC<SidePanelProps> = (p) => {
             }}
           />
         ) : (
-        <Img
-          src={`${p.assetBase}${src}`}
-          style={{
-            position: "absolute",
-            left,
-            top: pTop,
-            width: boxW,
-            height: boxH,
-            objectFit: box ? undefined : "contain",
-            opacity: moving ? 1 : opacity,
-            translate: moving ? undefined : `${x}px ${(1 - first) * 20 * u}px`,
-            // A see-through picture has no box to shadow: its shadow follows its shape.
-            boxShadow: look.cutout ? undefined : `0 ${10 * u}px ${34 * u}px rgba(0,0,0,0.4)`,
-            filter: joinFilters(tintFilter(look, p.colour), shapeShadow(look, u)),
-            // object-view-box crops the image and gives it the cropped shape.
-            ...cropView(k),
-          }}
-        />
+          <Img
+            src={`${p.assetBase}${src}`}
+            style={{
+              position: "absolute",
+              left,
+              top: pTop,
+              width: boxW,
+              height: boxH,
+              objectFit: box ? undefined : "contain",
+              opacity: moving ? 1 : opacity,
+              translate: moving ? undefined : `${x}px ${(1 - first) * 20 * u}px`,
+              // A see-through picture has no box to shadow: its shadow follows its shape.
+              boxShadow: look.cutout ? undefined : `0 ${10 * u}px ${34 * u}px rgba(0,0,0,0.4)`,
+              filter: joinFilters(tintFilter(look, p.colour), shapeShadow(look, u)),
+              // object-view-box crops the image and gives it the cropped shape.
+              ...cropView(k),
+            }}
+          />
         )}
         {caption && (
           <div
@@ -463,8 +463,8 @@ export const popupBoxPlan = (p: PopupBoxProps, width: number, height: number) =>
   if (heading) {
     const fits = (s: number) =>
       textLines(heading, textW, s * POPUP_HEADING) * s * POPUP_HEADING * 1.15 +
-        s * 0.2 +
-        lines.reduce((n, l) => n + textLines(l, textW, s), 0) * s * 1.2 <=
+      s * 0.2 +
+      lines.reduce((n, l) => n + textLines(l, textW, s), 0) * s * 1.2 <=
       textH;
     while (size > 16 && !fits(size)) size--;
   }
@@ -1002,6 +1002,9 @@ export type FullSlideProps = CommonProps & TextEdge & {
   backdrop?: "brand" | "footage";
   slides?: string[];
   slideSeconds?: number;
+  // Every caption's size, relative to the usual, and which side its words sit (2 Dec 2026). 1 and centred if unset.
+  captionSize?: number;
+  captionAlign?: TextAlign;
   transition?: SlideTransition | "move"; // move: each slide comes in and goes by `itemMoves`
   itemMoves?: ItemMoves;
   animation?: Animation;
@@ -1105,9 +1108,10 @@ export const slidePlan = (p: FullSlideProps) => {
 
 const TRANSITION_LEN = 0.6; // seconds, centred on the change between slides
 
-/** A slide caption's text size and the strip it takes from the bottom of the slide area (two lines). */
-export const slideCaption = (u: number, textScale: number) => {
-  const size = Math.round(38 * u * textScale);
+/** A slide caption's text size and the strip it takes from the bottom of the slide area (two lines). `captionSize`: the
+ * graphic's own caption size, relative to the usual (2 Dec 2026). */
+export const slideCaption = (u: number, textScale: number, captionSize = 1) => {
+  const size = Math.round(38 * u * textScale * captionSize);
   return { size, h: size * 1.25 * 2 + 28 * u };
 };
 
@@ -1228,6 +1232,8 @@ export const FullSlide: React.FC<FullSlideProps> = (p) => {
             hex={accentOf(p.colour)}
             ink={inkOf(p.colour)}
             caption={(p.captions?.[i] ?? "").trim()}
+            captionSize={p.captionSize}
+            captionAlign={p.captionAlign}
             textScale={p.textScale}
             look={lookAt(p.looks, i, src)}
             colour={p.colour}
@@ -1367,11 +1373,13 @@ const SlideImage: React.FC<{
   slideSeconds: number;
   half: number; // transition overlap either side, so the motion never stalls mid-fade
   caption?: string;
+  captionSize?: number;
+  captionAlign?: TextAlign;
   textScale?: number;
   captionGoes?: number; // seconds into the slide when its caption fades out (fading to the next slide)
   look?: PictureLook;
   colour?: string;
-}> = ({ src, assetBase, opacity, x, scale, u, width, height, callouts: placed, pinned = [], index, t, hex, ink = "#FFFFFF", crop, slowZoom: chosenZoom, focus, move, slideSeconds, half, caption, textScale = 1, captionGoes, look = {}, colour = "" }) => {
+}> = ({ src, assetBase, opacity, x, scale, u, width, height, callouts: placed, pinned = [], index, t, hex, ink = "#FFFFFF", crop, slowZoom: chosenZoom, focus, move, slideSeconds, half, caption, captionSize = 1, captionAlign = "center", textScale = 1, captionGoes, look = {}, colour = "" }) => {
   // A map has its own camera, and no crop.
   const isMap = isMapSrc(src);
   const slowZoom = isMap ? "off" : chosenZoom;
@@ -1380,7 +1388,7 @@ const SlideImage: React.FC<{
   const sized = lookSize(look);
   const areaW = width * AREA_W;
   // A caption takes a strip from the bottom of the area; the slide fits above it.
-  const cap = caption ? slideCaption(u, textScale) : null;
+  const cap = caption ? slideCaption(u, textScale, captionSize) : null;
   const areaH = height * AREA_H - (cap?.h ?? 0);
   // The caption comes in just after the slide arrives, and goes with it.
   const capIn = interpolate(t, [0.25, 0.75], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: EASE_OUT });
@@ -1417,98 +1425,99 @@ const SlideImage: React.FC<{
   }
   return (
     <>
-    {cap && (
+      {cap && (
+        <div
+          style={{
+            position: "absolute",
+            // Left or right, it lines up with the slide's own edge (2 Dec 2026); centred, it has the whole width.
+            left: width * 0.074 + (captionAlign !== "center" && typeof fit.width === "number" ? (areaW - fit.width) / 2 : 0),
+            top: height * 0.073 + areaH,
+            width: captionAlign !== "center" && typeof fit.width === "number" ? fit.width : areaW,
+            height: cap.h,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: alignAcross(captionAlign),
+            textAlign: captionAlign,
+            fontFamily: FONT_SANS,
+            fontSize: cap.size,
+            fontWeight: 600,
+            lineHeight: 1.25,
+            color: ink,
+            opacity: opacity * capIn * (1 - capOut),
+            translate: `${x}px ${(1 - capIn) * 12 * u}px`,
+          }}
+        >
+          {caption}
+        </div>
+      )}
+      {/* Slide area measured from the team's example: offset up and left so it clears the logo. */}
       <div
         style={{
           position: "absolute",
           left: width * 0.074,
-          top: height * 0.073 + areaH,
+          top: height * 0.073,
           width: areaW,
-          height: cap.h,
+          height: areaH,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          textAlign: "center",
-          fontFamily: FONT_SANS,
-          fontSize: cap.size,
-          fontWeight: 600,
-          lineHeight: 1.25,
-          color: ink,
-          opacity: opacity * capIn * (1 - capOut),
-          translate: `${x}px ${(1 - capIn) * 12 * u}px`,
+          opacity,
+          scale: `${scale}`,
+          translate: `${x}px 0`,
         }}
       >
-        {caption}
-      </div>
-    )}
-    {/* Slide area measured from the team's example: offset up and left so it clears the logo. */}
-    <div
-      style={{
-        position: "absolute",
-        left: width * 0.074,
-        top: height * 0.073,
-        width: areaW,
-        height: areaH,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        opacity,
-        scale: `${scale}`,
-        translate: `${x}px 0`,
-      }}
-    >
-      {src ? (
-        // The frame shrinks to the image, so callout fractions map onto the slide itself.
-        // Zoom moves the inner layer; the frame clips it to the slide's edges.
-        <div style={{ position: "relative", overflow: "hidden", boxShadow: shadow, lineHeight: 0, filter: isMap ? undefined : shapeShadow(look, u) }}>
+        {src ? (
+          // The frame shrinks to the image, so callout fractions map onto the slide itself.
+          // Zoom moves the inner layer; the frame clips it to the slide's edges.
+          <div style={{ position: "relative", overflow: "hidden", boxShadow: shadow, lineHeight: 0, filter: isMap ? undefined : shapeShadow(look, u) }}>
+            <div
+              style={
+                slowZoom === "boxes"
+                  ? { transform: move ? boxMove(move, crop, t, slideSeconds) : undefined, transformOrigin: "0 0" }
+                  : { transform: slowZoom === "off" ? undefined : `scale(${kenBurns(slowZoom, t, slideSeconds, half)})`, transformOrigin: origin }
+              }
+            >
+              <div data-pin-slide={index} style={{ position: "relative", ...zoomStyle([...callouts, ...calls], t) }}>
+                {isMap ? (
+                  <MapSlot src={src} assetBase={assetBase} seconds={t} width={Number(fit.width) || areaW} height={Number(fit.height) || areaH} u={u} />
+                ) : (
+                  /* object-view-box crops the image and gives it the cropped shape, so it fits the area as-is. */
+                  <Img
+                    src={`${assetBase}${src}`}
+                    style={{
+                      display: "block",
+                      maxWidth: areaW * sized,
+                      maxHeight: areaH * sized,
+                      ...fit,
+                      filter: tintFilter(look, colour),
+                      ...(crop ? cropView(k) : {}),
+                    }}
+                  />
+                )}
+                <CalloutLayer callouts={callouts} t={t} hex={hex} u={u} aspect={natural ? (natural.w * cw) / (natural.h * ch) : undefined} />
+                <PinnedExtras list={pinned} t={t} w={Number(fit.width) || areaW} h={Number(fit.height) || areaH} u={u} crop={crop} calls={calls} hex={hex} assetBase={assetBase} colour={colour} />
+              </div>
+            </div>
+          </div>
+        ) : (
           <div
-            style={
-              slowZoom === "boxes"
-                ? { transform: move ? boxMove(move, crop, t, slideSeconds) : undefined, transformOrigin: "0 0" }
-                : { transform: slowZoom === "off" ? undefined : `scale(${kenBurns(slowZoom, t, slideSeconds, half)})`, transformOrigin: origin }
-            }
+            style={{
+              width: "100%",
+              height: "100%",
+              background: "#FFFFFF",
+              boxShadow: shadow,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontFamily: FONT_SANS,
+              fontSize: 48 * u,
+              color: "#999",
+            }}
           >
-          <div data-pin-slide={index} style={{ position: "relative", ...zoomStyle([...callouts, ...calls], t) }}>
-            {isMap ? (
-              <MapSlot src={src} assetBase={assetBase} seconds={t} width={Number(fit.width) || areaW} height={Number(fit.height) || areaH} u={u} />
-            ) : (
-            /* object-view-box crops the image and gives it the cropped shape, so it fits the area as-is. */
-            <Img
-              src={`${assetBase}${src}`}
-              style={{
-                display: "block",
-                maxWidth: areaW * sized,
-                maxHeight: areaH * sized,
-                ...fit,
-                filter: tintFilter(look, colour),
-                ...(crop ? cropView(k) : {}),
-              }}
-            />
-            )}
-            <CalloutLayer callouts={callouts} t={t} hex={hex} u={u} aspect={natural ? (natural.w * cw) / (natural.h * ch) : undefined} />
-            <PinnedExtras list={pinned} t={t} w={Number(fit.width) || areaW} h={Number(fit.height) || areaH} u={u} crop={crop} calls={calls} hex={hex} assetBase={assetBase} colour={colour} />
+            Add a slide image
           </div>
-          </div>
-        </div>
-      ) : (
-        <div
-          style={{
-            width: "100%",
-            height: "100%",
-            background: "#FFFFFF",
-            boxShadow: shadow,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontFamily: FONT_SANS,
-            fontSize: 48 * u,
-            color: "#999",
-          }}
-        >
-          Add a slide image
-        </div>
-      )}
-    </div>
+        )}
+      </div>
     </>
   );
 };

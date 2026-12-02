@@ -1,7 +1,7 @@
 // Extras (14 Nov 2026): the Extras tab (add, a plain list, the chosen one's settings, always in the
 // same place) and, while that tab is open, the preview's boxes to drag and size them, as Place it's.
 import React, { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { LABEL_TEXT_SIZE, REVEAL_STYLES, type RevealStyle } from "../src/mgm/callouts";
+import { LABEL_TEXT_SIZE, REVEAL_STYLES, type RevealStyle, type TextAlign } from "../src/mgm/callouts";
 import { asCalloutDrawn, CLEAN_TEXT_SIZE, CLEAN_THICKNESS, CURVE, drawSecondsOf, pictureBox, type Extra, EXTRA_NAMES, type ExtraKind, extraName, extraTimes, isHand, isLine, onlyPinned, PINNABLE } from "../src/mgm/extras";
 import { accentOf } from "../src/mgm/shared";
 import { isMapSrc, mapHasShadow, mapNaturalSize } from "../src/mgm/mapSrc";
@@ -294,6 +294,17 @@ export const ExtrasForm: React.FC<{ type: GraphicType; props: Props; set: (p: Pr
     setFitNote("");
     update(fit);
   };
+  // Left, centre or right for the words in their box (2 Dec 2026); `usual` is what an extra of this kind does unset.
+  const alignField = (usual: TextAlign) => (
+    <>
+      <label>Align</label>
+      <Segmented
+        value={e?.textAlign ?? usual}
+        options={[["left", "Left"], ["center", "Centre"], ["right", "Right"]]}
+        onChange={(v: TextAlign) => update({ textAlign: v === usual ? undefined : v })}
+      />
+    </>
+  );
   const fitButton = (
     <>
       <div className="tool-row">
@@ -479,6 +490,7 @@ export const ExtrasForm: React.FC<{ type: GraphicType; props: Props; set: (p: Pr
             <>
               <label>Words</label>
               <textarea rows={2} value={e.text ?? ""} onChange={(ev) => update({ text: ev.target.value })} />
+              {alignField("center")}
               <p className="hint">The words fill their box: drag a corner on the preview to make them bigger or smaller.</p>
             </>
           )}
@@ -487,6 +499,7 @@ export const ExtrasForm: React.FC<{ type: GraphicType; props: Props; set: (p: Pr
               <label>Words</label>
               <textarea rows={2} value={e.text ?? ""} onChange={(ev) => update({ text: ev.target.value })} />
               <Slider label="Text size" value={e.textSize ?? LABEL_TEXT_SIZE} min={16} max={120} step={2} fmt={(v) => `${v} px`} onChange={(v) => update({ textSize: v })} />
+              {alignField("left")}
               {fitButton}
               <p className="hint">The box is as wide as you draw it, and as tall as its words need. Sizing it by a corner sizes the words with it.</p>
               <LabelFields label={e} fallback={brandHex} backTo="the brand colour" showLineEnd={false} onChange={(patch) => update(patch as Partial<Extra>)} />
@@ -512,6 +525,7 @@ export const ExtrasForm: React.FC<{ type: GraphicType; props: Props; set: (p: Pr
               {!!e.text?.trim() && (
                 <>
                   <Slider label="Text size" value={e.textSize ?? LABEL_TEXT_SIZE} min={16} max={120} step={2} fmt={(v) => `${v} px`} onChange={(v) => update({ textSize: v })} />
+                  {alignField("center")}
                   {fitButton}
                   <label>Text colour</label>
                   <Segmented value={e.textColour ? "one" : "auto"} options={[["auto", e.fill === "outline" ? "White" : "Automatic"], ["one", "A colour"]]} onChange={(v) => update({ textColour: v === "one" ? "#FFFFFF" : undefined })} />
@@ -734,7 +748,7 @@ export const ExtrasEditor: React.FC<{ type: string; props: Props; onPatch: (patc
   const id = useChosen();
   const layer = useRef<HTMLDivElement>(null);
   // While a drag runs, the box is worked in the layer's terms (`e`), then put back in the extra's own (`back`).
-  const drag = useRef<{ id: string; part: string; x: number; y: number; e: Extra; back: (g: Geom) => Geom; spot?: { x: number; y: number } } | null>(null);
+  const drag = useRef<{ id: string; part: string; x: number; y: number; e: Extra; back: (g: Geom) => Geom; spot?: { x: number; y: number }; xs: number[]; ys: number[] } | null>(null);
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
   // Slides move and change as the preview plays, so the boxes on them are looked at again a few times a second.
   const [, tick] = useState(0);
@@ -759,7 +773,20 @@ export const ExtrasEditor: React.FC<{ type: string; props: Props; onPatch: (patc
     const m = mappingOf(e, props, type, layer.current);
     if (!m) return;
     const spot = e.pointer ? m.toLayer({ ...e.pointer, w: 0, h: 0 }) : undefined;
-    drag.current = { id: e.id, part, x: ev.clientX, y: ev.clientY, e: { ...e, ...m.toLayer(e) }, back: m.fromLayer, spot };
+    // The other extras on the same picture (2 Dec 2026): their edges and middles are lines to snap to as well.
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const o of list) {
+      if (o.id === e.id || o.slide !== e.slide) continue;
+      const om = mappingOf(o, props, type, layer.current);
+      if (!om) continue;
+      const b = om.toLayer(o);
+      const [l, r] = [Math.min(b.x, b.x + b.w), Math.max(b.x, b.x + b.w)];
+      const [t, bt] = [Math.min(b.y, b.y + b.h), Math.max(b.y, b.y + b.h)];
+      xs.push(l, (l + r) / 2, r);
+      ys.push(t, (t + bt) / 2, bt);
+    }
+    drag.current = { id: e.id, part, x: ev.clientX, y: ev.clientY, e: { ...e, ...m.toLayer(e) }, back: m.fromLayer, spot, xs, ys };
   };
   const move = (ev: React.PointerEvent) => {
     const d = drag.current;
@@ -775,8 +802,8 @@ export const ExtrasEditor: React.FC<{ type: string; props: Props; onPatch: (patc
       let px = Math.min(1, Math.max(0, d.spot.x + dx));
       let py = Math.min(1, Math.max(0, d.spot.y + dy));
       if (!ev.altKey) {
-        const sx = snapTo([px]);
-        const sy = snapTo([py]);
+        const sx = snapTo([px], d.xs);
+        const sy = snapTo([py], d.ys);
         if (sx) (px += sx.by), (g.x = sx.line);
         if (sy) (py += sy.by), (g.y = sy.line);
       }
@@ -805,8 +832,8 @@ export const ExtrasEditor: React.FC<{ type: string; props: Props; onPatch: (patc
       let l = Math.min(1 - bw, Math.max(0, l0 + dx));
       let t = Math.min(1 - bh, Math.max(0, t0 + dy));
       if (!ev.altKey) {
-        const sx = snapTo([l, l + bw / 2, l + bw]);
-        const sy = snapTo([t, t + bh / 2, t + bh]);
+        const sx = snapTo([l, l + bw / 2, l + bw], d.xs);
+        const sy = snapTo([t, t + bh / 2, t + bh], d.ys);
         if (sx) (l += sx.by), (g.x = sx.line);
         if (sy) (t += sy.by), (g.y = sy.line);
       }
@@ -819,8 +846,8 @@ export const ExtrasEditor: React.FC<{ type: string; props: Props; onPatch: (patc
       let px = clamp((d.part === "a" ? e0.x : e0.x + e0.w) + dx);
       let py = clamp((d.part === "a" ? e0.y : e0.y + e0.h) + dy);
       if (!ev.altKey) {
-        const sx = snapTo([px]);
-        const sy = snapTo([py]);
+        const sx = snapTo([px], d.xs);
+        const sy = snapTo([py], d.ys);
         if (sx) (px += sx.by), (g.x = sx.line);
         if (sy) (py += sy.by), (g.y = sy.line);
       }
@@ -840,8 +867,8 @@ export const ExtrasEditor: React.FC<{ type: string; props: Props; onPatch: (patc
     if (!ev.altKey) {
       const ex = d.part.includes("l") ? l : r;
       const ey = d.part.includes("t") ? t : b;
-      const sx = snapTo([ex]);
-      const sy = snapTo([ey]);
+      const sx = snapTo([ex], d.xs);
+      const sy = snapTo([ey], d.ys);
       if (sx) (d.part.includes("l") ? (l += sx.by) : (r += sx.by), (g.x = sx.line));
       if (sy) (d.part.includes("t") ? (t += sy.by) : (b += sy.by), (g.y = sy.line));
     }

@@ -391,7 +391,7 @@ const FullSlideForm: React.FC<{
   const [openAt, setOpenAt] = useState(0);
   // How much the export enlarges each slide, for the Low res badge.
   const sizes = useImageSizes(slides);
-  const enlarge = slides.map((src, i) => (sizes[i] && !sharp(src) ? slideEnlargement(sizes[i]!, crops[i], zooms[i] ?? props.slowZoom, times[i] ?? defaultTime, !!captions[i]?.trim(), props.textScale, moves[i]) : null));
+  const enlarge = slides.map((src, i) => (sizes[i] && !sharp(src) ? slideEnlargement(sizes[i]!, crops[i], zooms[i] ?? props.slowZoom, times[i] ?? defaultTime, !!captions[i]?.trim(), props.textScale, moves[i], props.captionSize) : null));
   const move = (i: number, by: number) => {
     set(moveItem(props, ITEMS.slides, i, by));
     if (openAt === i) setOpenAt(i + by);
@@ -408,7 +408,19 @@ const FullSlideForm: React.FC<{
 
   return (
     <Sections
-      stage={<BackdropPicker props={props} set={set} />}
+      stage={
+        <>
+          <BackdropPicker props={props} set={set} />
+          {/* Every caption's size and alignment (2 Dec 2026), once a slide has one. */}
+          {captions.some((c) => c?.trim()) && (
+            <>
+              <Slider label="Caption size" value={props.captionSize ?? 1} min={0.5} max={2} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set({ captionSize: v === 1 ? undefined : v })} />
+              <label>Captions</label>
+              <Segmented value={props.captionAlign ?? "center"} options={[["left", "Left"], ["center", "Centre"], ["right", "Right"]]} onChange={(v) => set({ captionAlign: v === "center" ? undefined : v })} />
+            </>
+          )}
+        </>
+      }
       stageMore={layoutMore({ props, set, footage: true })}
       moreSummary={layoutSummary(props, true, true)}
       content={

@@ -133,6 +133,21 @@ export const FIXTURES = [
   },
   { name: "fullSlide-zoom-slide", type: "fullSlide", props: { slides: [P("square"), P("portrait")], slideSeconds: 3, durationInSeconds: 6, slowZoom: "in", transition: "slide" } },
   { name: "fullSlide-move-pop-fly", type: "fullSlide", props: { slides: [P("landscape"), P("portrait")], captions: ["", "Second"], slideSeconds: 2.5, durationInSeconds: 5, transition: "move", itemMoves: { in: "pop-in", out: "fly-out", to: "left" } } },
+  // Captions sized and aligned for the whole graphic (2 Dec 2026).
+  { name: "fullSlide-captions-left-big", type: "fullSlide", props: { slides: [P("landscape")], captions: ["A caption that sits on the left"], captionSize: 1.4, captionAlign: "left", slideSeconds: 4, durationInSeconds: 4 } },
+  // Extras' words aligned in their boxes (2 Dec 2026): words left, a label right, a box's words left.
+  {
+    name: "extras-text-align",
+    type: "framed",
+    props: {
+      text: "Aligned",
+      extras: [
+        { id: "a", kind: "words", x: 0.05, y: 0.05, w: 0.5, h: 0.2, text: "Left words\nsecond line", textAlign: "left" },
+        { id: "b", kind: "label", x: 0.55, y: 0.7, w: 0.4, h: 0.1, text: "Right label", textAlign: "right" },
+        { id: "c", kind: "box", x: 0.05, y: 0.6, w: 0.4, h: 0.3, text: "Box words\non the left", textAlign: "left" },
+      ],
+    },
+  },
   { name: "pictures-move-drop", type: "pictures", props: { title: "Three", pictures: [P("landscape"), P("portrait"), P("square")], captions: ["One", "Two", "Three"], comeIn: "turn", reveal: "move", itemMoves: { in: "drop-in" } } },
   { name: "quote-full", type: "quote", props: { quote: "A short quote goes here, in the speaker's own words.", attribution: "Name", role: "Role" } },
   // Straight over footage (16 Nov 2026): no background, Text's edge round everything.

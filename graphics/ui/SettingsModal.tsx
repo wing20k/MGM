@@ -22,9 +22,10 @@ import {
 import { api } from "./api";
 import { ConfirmModal } from "./ConfirmModal";
 import { OldVersion } from "./OldVersion";
+import { AboutPane } from "./About";
 import { Segmented, Slider } from "./controls";
 
-type SettingsTab = "brands" | "export" | "team" | "integrations" | "updates";
+export type SettingsTab = "brands" | "export" | "team" | "integrations" | "updates" | "about";
 
 export type AppSettings = {
   activeBrandId: string;
@@ -741,6 +742,7 @@ export const SettingsModal: React.FC<{
                 ["team", "Team Folder"],
                 ["integrations", "Integrations"],
                 ["updates", "Updates"],
+                ["about", "About"],
               ] as [SettingsTab, string][]
             ).map(([id, label]) => (
               <button
@@ -1474,6 +1476,8 @@ export const SettingsModal: React.FC<{
                 </p>
               </div>
             )}
+
+            {tab === "about" && <AboutPane />}
 
             {tab === "updates" && settings && (
               <div className="settings-pane">

@@ -38,6 +38,16 @@ isn't transcribed, **Transcribe in Resolve** does it first.
 
 (Called the Full-screen slide in older versions, whose exports start `FullSlide_`; new ones start `Slides_`.) One or more exported slide images on a branded background, or straight over footage, with a drop shadow. Set the time per slide and how slides change: **Cut**, **Fade**, **Slide across** or **A move** (one slide too): each slide comes in and goes by a move from the Slide Rebuilder's list, as on the side panel's images, the first as the graphic comes in. Each slide can have its own time (the box on its row); empty uses the default time per slide. A slide with its own slow zoom (set in its Callouts, or by a suggestion) shows it on its row (**Zoom in ×**); × puts it back to the same as the other slides. Slides picked for text reveals whose text couldn't be split from the picture (pictures or a busy layout get in the way) are labelled **no text reveals** in the deck picker, and the app says so when they're added. Each slide can have a **caption** (the box on its row): it sits under the slide, which shrinks to make room, comes in just after the slide arrives and goes with it (fading out first when slides fade). The length is the slides' times added up. A slide's pictures from a PowerPoint deck can come in as slides of their own (**Show one at a time** in the pictures picker; see the Carousel).
 
+**Captions:** once a slide has a caption, the Stage card has **Caption size** and **Captions** (**Left**, **Centre** or
+**Right**) for all of the graphic's captions. Left or right, a caption lines up with its slide's edge; centred, it has
+the whole width under the slide.
+
+**Edit in Slide Rebuilder…** copies each slide that came from a deck in Recent decks taken apart, as the Slide
+Rebuilder's own deck import does: its title, words, shapes and pictures each a piece where the slide shows them (its
+crop kept), in the brand's style on the background, coming and going as the slide did. A slide remade from its words
+comes across as its words; a picture that didn't come from a deck, or one whose deck has gone from Recent decks, stays a
+picture.
+
 **Remade from its words:** a slide from a .pptx has **Shows** on its row: **The slide's picture** (as it comes in) or **Remade from its words**, its heading and bullets drawn as on a side panel, on the background, so they can be changed (a spelling, a shorter line). It's always your choice; nothing is remade by itself. The heading and bullets start as the slide's own (the first line is the heading) and are edited on the row; **Bullet marker** is the same on every remade slide, and **Text size** (under Look) sizes them. Each bullet comes in at its own time: the slide's text reveals' times if it had one for each, otherwise one after another. Drag a bullet on the timeline, or time them with **Timings from Resolve…** (a marker each, with the slide's extras) or from what's said. **Sub-bullets**: lines indented in the deck come in indented, a little smaller, with a lighter marker (a dash under numbered bullets, which count only the bullets). In the bullets box a tab at the start of a line moves it in, up to two levels: **Tab** moves the line (or the selected lines) in, **Shift+Tab** back out. Each line, sub-bullets too, comes in at its own time. **Pictures beside the words**: a slide with pictures of its own brings its biggest three in beside the words, on the side most of them were on in the deck, with the deck's crops (**Left**, **Right** or **None**). When the slide has more than one, click a picture to put it in or leave it out; they're fitted together in their column (two wide ones stack, two tall ones sit side by side), in the order they're read on the slide. **Add a picture…** puts in any other. The pictures are taken from the slide's deck while it's in Recent decks; if it has dropped off, open it again from Recent decks… or choose a picture. The words take the room the pictures leave, and the pictures come in with the slide. Its picture, reveals and caption are kept but not shown, so **The slide's picture** brings them back; other extras on it still show. A remade slide copies into the Slide Rebuilder as its words and pictures. Not yet: slides from Keynote or a PDF (they have no words to remake), and a slide remade before sub-bullets came in doesn't get them by itself (indent them with Tab).
 
 **Export:** ProRes 422 HQ on the background; ProRes 4444 with alpha over footage. Over footage (**Sits** on the Stage card): no background, ProRes 4444 with alpha, with an **Edge** round the words and shapes in the card's drawer; for something to read against, add a box from Extras behind it.
@@ -151,7 +161,10 @@ extras do. Older graphics' callouts open as extras, looking as
 they did. A **Label** has the callout label's looks (**Solid box**, **Outline only**, **Dark glass**, **Accent bar**,
 **Pill**), **Text size** and **Comes in**; a **Box** or **Circle** can have **Words inside**. Sizing a label, or a
 box or circle with words, by a corner sizes its words with it, and **Fit box to text** makes its box just big enough
-for its words (with the playhead where it shows). A label, box or circle can
+for its words (with the playhead where it shows). **Align** puts the words of **Words**, a label, or a box's or circle's
+words **Left**, **Centre** or **Right** in their box (words and boxes start centred, labels left). Dragging an extra
+snaps to the safe areas, the middle, and the edges and middles of the other extras on the same picture; hold ⌥ to
+place it freely. A label, box or circle can
 have **A line to a spot** (**Straight** or **Bent**, ending in a **Dot**, **Diamond**, **Arrow** or plain): drag the red
 handle on the preview to where it points. A box or circle with words or a line draws itself on as a callout's highlight
 did. **Spotlight** darkens everything round it, as a **Box** or **Circle**. A new **Hand-drawn circle** uses the **Clean** pen:
@@ -228,6 +241,9 @@ ProRes and PNG drop straight into DaVinci Resolve, Premiere Pro, Final Cut Pro o
 **Text** uses the brand's fonts (**Settings › Brands**): a main font for nearly everything and a serif for a few places (the Solid block lower third). They can be fonts installed on the Mac or font files uploaded to the brand. **Font** on the Stage card picks another for one graphic, from the brand's defaults and favourites. Long text shrinks to fit, and "Text size" adjusts it by hand.
 
 ## Using it
+
+**Sliders** have **−** and **+** either side for one step at a time (hold to keep going), and the value beside one can
+be clicked and typed, in the units it shows (85 for 85%), landing on the nearest step.
 
 **Your work is saved as you go.** When the app opens, the graphics you were working on
 come back, including after an update or a crash, and a dot shows which tabs have work
@@ -840,13 +856,14 @@ its name after the id (`<id>.json`).
 
 ### Settings
 
-**Settings** (⚙ at the top right) has five parts:
+**Settings** (⚙ at the top right) has six parts:
 
 - **Brands**: your organisation's colours, fonts, backgrounds, watermark and logos, as Brand Profiles, with **Import Brand Pack…** and **Export pack** to pass one on as a `.mgmbrand.zip`. See [Brand setup and team sharing](brand-setup.md).
 - **Export**: the folder, format, size and frame rate new exports start with.
 - **Team Folder**: a synced folder (SharePoint/OneDrive, Google Drive, Dropbox or a server) for Team templates, Team graphics and shared brands, and a team support contact.
 - **Integrations**: DaVinci Resolve on, off or Auto.
 - **Updates**: whether the app checks for new versions; it always asks before downloading one, and **Go back to** (in the version menu) returns to the one before.
+- **About**: the version, the licence, where to get help (the brand's support contact and the project), and the free software it's made with. **About Motion Graphics Maker** in the app menu opens it.
 
 ### Moving from version 3
 

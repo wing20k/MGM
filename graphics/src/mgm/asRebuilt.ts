@@ -14,6 +14,11 @@ import { DEFAULT_ITEM_MOVES, type ItemMoves, itemOutTimes, takesEdge, takesSide 
 import { bulletIndent, bulletMark, type FullSlideProps, type LowerThirdProps, lowerThirdSizes, popupBoxPlan, type PopupBoxProps, type SidePanelProps, remadeAt, remadeLine, remadePics, remadePlaces, remadeTimes, sidePanelImageTimes, sidePanelPlaces, sidePanelTimes, slideCaption, slidePlan } from "./templates";
 
 type Size = { w: number; h: number } | null;
+/**
+ * A slide from a deck taken apart (lib/slide-scene.mjs, 2 Dec 2026): its pieces, each placed in fractions of the whole
+ * slide, as the Slide Rebuilder's own deck import gets them. `aspect`: the slide's width over its height.
+ */
+export type SlideScene = { aspect: number; pieces: (Omit<Piece, "id"> & { x: number; y: number; w: number; h: number })[] };
 const W = 1920;
 const H = 1080;
 const LEAVES = 0.3; // as a thing's own end on the timeline (beats.tsx)
@@ -529,7 +534,7 @@ export const fullSlideLeavesOut = (p: FullSlideProps) => {
  * remade from its words as its words and pictures. `natural`: the slides' sizes, then the remade slides' pictures', in
  * order (`remadePictureList`).
  */
-export const fullSlideAsRebuilt = (p: FullSlideProps, natural: Size[], m: Measure = ESTIMATE): Partial<RebuiltProps> => {
+export const fullSlideAsRebuilt = (p: FullSlideProps, natural: Size[], m: Measure = ESTIMATE, scenes: (SlideScene | null)[] = []): Partial<RebuiltProps> => {
   const b = builder();
   const plan = slidePlan(p);
   const n = plan.slides.length;
@@ -614,7 +619,7 @@ export const fullSlideAsRebuilt = (p: FullSlideProps, natural: Size[], m: Measur
     }
     const look = lookAt(p.looks, i, src);
     const caption = (p.captions?.[i] ?? "").trim();
-    const cap = caption ? slideCaption(1, p.textScale) : null;
+    const cap = caption ? slideCaption(1, p.textScale, p.captionSize) : null;
     const areaH = area.h - (cap?.h ?? 0);
     const k = p.crops?.[i] ?? { t: 0, r: 0, b: 0, l: 0 };
     const nat = natural[i];
@@ -628,16 +633,44 @@ export const fullSlideAsRebuilt = (p: FullSlideProps, natural: Size[], m: Measur
       h = ch * f;
     }
     const place = { x: area.x + (area.w - w) / 2, y: area.y + (areaH - h) / 2, w, h };
-    const ids = [b.piece(`slide-${i + 1}`, { kind: "picture", src, crop: p.crops?.[i] ?? null, ...pictureLook(look) }, place)];
     // Sliding across, slides move a whole frame's width, as a strip.
     const centre = { x: r4((place.x + w / 2) / W), y: r4((place.y + h / 2) / H) };
+    // From a deck (2 Dec 2026): the slide's own words, shapes and pictures as pieces where the slide shows them (its
+    // crop kept), each coming and going as the slide did, in place of the slide's picture.
+    const scene = scenes[i];
+    if (scene?.pieces.length) {
+      const cw = 1 - k.l - k.r;
+      const ch = 1 - k.t - k.b;
+      // How much smaller than filling the frame the slide is drawn, for sizes in pixels (outlines).
+      const fillsH = H * Math.min(1, (W / H) / (scene.aspect || W / H));
+      const shrink = place.h / ch / fillsH;
+      scene.pieces.forEach(({ x, y, w: pw, h: ph, name, ...q }, j) => {
+        const fx = (x - k.l) / cw;
+        const fy = (y - k.t) / ch;
+        const fw = pw / cw;
+        const fh = ph / ch;
+        if (fx + fw <= 0 || fy + fh <= 0 || fx >= 1 || fy >= 1) return; // cropped away
+        const box = { x: place.x + fx * place.w, y: place.y + fy * place.h, w: fw * place.w, h: fh * place.h };
+        const own = {
+          ...q,
+          ...(q.lineW ? { lineW: r4(q.lineW * shrink) } : {}),
+          // Groups and links are named per slide, so two slides' "item-2" stay apart.
+          ...(q.group ? { group: `slide-${i + 1}-${q.group}` } : {}),
+          ...(q.link ? { link: `slide-${i + 1}-${q.link}` } : {}),
+        };
+        inAndOut(b.piece(`slide-${i + 1}-${name || j + 1}`, own, box), { x: r4((box.x + box.w / 2) / W), y: r4((box.y + box.h / 2) / H) });
+      });
+    }
+    const ids = scene?.pieces.length ? [] : [b.piece(`slide-${i + 1}`, { kind: "picture", src, crop: p.crops?.[i] ?? null, ...pictureLook(look) }, place)];
     let capId: string | null = null;
     if (cap) {
-      const lines = m.lines(caption, area.w, cap.size, 600);
-      capId = b.piece(`caption-${i + 1}`, { kind: "text", text: caption, weight: 600, align: "center", lineHeight: 1.25, textSize: wordsAt(cap.size, p.textScale) }, { x: area.x, y: area.y + areaH + (cap.h - lines * cap.size * 1.25) / 2, w: area.w, h: room(lines * cap.size * 1.25, cap.size) });
+      // Left or right, the caption lines up with the slide's edge, as the graphic draws it.
+      const strip = (p.captionAlign ?? "center") === "center" ? { x: area.x, w: area.w } : { x: place.x, w: place.w };
+      const lines = m.lines(caption, strip.w, cap.size, 600);
+      capId = b.piece(`caption-${i + 1}`, { kind: "text", text: caption, weight: 600, align: p.captionAlign ?? "center", lineHeight: 1.25, textSize: wordsAt(cap.size, p.textScale) }, { x: strip.x, y: area.y + areaH + (cap.h - lines * cap.size * 1.25) / 2, w: strip.w, h: room(lines * cap.size * 1.25, cap.size) });
     }
     const [id] = ids;
-    inAndOut(id, centre);
+    if (id) inAndOut(id, centre);
     if (capId) {
       b.step(capId, { move: "fade-in", at: (first ? 0 : starts[i]) + 0.25, seconds: 0.5 });
       if (!last) b.step(capId, moving ? { move: "fade-out", at: outAt[i]!, seconds: 0.3 } : transition === "cut" ? { move: "disappear", at: next } : transition === "slide" ? { move: "fly-out", to: "left", at: next - 0.3, seconds: 0.6 } : { move: "fade-out", at: next - 0.3, seconds: 0.3 });
@@ -648,13 +681,13 @@ export const fullSlideAsRebuilt = (p: FullSlideProps, natural: Size[], m: Measur
 };
 
 /** The copy of a graphic, by its type (pictures' sizes in pixels, in the order the graphic lists them). */
-export const rebuildOf = (type: Rebuildable, props: Record<string, unknown>, natural: Size[] = [], m: Measure = ESTIMATE): Partial<RebuiltProps> => {
+export const rebuildOf = (type: Rebuildable, props: Record<string, unknown>, natural: Size[] = [], m: Measure = ESTIMATE, scenes: (SlideScene | null)[] = []): Partial<RebuiltProps> => {
   if (type === "sidePanel") return sidePanelAsRebuilt(props as SidePanelProps, natural, m);
   if (type === "popupBox") return popupBoxAsRebuilt(props as PopupBoxProps, m);
   if (type === "lowerThird") return lowerThirdAsRebuilt(props as LowerThirdProps);
   if (type === "quote") return quoteAsRebuilt(props as QuoteProps, m);
   if (type === "pictures") return picturesAsRebuilt(props as PicturesProps, natural);
-  return fullSlideAsRebuilt(props as FullSlideProps, natural, m);
+  return fullSlideAsRebuilt(props as FullSlideProps, natural, m, scenes);
 };
 
 /** How long the copy will be, if longer than the graphic (so its timings fit), to say so before copying. */

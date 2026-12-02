@@ -716,6 +716,17 @@ const ownNotes = () => {
   }
 };
 
+// Settings › About (2 Dec 2026): the version, the licence's words, and where help comes from.
+app.get("/api/about", async (_req, res) => {
+  const s = await refreshSettings();
+  const brand = await brands.get(s.activeBrandId, s.activeBrandScope);
+  let licence = "";
+  try {
+    licence = await fsp.readFile(path.join(here, "..", "LICENSE"), "utf8");
+  } catch {}
+  res.json({ version: VERSION, dev: DEV, licence, githubRepo: effectiveGithubRepo(s), supportContact: brand?.supportContact ?? "", brandName: brand?.name ?? "" });
+});
+
 app.get("/api/config", async (_req, res) => {
   const s = await refreshSettings();
   const activeBrand = await brands.get(s.activeBrandId, s.activeBrandScope);

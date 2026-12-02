@@ -32,7 +32,7 @@ import { ExportSection, ExportsList, type Item, useExportItems, useResolve } fro
 import { TeamGraphics } from "./TeamGraphics";
 import { Header } from "./Header";
 import { Preview } from "./Preview";
-import { SettingsModal } from "./SettingsModal";
+import { SettingsModal, type SettingsTab } from "./SettingsModal";
 import { useDraft } from "./useDraft";
 import { useUndo } from "./useUndo";
 import { useWindowDrop } from "./useWindowDrop";
@@ -158,6 +158,16 @@ export const App: React.FC = () => {
   const [names, setNames] = useState<Record<string, string>>({});
   const [teamOpen, setTeamOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
+  // The desktop app's About Motion Graphics Maker (2 Dec 2026) opens Settings at About.
+  useEffect(() => {
+    const about = () => {
+      setSettingsTab("about");
+      setSettingsOpen(true);
+    };
+    window.addEventListener("mgm:about", about);
+    return () => window.removeEventListener("mgm:about", about);
+  }, []);
   const [brands, setBrands] = useState<BrandProfile[]>([DEFAULT_BRAND]);
   const [activeBrand, setActiveBrandState] = useState<BrandProfile>(DEFAULT_BRAND);
   const activeBrandRef = useRef<BrandProfile>(DEFAULT_BRAND);
@@ -714,7 +724,10 @@ export const App: React.FC = () => {
             className="settings-button"
             aria-label="Settings"
             title="Settings (Brands, Export, Team Folder, Integrations)"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => {
+              setSettingsTab(undefined);
+              setSettingsOpen(true);
+            }}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
@@ -900,7 +913,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {settingsOpen && <SettingsModal onChanged={refreshAppState} onClose={() => setSettingsOpen(false)} />}
+      {settingsOpen && <SettingsModal initialTab={settingsTab} onChanged={refreshAppState} onClose={() => setSettingsOpen(false)} />}
       {decks.dialogs}
     </div>
     </FeaturesContext.Provider>

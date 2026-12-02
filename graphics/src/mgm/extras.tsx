@@ -9,7 +9,7 @@ import { type Beat, itemAt, itemUntil, short, useBeats } from "./beats";
 import { isOverlay } from "./graphicTypes.mjs";
 import { DEFAULT_ITEM_MOVES, type ItemMoves, itemMoveStyle } from "./itemMoves";
 import { shapePath } from "./shapes";
-import { type Callout, CalloutLayer, type LabelLook, labelColour, type LineEnd, type RevealStyle } from "./callouts";
+import { alignAcross, type Callout, CalloutLayer, type LabelLook, labelColour, type LineEnd, type RevealStyle, type TextAlign } from "./callouts";
 import { accentOf, type Animation, BehindContext, colourById, cropView, EASE_IN_OUT, FONT_SANS, fontSans, hasOut, ramp, wrapText } from "./shared";
 import { MapSlot } from "./map";
 import { BrandLogoPicture } from "./brandLogoPicture";
@@ -65,6 +65,7 @@ export type Extra = {
   outline?: boolean; // label: a thin edge round its box
   enter?: "rise" | "line" | "draw"; // label
   textColour?: string; // words inside a box or circle
+  textAlign?: TextAlign; // words, a label's, or a box's or circle's: left, centre or right (2 Dec 2026). Unset: words and boxes centre, labels left
   shape?: "rect" | "ellipse"; // spotlight
   reveal?: RevealStyle; // reveal: how it uncovers, taking drawSeconds
   cover?: string; // reveal: the colour over the area until then (matched to the slide unless set by hand)
@@ -252,6 +253,7 @@ export const asCallout = (e: Extra, at: number, until: number | null): Callout =
     text: e.text,
     textSize: e.textSize,
     textColour: e.textColour,
+    textAlign: e.textAlign,
     pointer: e.pointer,
     fill: kind === "box" ? e.fill !== "outline" : undefined,
     shape: e.kind === "circle" ? "ellipse" : kind === "spotlight" ? e.shape : undefined,
@@ -582,7 +584,7 @@ const ExtraShape: React.FC<{ e: Extra; at: number; until: number | null; fw: num
     const { size, lines } = fitWords(e.text ?? "", box.w, box.h);
     return edged(
       <div style={wrap}>
-        <div style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, rotate: rot ? `${rot}deg` : undefined, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", fontFamily: FONT_SANS, fontWeight: 600, fontSize: size, lineHeight: 1.15, color: colour, whiteSpace: "pre" }}>
+        <div style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, rotate: rot ? `${rot}deg` : undefined, display: "flex", flexDirection: "column", alignItems: alignAcross(e.textAlign ?? "center"), justifyContent: "center", textAlign: e.textAlign ?? "center", fontFamily: FONT_SANS, fontWeight: 600, fontSize: size, lineHeight: 1.15, color: colour, whiteSpace: "pre" }}>
           {lines.map((l, i) => (
             <div key={i}>{l || "\u00a0"}</div>
           ))}

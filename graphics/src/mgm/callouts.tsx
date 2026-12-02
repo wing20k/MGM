@@ -10,6 +10,11 @@ export type LabelLook = "solid" | "outline" | "glass" | "accent" | "pill";
 export type LineEnd = "dot" | "arrow" | "diamond" | "none";
 export type RevealStyle = "fade" | "wipe-right" | "wipe-down";
 
+/** Left, centre or right, for words in a box (2 Dec 2026). */
+export type TextAlign = "left" | "center" | "right";
+/** A flex box's alignment that puts its words to that side. */
+export const alignAcross = (a: TextAlign) => (a === "left" ? "flex-start" : a === "right" ? "flex-end" : "center");
+
 export type Callout = {
   id: string;
   slide: number; // index into the slides list
@@ -21,6 +26,7 @@ export type Callout = {
   start: number;
   length: number;
   text?: string; // label, and words inside a box or circle
+  textAlign?: TextAlign; // those words: left, centre or right (a label's left, a box's centred, if unset)
   textSize?: number; // label and box: text height in px at 1080p (LABEL_TEXT_SIZE if unset)
   fill?: boolean; // box: solid inside its outline, not see-through
   textColour?: string; // box: its words (white on an outline, readable on its fill, if unset)
@@ -171,6 +177,7 @@ export const labelStyle = (c: Callout, hex: string, u: number, shadow?: string):
   return {
     display: "flex",
     alignItems: "center",
+    ...(c.textAlign ? { justifyContent: alignAcross(c.textAlign), textAlign: c.textAlign } : {}),
     // Each side by itself: when the look changes, React clears what's gone, and clearing the
     // accent bar's paddingLeft from beside a `padding` shorthand left no padding on that side.
     paddingTop: `${12 * k * u}px`,
@@ -380,8 +387,8 @@ const DrawnCallout: React.FC<{ c: Callout; t: number; hex: string; u: number; as
                 inset: c.shape === "ellipse" ? "15%" : 22 * u,
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center",
-                textAlign: "center",
+                justifyContent: alignAcross(c.textAlign ?? "center"),
+                textAlign: c.textAlign ?? "center",
                 whiteSpace: "pre-wrap",
                 fontFamily: FONT_SANS,
                 fontWeight: 600,

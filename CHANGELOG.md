@@ -14,6 +14,13 @@
 - **Moving from version 3**: the first start copies version 3's data folder beside itself (`Motion Graphics Maker backup <date>`) before using it, so a Mac can go back
 - The desktop app writes Resolve's **Motion Graphics Maker** and **Edit in Motion Graphics Maker** scripts each time it opens, in Scripts/Utility where version 3 put them, pointing at itself, so they open this app after a move or an update (not when Resolve is off in Settings, or when the app is running from its disk image or a build folder)
 - **Settings › Updates** offers to move version 3 to the Trash once you're happy with this one (never automatically, and not while it's open)
+- **Align** for words in Extras (words, labels, and a box's or circle's words): left, centre or right
+- Extras snap to each other's edges and middles as well as the safe areas
+- **Slides**: caption size and alignment for all of a graphic's captions, on the Stage card
+- Every slider has **−** / **+** for one step (hold to repeat), and its value can be clicked and typed
+- **Edit in Slide Rebuilder** on Slides takes a deck's slides apart into their words, shapes and pictures, as the Slide Rebuilder's deck import does, instead of copying each slide as one picture
+- **Settings › About**, also from the app menu: version, licence, help and credits
+- A new app icon
 
 ### Removed
 - The **Logo** graphic and its corner bug: an end card is a Slide Rebuilder layout with the logo, and a bug is best added in the editor. Brands keep a primary and secondary logo (each for light and dark backgrounds); the monochrome and corner bug slots are gone

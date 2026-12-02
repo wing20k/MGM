@@ -28,9 +28,9 @@ const ownSize = (nat: Size, crop: Crop) => {
  * A full-screen slide image: fitted to the slide area (less a caption's strip), then
  * any slow zoom (up to 12%), or for start → end boxes the smaller box filling the slide.
  */
-export const slideEnlargement = (nat: Size, crop: Crop, zoom: string | null | undefined, seconds: number, captioned = false, textScale = 1, move?: SlideMove | null) => {
+export const slideEnlargement = (nat: Size, crop: Crop, zoom: string | null | undefined, seconds: number, captioned = false, textScale = 1, move?: SlideMove | null, captionSize = 1) => {
   const own = ownSize(nat, crop);
-  const fit = Math.min(AREA.width / own.w, (AREA.height - (captioned ? slideCaption(1, textScale).h : 0)) / own.h);
+  const fit = Math.min(AREA.width / own.w, (AREA.height - (captioned ? slideCaption(1, textScale, captionSize).h : 0)) / own.h);
   if (zoom === "boxes") return move ? fit / Math.max(MOVE_MIN, Math.min(1, move.from.s, move.to.s)) : fit;
   return fit * (zoom && zoom !== "off" ? 1 + Math.min(0.12, 0.012 * seconds) : 1);
 };

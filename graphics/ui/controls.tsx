@@ -35,6 +35,84 @@ export const PositionGrid: React.FC<{ value: string; onChange: (v: string) => vo
   </div>
 );
 
+/** How many decimals a slider's step has, so −/+ land on round values (0.1 + 0.2 is 0.30000000000000004). */
+const decimalsOf = (step: number) => (String(step).split(".")[1] ?? "").length;
+/** A value moved to the nearest step from `min` and kept within the slider. */
+export const onStep = (v: number, min: number, max: number, step: number) => {
+  const d = decimalsOf(step);
+  const stepped = step > 0 ? min + Math.round((v - min) / step) * step : v;
+  return Number(Math.min(max, Math.max(min, stepped)).toFixed(d));
+};
+/** The first number in a slider's shown value ("36%", "2.5s", "×1.2"), or null. */
+const shownNumber = (text: string) => {
+  const m = text.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+  return m ? Number(m[0]) : null;
+};
+/**
+ * How many shown units make one of the slider's: the ratio between what `fmt` shows and the value, from points along
+ * the slider that show a number (100% for 1 is 100; 36% for 36 is 1; "Solid" at one end is skipped), or null when it
+ * only ever shows words ("Neat", "A little"), which can't be typed.
+ */
+export const shownRatio = (fmt: (v: number) => string, min: number, max: number, step: number) => {
+  for (const v of [max, min + (max - min) / 2, min + step, max - step, min]) {
+    if (v === 0) continue;
+    const shown = shownNumber(fmt(v));
+    if (shown !== null && shown !== 0) return Math.abs(shown / v);
+  }
+  return null;
+};
+/** A number typed in the units the slider shows, back to its value, or null if it isn't a number. */
+export const typedValue = (typed: string, fmt: (v: number) => string, min: number, max: number, step: number) => {
+  const n = shownNumber(typed);
+  const ratio = shownRatio(fmt, min, max, step);
+  if (n === null || ratio === null) return null;
+  return onStep(n / ratio, min, max, step);
+};
+
+/** A small − or + that moves the slider a step, and keeps going while it's held. */
+const StepButton: React.FC<{ dir: -1 | 1; label: string; disabled?: boolean; onStep: () => void }> = ({ dir, label, disabled, onStep: stepOnce }) => {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(stepOnce);
+  latest.current = stepOnce;
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+  const repeat = (wait: number) => {
+    timer.current = setTimeout(() => {
+      latest.current();
+      repeat(60);
+    }, wait);
+  };
+  return (
+    <button
+      type="button"
+      className="slider-step"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        latest.current();
+        repeat(400);
+      }}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          latest.current();
+        }
+      }}
+    >
+      {dir < 0 ? "−" : "+"}
+    </button>
+  );
+};
+
 export const Slider: React.FC<{
   label: string;
   value: number;
@@ -46,13 +124,55 @@ export const Slider: React.FC<{
   /** Greyed, with `title` saying why: on the Stage card, a setting that doesn't apply keeps its place. */
   disabled?: boolean;
   title?: string;
-}> = ({ label, value, min, max, step, fmt, onChange, disabled, title }) => (
-  <label className={`slider${disabled ? " off" : ""}`} title={title}>
-    <span className="slider-name">{label}</span>
-    <input type="range" min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
-    <span className="slider-value">{disabled ? "–" : fmt(value)}</span>
-  </label>
-);
+}> = ({ label, value, min, max, step, fmt, onChange, disabled, title }) => {
+  // −/+ move a step (held, they repeat); the value can be clicked and typed, in the units it shows (2 Dec 2026).
+  const [typing, setTyping] = useState<string | null>(null);
+  const typeable = shownRatio(fmt, min, max, step) !== null;
+  const nudge = (dir: -1 | 1) => {
+    const next = onStep(value + dir * step, min, max, step);
+    if (next !== value) onChange(next);
+  };
+  const commit = () => {
+    if (typing !== null) {
+      const v = typedValue(typing, fmt, min, max, step);
+      if (v !== null && v !== value) onChange(v);
+    }
+    setTyping(null);
+  };
+  return (
+    <div className={`slider${disabled ? " off" : ""}`} title={title} role="group" aria-label={label}>
+      <span className="slider-name">{label}</span>
+      <span className="slider-track">
+        <StepButton dir={-1} label={`Less ${label.toLowerCase()}`} disabled={disabled || value <= min} onStep={() => nudge(-1)} />
+        <input type="range" aria-label={label} min={min} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
+        <StepButton dir={1} label={`More ${label.toLowerCase()}`} disabled={disabled || value >= max} onStep={() => nudge(1)} />
+      </span>
+      {disabled ? (
+        <span className="slider-value">–</span>
+      ) : typing !== null ? (
+        <input
+          className="slider-value slider-typed"
+          autoFocus
+          value={typing}
+          aria-label={`${label}, typed`}
+          onChange={(e) => setTyping(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit();
+            if (e.key === "Escape") setTyping(null);
+          }}
+        />
+      ) : typeable ? (
+        <button type="button" className="slider-value slider-edit" title="Click to type a value" onClick={() => setTyping(String(shownNumber(fmt(value)) ?? ""))}>
+          {fmt(value)}
+        </button>
+      ) : (
+        <span className="slider-value">{fmt(value)}</span>
+      )}
+    </div>
+  );
+};
 
 /** A file chooser as a small button. */
 export const FileButton: React.FC<{ label: string; accept: string; onFile: (f: File) => void; small?: boolean }> = ({ label, accept, onFile, small }) => (

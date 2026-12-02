@@ -79,7 +79,14 @@ const installMenu = () => {
     {
       label: app.name,
       submenu: [
-        { role: "about" },
+        // Settings › About in the window (2 Dec 2026), not Electron's own box.
+        {
+          label: `About ${app.name}`,
+          click: () => {
+            showOrCreateWindow();
+            void mainWindow?.webContents.executeJavaScript('window.dispatchEvent(new Event("mgm:about"))').catch(() => {});
+          },
+        },
         { type: "separator" },
         { role: "services" },
         { type: "separator" },

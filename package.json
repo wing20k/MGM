@@ -1,9 +1,14 @@
 {
   "name": "motion-graphics-maker",
-  "version": "4.0.0-beta.4",
+  "version": "4.0.0",
   "description": "Branded motion graphics with live preview, exported as ProRes or H.264 for video editors",
   "author": "Motion Graphics Maker Contributors",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wing20k/MGM.git"
+  },
+  "homepage": "https://github.com/wing20k/MGM",
   "type": "module",
   "main": "desktop/main.mjs",
   "scripts": {

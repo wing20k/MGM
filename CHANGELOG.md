@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.0.0
 
 ### Added
 - **Text** *Stack* style (tightly stacked heavy capitals with staggered per-line masked rises and automatic heavy-weight font check) and *Hollow* mark for starred words (transparent outlined letters with drop-shadow edge support over footage)

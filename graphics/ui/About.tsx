@@ -18,6 +18,9 @@ const MADE_WITH: [string, string, string][] = [
   ["Natural Earth map data", "Public domain", "https://www.naturalearthdata.com"],
 ];
 
+// The maker's Ko-fi page, the same one as the repo's Sponsor button (.github/FUNDING.yml).
+const KO_FI = "https://ko-fi.com/wing20k";
+
 const contactLink = (c: string) => (/^\S+@\S+\.\S+$/.test(c) ? `mailto:${c}` : /^https?:\/\//.test(c) ? c : null);
 
 export const AboutPane: React.FC = () => {
@@ -80,6 +83,15 @@ export const AboutPane: React.FC = () => {
         ) : (
           "The version menu's Copy debug info gives what a bug report needs."
         )}
+      </p>
+
+      <h5>Support the project</h5>
+      <p className="hint" style={{ marginTop: 0 }}>
+        The app is free and always will be. If it saves you time, you can buy the maker a coffee at{" "}
+        <a href={KO_FI} target="_blank" rel="noreferrer" style={{ whiteSpace: "nowrap" }}>
+          ko-fi.com/wing20k
+        </a>
+        .
       </p>
 
       <h5>Made with</h5>

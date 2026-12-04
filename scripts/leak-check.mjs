@@ -25,8 +25,9 @@ const FORBIDDEN = [
 
 // A line can keep one of them on purpose (reading old saved graphics) with this mark.
 const ALLOW = /leak-check: allow/;
-// The project's own public address (4.0.0, 3 Dec 2026): the repo's owner name is fine there, and only there.
-const OWN_ADDRESS = /github\.com\/wing20k\/MGM(?:\.git)?\b/gi;
+// The project's own public addresses (4.0.0, 3 Dec 2026): the repo, and the maker's Ko-fi page (About, 4 Dec 2026). The
+// owner name is fine there, and only there.
+const OWN_ADDRESS = /github\.com\/wing20k\/MGM(?:\.git)?\b|ko-fi\.com\/wing20k\b/gi;
 
 const IGNORE_DIRS = new Set([".git", "node_modules", "dist", "dev-data", "output", ".built", "data"]);
 const IGNORE_FILES = new Set(["leak-check.mjs", "package-lock.json"]);

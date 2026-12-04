@@ -37,6 +37,7 @@ export type AppSettings = {
   defaultSize: "4k" | "1080";
   defaultFps: number;
   resolveEnabled: "auto" | "off";
+  premiereEnabled?: boolean;
   updateSource: "github" | "team" | "off";
   githubRepo: string;
   skippedVersion?: string;
@@ -1484,10 +1485,26 @@ export const SettingsModal: React.FC<{
                       </span>
                     </div>
                   </label>
+                  <label className="integration-item">
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={settings.premiereEnabled === true}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        setSettings({ ...settings, premiereEnabled: next });
+                        void saveSettings({ premiereEnabled: next }, next ? "Adobe Premiere Pro integration enabled." : "Adobe Premiere Pro integration disabled.");
+                      }}
+                    />
+                    <div className="integration-meta">
+                      <strong>Adobe Premiere Pro</strong>
+                      <span>Time graphics to markers from a Premiere markers file (File › Export › Markers). No plugin needed.</span>
+                    </div>
+                  </label>
                 </div>
 
                 <p className="hint" style={{ marginTop: 6 }}>
-                  Exports in ProRes (.mov) and H.264 (.mp4) work in any editor — including Adobe Premiere Pro, Final Cut Pro, and Avid Media Composer. Direct integrations for additional editors can be added here in future releases.
+                  Exports in ProRes (.mov) and H.264 (.mp4) work in any editor, including Final Cut Pro and Avid Media Composer, with or without an integration ticked.
                 </p>
               </div>
             )}

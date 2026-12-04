@@ -26,6 +26,7 @@ import { beatsOf, FromPlayhead } from "./Beats";
 import { Segmented } from "./controls";
 import { api, type Props, storage, useFeatures } from "./api";
 import { type MatchHow, matchSaid, type SaidWord, SLIDE_MATCH, slideKeys } from "./transcriptMatch";
+import { decodeMarkers, FILE_FPS, guessFps, readMarkersFile } from "./markersFile";
 
 type Marker = { at: number; frame: number; colour: string; name: string };
 type Read = { timeline: { id: string; name: string } | null; project: { name: string } | null; markers: Marker[]; playhead: number };
@@ -898,15 +899,23 @@ export const markedProps = (patch: Props): Props => ({ itemTimes: null, ...patch
 
 /** The button for a form's Timing section, and its dialog. */
 export const MarkersButton: React.FC<{ type: GraphicType; props: Props; set: (p: Props) => void }> = ({ type, props, set }) => {
-  const { resolveEnabled } = useFeatures();
-  const [open, setOpen] = useState(false);
-  if (!resolveEnabled) return null;
+  const { resolveEnabled, premiereEnabled } = useFeatures();
+  // Each editor ticked in Settings › Integrations has a button of its own (Premiere's reads its markers file).
+  const [open, setOpen] = useState<Editor | null>(null);
+  if (!resolveEnabled && !premiereEnabled) return null;
   return (
     <>
-      <button className="from-resolve" onClick={() => setOpen(true)}>
-        Timings from Resolve…
-      </button>
-      {open && <ResolveMarkers type={type} props={props} set={set} onClose={() => setOpen(false)} />}
+      {resolveEnabled && (
+        <button className="from-resolve" onClick={() => setOpen("resolve")}>
+          Timings from Resolve…
+        </button>
+      )}
+      {premiereEnabled && (
+        <button className="from-resolve" onClick={() => setOpen("premiere")}>
+          Timings from Premiere…
+        </button>
+      )}
+      {open && <ResolveMarkers editor={open} type={type} props={props} set={set} onClose={() => setOpen(null)} />}
     </>
   );
 };
@@ -916,7 +925,15 @@ const SOURCE_KEY = "mgm.timingSource";
 
 const colourKey = (group: string) => (group === "main" ? "mgm.markerColour" : `mgm.markerColour.${group}`);
 
-export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p: Props) => void; onClose: () => void }> = ({ type, props, set, onClose }) => {
+type Editor = "resolve" | "premiere";
+
+export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; props: Props; set: (p: Props) => void; onClose: () => void }> = ({
+  editor = "resolve",
+  type,
+  props,
+  set,
+  onClose,
+}) => {
   // Worked out once, from the graphic as it was when the dialog opened.
   const [target] = useState(() => markerTargets(type, props));
   const [read, setRead] = useState<Read | null>(null);
@@ -932,12 +949,49 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
   const [removed, setRemoved] = useState("");
   const [playhead, setPlayhead] = useState("");
   // Markers, or what's said (21 Nov 2026): the transcript's words, each thing timed to where its words are spoken.
-  const [source, setSource] = useState<"markers" | "said">(() => (storage.get(SOURCE_KEY) === "said" ? "said" : "markers"));
+  // From Premiere (4 Dec 2026), its markers file: the same dialog, without Resolve's sources.
+  type Source = "markers" | "said" | "file";
+  const [source, setSource] = useState<Source>(() => (editor === "premiere" ? "file" : storage.get(SOURCE_KEY) === "said" ? "said" : "markers"));
   const said = source === "said";
+  const fromFile = source === "file";
+  // The file as read, the sequence's frame rate (a guess until changed) and which of its markers is the start.
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [fileFps, setFileFps] = useState<number | null>(null);
+  const [startAt, setStartAt] = useState(0);
+  const picker = useRef<HTMLInputElement>(null);
+  const takeFile = async (f: File | undefined) => {
+    if (!f) return;
+    setError("");
+    const text = decodeMarkers(new Uint8Array(await f.arrayBuffer()));
+    const parsed = readMarkersFile(text, 30);
+    if (!parsed) {
+      setError(`“${f.name}” has no markers in it that can be read. Export them from Premiere with File › Export › Markers…, as a CSV.`);
+      return;
+    }
+    setFile({ name: f.name, text });
+    setFileFps(guessFps(parsed, props.fps ?? 30));
+    setStartAt(0);
+  };
+  const fps = fileFps ?? props.fps ?? 30;
+  const parsedFile = fromFile && file ? readMarkersFile(file.text, fps) : null;
+  const fileStart = parsedFile?.markers[Math.min(startAt, parsedFile.markers.length - 1)];
+  // The start marker is where the graphic starts, as the playhead is in Resolve: the ones after it are timed from it.
+  const fileRead: Read | null =
+    parsedFile && fileStart
+      ? {
+          timeline: null,
+          project: null,
+          playhead: 0,
+          markers: parsedFile.markers
+            .filter((m, i) => i > startAt && m.seconds > fileStart.seconds - 1e-6)
+            .map((m) => ({ at: r2(m.seconds - fileStart.seconds), frame: Math.round(m.seconds * fps), colour: "Marker", name: m.name || m.tc })),
+        }
+      : null;
   type Said = { words: SaidWord[]; fps: number; clips: number; untranscribed?: { id: string; name: string }[] };
   const [words, setWords] = useState<Said | null>(null);
 
   const load = async (from = source) => {
+    if (from === "file") return;
     setBusy(true);
     setError("");
     try {
@@ -986,7 +1040,7 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
       if (open.current) setTranscribing(0);
     }
   };
-  const switchSource = (v: "markers" | "said") => {
+  const switchSource = (v: Source) => {
     setSource(v);
     storage.set(SOURCE_KEY, v === "said" ? "said" : null);
     setRead(null);
@@ -1008,7 +1062,8 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
   const saidLists: Marker[][] = (target?.groups ?? []).map((_, g) => saidMarks.filter((_, i) => fromSaid!.times[i].list === g));
   const saidShift = fromSaid?.shift ?? 0;
 
-  const all = said ? saidMarks : read?.markers ?? [];
+  const shown = fromFile ? fileRead : read;
+  const all = said ? saidMarks : shown?.markers ?? [];
   const present = [...new Set(all.map((m) => m.colour))];
   // Each group's colour, if there are markers of it; a later group can't share the first's.
   const groups = target?.groups ?? [];
@@ -1024,12 +1079,12 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
   const picked = lists.flat();
   // The first marker as the start: the others are timed from it, not the playhead
   // (frames stay as they are, for removing them). Ones before it can't be used.
-  const start = !said && fromStart && target?.first && lists[0]?.length ? lists[0][0] : null;
+  const start = !said && !fromFile && fromStart && target?.first && lists[0]?.length ? lists[0][0] : null;
   if (start) lists = lists.map((l, i) => (i === 0 ? l.slice(1) : l).map((m) => ({ ...m, at: r2(m.at - start.at) })).filter((m) => m.at >= 0));
   const canGo = !target?.noOut && lists[0]?.length > 0;
   const out = !said && goes && canGo ? lists[0][lists[0].length - 1] : null;
   if (out) lists[0] = lists[0].slice(0, -1);
-  const plan = target && read ? target.plan(lists, out) : null;
+  const plan = target && shown ? target.plan(lists, out) : null;
   const marked = plan?.rows.flatMap((r) => (r.marker ? [r.marker] : [])) ?? [];
   const used = plan?.rows.some((r) => !r.first) ? [...(start ? [start] : []), ...marked, ...(out ? [out] : [])] : [];
   const unused = picked.filter((m) => !used.some((u) => u.frame === m.frame && u.colour === m.colour));
@@ -1050,7 +1105,7 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
     if (!plan || !used.length) return;
     // Where it starts on that timeline (frames from its start), so On the timeline puts it there.
     const fps = words?.fps ?? props.fps ?? 30;
-    const resolveAt = read?.timeline ? { timeline: read.timeline.id, frame: start ? start.frame : read.playhead + Math.round(saidShift * fps) } : undefined;
+    const resolveAt = !fromFile && read?.timeline ? { timeline: read.timeline.id, frame: start ? start.frame : read.playhead + Math.round(saidShift * fps) } : undefined;
     set({ ...markedProps(plan.patch), ...(resolveAt ? { resolveAt } : {}) });
     setDone({ used, length: Math.abs(after - before) > 0.01 ? after : null });
     // Resolve's playhead goes to where it starts, so it's plain where it'll go (and On the timeline puts it there).
@@ -1080,7 +1135,7 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
   return (
     <div className="modal" onClick={onClose}>
       <div className="modal-body" onClick={(e) => e.stopPropagation()}>
-        <h3>Timings from Resolve</h3>
+        <h3>{fromFile ? "Timings from Premiere" : "Timings from Resolve"}</h3>
         {!target ? (
           <>
             <p className="hint">
@@ -1092,11 +1147,11 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
               <button onClick={onClose}>Close</button>
             </div>
           </>
-        ) : done && said ? (
+        ) : done && (said || fromFile) ? (
           <>
             <p>
-              Timed from what's said{done.length ? `, and the graphic is now ${done.length.toFixed(1)} s long` : ""}. Drag the markers under the preview to
-              fine-tune.
+              {said ? "Timed from what's said" : `Timed from ${done.used.length} marker${done.used.length === 1 ? "" : "s"} in ${file?.name}`}
+              {done.length ? `, and the graphic is now ${done.length.toFixed(1)} s long` : ""}. Drag the markers under the preview to fine-tune.
             </p>
             {playhead && <p className="hint">{playhead}</p>}
             <div className="deck-actions">
@@ -1127,8 +1182,62 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
           </>
         ) : (
           <>
-            <Segmented value={source} options={[["markers", "Markers"], ["said", "What's said"]]} onChange={(v) => switchSource(v as "markers" | "said")} />
-            {said ? (
+            {!fromFile && (
+              <Segmented value={source} options={[["markers", "Markers"], ["said", "What's said"]]} onChange={(v) => switchSource(v as Source)} />
+            )}
+            <input
+              ref={picker}
+              type="file"
+              accept=".csv,.txt,text/csv,text/plain"
+              hidden
+              onChange={(e) => {
+                void takeFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            {fromFile ? (
+              <>
+                <p className="hint">
+                  In Premiere, play the sequence and press M where the graphic starts, then where {target.hint}. Then File › Export › Markers…, as a
+                  CSV, and import the file here. Times are from the start marker. Premiere's markers file has no colours, so every marker is one
+                  kind.
+                </p>
+                <div
+                  className={`drop markers-drop${file ? " has-file" : ""}`}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    void takeFile(e.dataTransfer.files[0]);
+                  }}
+                  onClick={() => picker.current?.click()}
+                >
+                  {file
+                    ? `${file.name}: ${parsedFile?.markers.length ?? 0} markers. Drop another, or click to choose.`
+                    : "Import a Premiere markers file: drop it here, or click to choose it"}
+                </div>
+                {parsedFile && (
+                  <>
+                    <label>The graphic starts at</label>
+                    <select value={startAt} onChange={(e) => setStartAt(Number(e.target.value))}>
+                      {parsedFile.markers.map((m, i) => (
+                        <option key={i} value={i}>
+                          {m.tc}
+                          {m.name ? ` · ${short(m.name, 40)}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <label>Sequence frame rate</label>
+                    <select value={fps} onChange={(e) => setFileFps(Number(e.target.value))}>
+                      {[...new Set([...FILE_FPS, fps])].sort((a, b) => a - b).map((f) => (
+                        <option key={f} value={f}>
+                          {f} fps
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+              </>
+            ) : said ? (
               <>
                 <p className="hint">
                   Put Resolve's playhead before the words, on a clip Resolve has transcribed (in Resolve: select the clip in the media pool,
@@ -1153,12 +1262,14 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
             </p>
             )}
             {error && <p className="error">{error}</p>}
-            {read && plan && (
+            {shown && plan && (
               <>
                 <p className="hint">
-                  {said
-                    ? `${read.project?.name} › ${read.timeline?.name}: ${words?.words.length ?? 0} words said after the playhead, from ${words?.clips ?? 0} transcribed clip${words?.clips === 1 ? "" : "s"}. ${saidFound.filter(Boolean).length} found.${saidShift > 0 ? ` The graphic starts ${secs(saidShift)} after the playhead, ${SAID_LEAD} s before the first, and goes there on the timeline.` : ""}`
-                    : `${read.project?.name} › ${read.timeline?.name}: ${all.length} marker${all.length === 1 ? "" : "s"} after the playhead.`}
+                  {fromFile
+                    ? `${all.length} marker${all.length === 1 ? "" : "s"} after the start.`
+                    : said
+                    ? `${shown.project?.name} › ${shown.timeline?.name}: ${words?.words.length ?? 0} words said after the playhead, from ${words?.clips ?? 0} transcribed clip${words?.clips === 1 ? "" : "s"}. ${saidFound.filter(Boolean).length} found.${saidShift > 0 ? ` The graphic starts ${secs(saidShift)} after the playhead, ${SAID_LEAD} s before the first, and goes there on the timeline.` : ""}`
+                    : `${shown.project?.name} › ${shown.timeline?.name}: ${all.length} marker${all.length === 1 ? "" : "s"} after the playhead.`}
                 </p>
                 {said && !!words?.untranscribed?.length && (
                   <div className="said-transcribe">
@@ -1192,7 +1303,7 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
                     </React.Fragment>
                   ) : null,
                 )}
-                {!said && target.first && (
+                {!said && !fromFile && target.first && (
                   <label className="check">
                     <input type="checkbox" checked={fromStart} onChange={(e) => setFromStart(e.target.checked)} />
                     The first marker is where the graphic starts
@@ -1248,7 +1359,9 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
                   </table>
                 )}
                 {plan.rows.length === 0 && <p className="hint">There's nothing in this graphic for markers to time yet.</p>}
-                {!said && plan.rows.length > 0 && all.length === 0 && <p className="hint">No markers after the playhead. Is the playhead before them?</p>}
+                {!said && plan.rows.length > 0 && all.length === 0 && (
+                  <p className="hint">{fromFile ? "No markers after the start." : "No markers after the playhead. Is the playhead before them?"}</p>
+                )}
                 {said && words && words.words.length > 0 && all.length === 0 && plan.rows.length > 0 && (
                   <p className="hint warn">None of these were found in what's said after the playhead.</p>
                 )}
@@ -1281,9 +1394,13 @@ export const ResolveMarkers: React.FC<{ type: GraphicType; props: Props; set: (p
               <button className="primary" disabled={!used.length || busy} onClick={apply}>
                 {said ? "Use these times" : `Use ${used.length || ""} marker${used.length === 1 ? "" : "s"}`}
               </button>
-              <button disabled={busy} onClick={() => load()}>
-                {busy ? "Reading…" : "Read again"}
-              </button>
+              {fromFile ? (
+                <button onClick={() => picker.current?.click()}>Import a markers file…</button>
+              ) : (
+                <button disabled={busy} onClick={() => load()}>
+                  {busy ? "Reading…" : "Read again"}
+                </button>
+              )}
               <button onClick={onClose}>Cancel</button>
             </div>
           </>

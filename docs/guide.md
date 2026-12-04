@@ -576,7 +576,7 @@ to it.
 
 ### Adding exports to DaVinci Resolve
 
-The Resolve features need **DaVinci Resolve Studio** on the same Mac, and are on when **Settings › Integrations** has **DaVinci Resolve** ticked (it starts on Auto: shown when Resolve is found). If you edit in Premiere Pro, Final Cut Pro or Avid, untick it and the Resolve buttons go: exports still drop straight into your editor.
+The Resolve features need **DaVinci Resolve Studio** on the same Mac, and are on when **Settings › Integrations** has **DaVinci Resolve** ticked (it starts on Auto: shown when Resolve is found). If you edit in Premiere Pro, Final Cut Pro or Avid, untick it and the Resolve buttons go: exports still drop straight into your editor (for Premiere, tick **Adobe Premiere Pro** too: see Timings from Premiere).
 
 Tick **Add to Resolve's media pool** under Export and the finished file goes into the
 media pool folder that's selected in Resolve **when you click Export** (if you click
@@ -753,6 +753,25 @@ time and where it'll be.
 It needs the same Resolve set-up as adding exports (Studio, External scripting: Local).
 If Resolve doesn't answer just after it's been opened, press play in Resolve for a
 moment and try again: it can stay quiet until the timeline is used.
+
+### Timings from Premiere
+
+The Premiere options are on when **Settings › Integrations** has **Adobe Premiere Pro** ticked (it starts unticked).
+Nothing needs installing in Premiere: it reads the markers file Premiere saves. Resolve and Premiere can both be
+ticked; each has its own button under **Timing**.
+
+1. In Premiere, play the sequence and press **M** where the graphic starts, then where each thing should appear (the
+   dialog says what, as for Resolve markers).
+2. **File › Export › Markers…**, as a CSV.
+3. In the app, under **Timing**, click **Timings from Premiere…** and import the file: drop it on the dialog, or
+   click to choose it.
+
+The first marker is where the graphic starts and the rest are timed from it; **The graphic starts at** picks a later
+one, for a sequence with markers for several graphics. **Sequence frame rate** starts at a guess from the file (it has
+none of its own); set it to the sequence's if the times look slightly off. Premiere's markers file has no colours, so
+every marker is one kind: a graphic's second list (extras, a chart's highlight) takes them only if chosen for it.
+**The last marker is when it goes** works as for Resolve. The exported graphic still goes into Premiere by hand: drag
+it to the start marker.
 
 ### Timings from what's said
 

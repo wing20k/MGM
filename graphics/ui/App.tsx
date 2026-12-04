@@ -222,6 +222,7 @@ export const App: React.FC = () => {
     if (placingOn) setStageMore(true);
   }, [placingOn]);
   const resolveEnabled = config?.resolveEnabled !== false;
+  const premiereEnabled = config?.premiereEnabled === true;
   const teamConfigured = !!config?.teamConfigured;
   const resolve = useResolve(resolveEnabled);
   const exports = useExportItems();
@@ -675,7 +676,7 @@ export const App: React.FC = () => {
 
   return (
     <BrandProvider brand={activeBrand} fontOverride={props.fontOverride}>
-    <FeaturesContext.Provider value={{ resolveEnabled, teamConfigured, teamAvailable: !!config?.teamAvailable }}>
+    <FeaturesContext.Provider value={{ resolveEnabled, premiereEnabled, teamConfigured, teamAvailable: !!config?.teamAvailable }}>
     <div className="app">
       <Header
         config={config}

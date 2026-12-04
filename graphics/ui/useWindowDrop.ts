@@ -10,8 +10,10 @@ export const useWindowDrop = (onDrop: (files: File[]) => void) => {
   useEffect(() => {
     let depth = 0;
     const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files");
+    // A dialog with a drop zone of its own (a markers file) takes the drop instead.
+    const own = () => !!document.querySelector(".markers-drop");
     const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (!hasFiles(e) || own()) return;
       depth++;
       setDragging(true);
     };
@@ -25,7 +27,7 @@ export const useWindowDrop = (onDrop: (files: File[]) => void) => {
       depth = 0;
       setDragging(false);
       const files = [...(e.dataTransfer?.files ?? [])];
-      if (files.length) ref.current(files);
+      if (files.length && !own()) ref.current(files);
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragleave", leave);

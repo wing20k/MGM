@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Adobe Premiere Pro** in Settings › Integrations: when ticked, **Timings from Premiere…** under Timing imports a Premiere markers file (File › Export › Markers, CSV) and times the graphic as Resolve's markers do, with nothing to install in Premiere
+
 ## 4.0.0
 
 ### Added

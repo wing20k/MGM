@@ -5,12 +5,14 @@ export type Props = Record<string, any>;
 
 export type AppFeatures = {
   resolveEnabled: boolean;
+  premiereEnabled: boolean;
   teamConfigured: boolean;
   teamAvailable: boolean;
 };
 
 export const FeaturesContext = createContext<AppFeatures>({
   resolveEnabled: true,
+  premiereEnabled: false,
   teamConfigured: false,
   teamAvailable: false,
 });
@@ -67,6 +69,7 @@ export type Config = {
   defaultSize?: "4k" | "1080";
   defaultFps?: number;
   resolveEnabled?: boolean;
+  premiereEnabled?: boolean;
   teamConfigured?: boolean;
   teamAvailable?: boolean;
   supportContact?: string;

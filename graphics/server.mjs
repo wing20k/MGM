@@ -144,6 +144,7 @@ const DEFAULT_SETTINGS = {
   defaultSize: "4k", // "4k" | "1080p"
   defaultFps: 30,
   resolveEnabled: "auto", // "auto" | "off"
+  premiereEnabled: false, // Premiere Pro's options (markers files), off until ticked
   updateSource: "github", // "github" | "team" | "off"
   githubRepo: "",
   skippedVersion: "",
@@ -577,6 +578,7 @@ app.get("/api/settings", async (_req, res) => {
     defaultSize: s.defaultSize,
     defaultFps: s.defaultFps,
     resolveEnabled: s.resolveEnabled,
+    premiereEnabled: s.premiereEnabled === true,
     updateSource: s.updateSource,
     githubRepo: s.githubRepo || DEFAULT_GITHUB_REPO,
     skippedVersion: s.skippedVersion || "",
@@ -596,6 +598,7 @@ app.post("/api/settings", async (req, res) => {
     "defaultSize",
     "defaultFps",
     "resolveEnabled",
+    "premiereEnabled",
     "updateSource",
     "githubRepo",
     "skippedVersion",
@@ -752,6 +755,7 @@ app.get("/api/config", async (_req, res) => {
     defaultSize: s.defaultSize || "4k",
     defaultFps: s.defaultFps || 30,
     resolveEnabled: s.resolveEnabled !== "off",
+    premiereEnabled: s.premiereEnabled === true,
     teamConfigured: Boolean(teamRoot()),
     teamAvailable: Boolean(teamRoot() && fs.existsSync(teamRoot())),
     supportContact: s.supportContact || activeBrand.supportContact || "",

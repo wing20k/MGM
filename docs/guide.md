@@ -754,11 +754,30 @@ It needs the same Resolve set-up as adding exports (Studio, External scripting: 
 If Resolve doesn't answer just after it's been opened, press play in Resolve for a
 moment and try again: it can stay quiet until the timeline is used.
 
+### Adding exports to Premiere Pro
+
+With **Adobe Premiere Pro** ticked in **Settings › Integrations**, exports can go straight into the project open in
+Premiere, with nothing to do there. It works through a small panel inside Premiere: click **Install the Premiere
+panel** under the tick box (once, and again after an update of this app), then quit and reopen Premiere. The panel
+runs in the background whenever Premiere is open; it needn't be shown (**Window › UXP Plugins › Motion Graphics
+Maker** shows it: whether it's connected, the open sequence and the last few graphics it added).
+
+In the Export bar, tick **Add to Premiere**: the export goes into a **Motion Graphics Maker** bin in the open project.
+With **On the sequence** too (on to start), it also goes on the open sequence, on the lowest video track from V2 up
+that's free for its whole length, so nothing is covered or moved: at its start marker if it was timed from that
+sequence's markers file (see Timings from Premiere), otherwise at the playhead. The line under the Export bar says
+where. While Add to Premiere is ticked, **Size** follows the sequence (1080p for a 1080 sequence), and a graphic that
+isn't the sequence's size is scaled to fit it. The exports list says where each one went, or why it didn't.
+
+If Premiere isn't open (or the panel isn't installed), Export says so rather than exporting without it; untick Add to
+Premiere to export anyway. A graphic Premiere hasn't taken within two minutes is left out, so it never lands on
+whatever sequence is open later. Overlays need ProRes: an MP4 has no see-through.
+
 ### Timings from Premiere
 
 The Premiere options are on when **Settings › Integrations** has **Adobe Premiere Pro** ticked (it starts unticked).
-Nothing needs installing in Premiere: it reads the markers file Premiere saves. Resolve and Premiere can both be
-ticked; each has its own button under **Timing**.
+Timings need nothing installed in Premiere: they come from the markers file Premiere saves. Resolve and Premiere can
+both be ticked; each has its own button under **Timing**.
 
 1. In Premiere, play the sequence and press **M** where the graphic starts, then where each thing should appear (the
    dialog says what, as for Resolve markers).
@@ -770,8 +789,9 @@ The first marker is where the graphic starts and the rest are timed from it; **T
 one, for a sequence with markers for several graphics. **Sequence frame rate** starts at a guess from the file (it has
 none of its own); set it to the sequence's if the times look slightly off. Premiere's markers file has no colours, so
 every marker is one kind: a graphic's second list (extras, a chart's highlight) takes them only if chosen for it.
-**The last marker is when it goes** works as for Resolve. The exported graphic still goes into Premiere by hand: drag
-it to the start marker.
+**The last marker is when it goes** works as for Resolve. With the Premiere panel installed, Add to Premiere puts
+the graphic on that start marker, while the sequence the file is named after is open; the frame rate is then the
+sequence's own.
 
 ### Timings from what's said
 

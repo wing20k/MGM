@@ -414,4 +414,4 @@ export const SaveTemplateDialog: React.FC<{ type: GraphicType; props: Props; sug
 };
 
 // Where it went on a timeline, and which graphic it is (`graphicId`): each graphic made from a template is its own.
-const withoutTimelineSpot = (props: Props) => Object.fromEntries(Object.entries(props).filter(([k]) => k !== "resolveAt" && k !== "graphicId"));
+const withoutTimelineSpot = (props: Props) => Object.fromEntries(Object.entries(props).filter(([k]) => k !== "resolveAt" && k !== "premiereAt" && k !== "graphicId"));

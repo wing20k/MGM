@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { font: 12px system-ui, sans-serif; color: #ddd; background: transparent; margin: 10px; }
+      h2 { font-size: 13px; margin: 0 0 8px; }
+      p { margin: 4px 0; }
+      .muted { color: #999; }
+      .ok { color: #8fd18f; }
+      .err { color: #ff8080; }
+      h3 { font-size: 12px; margin: 12px 0 4px; color: #bbb; font-weight: normal; }
+      ul { list-style: none; padding: 0; margin: 0; }
+      li { padding: 3px 0; border-top: 1px solid #444; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      details { margin-top: 12px; color: #999; }
+      pre { white-space: pre-wrap; font-size: 11px; color: #aaa; margin: 6px 0; }
+      #dev { display: none; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <h2>Motion Graphics Maker</h2>
+    <p id="status" class="muted">Looking for Motion Graphics Maker…</p>
+    <p id="sequence" class="muted"></p>
+    <p class="muted">Tick Add to Premiere in Motion Graphics Maker's Export bar: exports come in here by themselves, with this panel open or closed.</p>
+    <h3>Last added</h3>
+    <ul id="recent"><li class="muted">Nothing yet.</li></ul>
+    <details>
+      <summary>Log</summary>
+      <pre id="log"></pre>
+    </details>
+    <div id="dev" class="muted"><span id="source"></span> <button id="reload">Reload</button></div>
+    <script src="main.js"></script>
+  </body>
+</html>

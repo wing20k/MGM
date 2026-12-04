@@ -1,0 +1,48 @@
+{
+  "id": "io.github.mgm.premiere",
+  "name": "Motion Graphics Maker",
+  "version": "0.2.0",
+  "main": "index.html",
+  "manifestVersion": 5,
+  "host": {
+    "app": "premierepro",
+    "minVersion": "26.0.0"
+  },
+  "requiredPermissions": {
+    "network": {
+      "domains": "all"
+    },
+    "localFileSystem": "request"
+  },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "mgmPanel",
+      "label": {
+        "default": "Motion Graphics Maker"
+      },
+      "minimumSize": {
+        "width": 240,
+        "height": 200
+      },
+      "preferredDockedSize": {
+        "width": 300,
+        "height": 420
+      },
+      "preferredFloatingSize": {
+        "width": 320,
+        "height": 460
+      },
+      "maximumSize": {
+        "width": 2000,
+        "height": 2000
+      },
+      "title": {
+        "default": "Motion Graphics Maker"
+      }
+    }
+  ],
+  "featureFlags": {
+    "enableUpdatedResizeBehavior": true
+  }
+}

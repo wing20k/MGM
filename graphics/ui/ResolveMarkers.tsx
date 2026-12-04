@@ -27,6 +27,7 @@ import { Segmented } from "./controls";
 import { api, type Props, storage, useFeatures } from "./api";
 import { type MatchHow, matchSaid, type SaidWord, SLIDE_MATCH, slideKeys } from "./transcriptMatch";
 import { decodeMarkers, FILE_FPS, guessFps, readMarkersFile } from "./markersFile";
+import { usePremiere } from "./premiere";
 
 type Marker = { at: number; frame: number; colour: string; name: string };
 type Read = { timeline: { id: string; name: string } | null; project: { name: string } | null; markers: Marker[]; playhead: number };
@@ -959,6 +960,8 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
   const [fileFps, setFileFps] = useState<number | null>(null);
   const [startAt, setStartAt] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
+  // With the panel connected, the open sequence's frame rate is known; Premiere names the file after the sequence.
+  const premiere = usePremiere();
   const takeFile = async (f: File | undefined) => {
     if (!f) return;
     setError("");
@@ -969,7 +972,8 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
       return;
     }
     setFile({ name: f.name, text });
-    setFileFps(guessFps(parsed, props.fps ?? 30));
+    const seq = premiere?.sequence;
+    setFileFps(seq && f.name.replace(/\.(csv|txt)$/i, "") === seq.name ? seq.fps : guessFps(parsed, props.fps ?? 30));
     setStartAt(0);
   };
   const fps = fileFps ?? props.fps ?? 30;
@@ -1106,7 +1110,9 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
     // Where it starts on that timeline (frames from its start), so On the timeline puts it there.
     const fps = words?.fps ?? props.fps ?? 30;
     const resolveAt = !fromFile && read?.timeline ? { timeline: read.timeline.id, frame: start ? start.frame : read.playhead + Math.round(saidShift * fps) } : undefined;
-    set({ ...markedProps(plan.patch), ...(resolveAt ? { resolveAt } : {}) });
+    // From Premiere's file: where it starts on that sequence (named as the file), so Add to Premiere puts it there.
+    const premiereAt = fromFile && file && fileStart ? { sequence: file.name.replace(/\.(csv|txt)$/i, ""), seconds: fileStart.seconds } : undefined;
+    set({ ...markedProps(plan.patch), ...(resolveAt ? { resolveAt } : {}), ...(premiereAt ? { premiereAt } : {}) });
     setDone({ used, length: Math.abs(after - before) > 0.01 ? after : null });
     // Resolve's playhead goes to where it starts, so it's plain where it'll go (and On the timeline puts it there).
     if (resolveAt && (said ? saidShift > 0 : !!start)) {

@@ -2,12 +2,13 @@
 // Resolve's status, which both use.
 
 import React, { useCallback, useEffect, useState } from "react";
-import { GRAPHICS, type GraphicType, isOverlay } from "../src/mgm/registry";
+import { durationInFrames, GRAPHICS, type GraphicType, isOverlay } from "../src/mgm/registry";
 import { panelOf } from "../src/mgm/graphicTypes.mjs";
 import { api, newId, type Props, storage, useFeatures } from "./api";
 import { momentsOf, playhead, previewBeats } from "./Beats";
 import { timecodeAfter } from "../src/mgm/timecode.mjs";
 import { TimelineCheck } from "./TimelineCheck";
+import { premiereSpot, sizeForSequence, usePremiere } from "./premiere";
 
 // One row of the exports list: a queued, running or failed export, or a
 // finished one from the saved library.
@@ -26,6 +27,8 @@ export type Item = {
   createdAt: string;
   // Added to (or not added to) a Resolve media pool after exporting.
   // On the timeline too, if asked: where it went (`placed`), or why it didn't (`placeReason`).
+  // Sent to Premiere's panel (4 Dec 2026): waiting for it, or what it did.
+  premiere?: { waiting?: boolean; added?: boolean; placed?: boolean; track?: number; sequence?: string; scaled?: boolean; reason?: string };
   resolve?: {
     added: boolean;
     reason?: string;
@@ -60,6 +63,9 @@ export type ExportFormat = "prores" | "mp4";
 
 // Whether "Add to Resolve" and "On the timeline" are ticked, remembered on this Mac.
 const RESOLVE_KEY = "mgm-add-to-resolve";
+// The same for Premiere's.
+const PREMIERE_KEY = "mgm-add-to-premiere";
+const PREMIERE_PLACE_KEY = "mgm-premiere-timeline";
 const TIMELINE_KEY = "mgm-on-timeline";
 // "Replace earlier versions": on unless it's been unticked.
 const REPLACE_KEY = "mgm-replace-earlier";
@@ -161,7 +167,10 @@ export const ExportSection: React.FC<{
   origin?: { by?: string; at?: string };
   onNewGraphic: () => void;
 }> = ({ type, props, name, onName, onFps, onGraphicId, origin, onNewGraphic, recentFolders, defaultFolder, defaultFormat, defaultSize, blocked, resolve, onQueued }) => {
-  const { resolveEnabled } = useFeatures();
+  const { resolveEnabled, premiereEnabled } = useFeatures();
+  const premiere = usePremiere();
+  const [wantPremiere, setWantPremiere] = useState(() => storage.get(PREMIERE_KEY) === "1");
+  const [wantPremierePlace, setWantPremierePlace] = useState(() => storage.get(PREMIERE_PLACE_KEY) !== "0");
   const [folder, setFolder] = useState("");
   const [size, setSize] = useState<ExportSize>(defaultSize ?? "4k");
   const [format, setFormat] = useState<ExportFormat>(defaultFormat ?? "prores");
@@ -178,6 +187,16 @@ export const ExportSection: React.FC<{
   const addToResolve = resolveEnabled && wantResolve && !!resolve.status?.ok;
   const spot = resolveEnabled ? timelineSpot(props, resolve.status) : null;
   const onTimeline = addToResolve && wantTimeline;
+  // Ticked, it's sent even when the panel isn't connected, so Export says why rather than leaving Premiere out quietly.
+  const addToPremiere = premiereEnabled && wantPremiere;
+  const pSeq = premiere?.sequence ?? null;
+  const pSpot = premiereSpot(props, pSeq);
+
+  // With Add to Premiere ticked, Size follows the open sequence (a 4K graphic in a 1080 sequence is scaled down anyway).
+  const seqSize = addToPremiere ? sizeForSequence(pSeq) : null;
+  useEffect(() => {
+    if (seqSize) setSize(seqSize);
+  }, [seqSize]);
 
   useEffect(() => {
     if (defaultFormat) setFormat(defaultFormat);
@@ -221,6 +240,9 @@ export const ExportSection: React.FC<{
         // Every export keeps its moments, so markers can be added later (the timeline check).
         moments: momentsOf(previewBeats.main),
         markers: addToResolve && wantMarkers,
+        ...(addToPremiere
+          ? { premiere: { place: wantPremierePlace, at: pSpot.at, seconds: durationInFrames(props as never) / (props.fps || 30) } }
+          : {}),
       });
       setWantMarkers(false);
       const c = await api<{ recentFolders: string[] }>("/api/config");
@@ -358,6 +380,41 @@ export const ExportSection: React.FC<{
         )}
         </div>
         )}
+        {premiereEnabled && (
+          <div className="export-resolve">
+            <label
+              className="check"
+              title={
+                premiere?.connected
+                  ? "Adds the finished export to a Motion Graphics Maker bin in the project open in Premiere"
+                  : "Premiere's panel isn't connected: open Premiere (the panel is installed from Settings › Integrations)"
+              }
+            >
+              <input
+                type="checkbox"
+                checked={addToPremiere}
+                onChange={(e) => {
+                  setWantPremiere(e.target.checked);
+                  storage.set(PREMIERE_KEY, e.target.checked ? "1" : null);
+                }}
+              />{" "}
+              Add to Premiere
+            </label>
+            {addToPremiere && (
+              <label className="check" title={pSeq ? `Also puts it on ${pSeq.name}, on the lowest free track from V2 up` : "No sequence is open in Premiere"}>
+                <input
+                  type="checkbox"
+                  checked={wantPremierePlace}
+                  onChange={(e) => {
+                    setWantPremierePlace(e.target.checked);
+                    storage.set(PREMIERE_PLACE_KEY, e.target.checked ? null : "0");
+                  }}
+                />{" "}
+                On the sequence
+              </label>
+            )}
+          </div>
+        )}
         <button
           className="ef-still"
           disabled={!folder || still === "saving" || !!blocked}
@@ -392,6 +449,21 @@ export const ExportSection: React.FC<{
             <button className="link" disabled={resolve.checking} onClick={() => resolve.check()}>
               {resolve.checking ? "Checking…" : "Check again"}
             </button>
+          </span>
+        )}
+        {premiereEnabled && wantPremiere && (
+          <span className={`hint${premiere?.connected ? "" : " warn"}`}>
+            {!premiere?.connected
+              ? "Premiere isn't connected: open Premiere, with the Motion Graphics Maker panel installed (Install the Premiere panel in Settings › Integrations, then reopen Premiere)."
+              : `Into the Motion Graphics Maker bin in ${premiere.project?.name ?? "Premiere"}${
+                  !wantPremierePlace
+                    ? "."
+                    : pSeq
+                      ? `, and on ${pSeq.name} ${pSpot.marked ? "at its start marker" : "at the playhead"}.${
+                          Math.abs(pSeq.fps - props.fps) > 0.1 ? ` The sequence is ${pSeq.fps} fps and this is ${props.fps}.` : ""
+                        }`
+                      : ". No sequence is open, so it goes in the bin only."
+                }`}
           </span>
         )}
         {still && still !== "saving" && (
@@ -542,6 +614,15 @@ export const ExportsList: React.FC<{
               ) : (
                 <div className="hint warn">Not added to Resolve: {it.resolve.reason}</div>
               ))}
+            {it.premiere && (
+              <div className={`hint${it.premiere.added === false ? " warn" : ""}`}>
+                {it.premiere.waiting
+                  ? "Waiting for Premiere's panel…"
+                  : it.premiere.added
+                    ? `In Premiere's Motion Graphics Maker bin${it.premiere.placed ? `, and on ${it.premiere.sequence ?? "the sequence"} on V${(it.premiere.track ?? 0) + 1}` : ""}${it.premiere.scaled ? ", scaled to the sequence's size" : ""}${it.premiere.reason ? `. ${it.premiere.reason}` : ""}`
+                    : `Not added to Premiere: ${it.premiere.reason}`}
+              </div>
+            )}
             {it.error && <div className={it.wasCancelled ? "hint" : "error"}>{it.error}</div>}
             {(it.status === "done" || it.status === "failed") && (
               <div className="actions">

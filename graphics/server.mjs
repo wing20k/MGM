@@ -26,6 +26,7 @@ import { backUpOlderData } from "./lib/dataBackup.mjs";
 import { writeResolveScript } from "./lib/resolveScript.mjs";
 import { findOldVersion, oldInstallDir, oldVersionRunning, removeOldVersion } from "./lib/oldVersion.mjs";
 import { readCharts, readDeck, readSlides } from "./lib/pptx.mjs";
+import { createPremiere, premiereNote, sizeOf } from "./lib/premiere.mjs";
 import { pruneUploads } from "./lib/prune-uploads.mjs";
 import { findChrome, findFfmpeg, findFfprobe, hasRenderBackend, renderStillFrame, renderVideo } from "./lib/renderer.mjs";
 import {
@@ -390,6 +391,7 @@ const renderUrl = () => `${ORIGIN}/render.html`;
 
 const jobs = [];
 let busy = false;
+const premiere = createPremiere();
 
 const ownEarlier = async (file, props) => {
   const earlier = await earlierVersions(file);
@@ -479,6 +481,13 @@ const pump = async () => {
         ? { added: true, project: r.project.name, folder: r.folder.name, at: new Date().toISOString(), ...placedNote(r, place) }
         : { added: false, reason: r.reason, project: job.resolveTarget.project.name, folder: job.resolveTarget.folder.name };
       await writeJson(path.join(LIBRARY, `${job.id}.json`), entry);
+    }
+    if (job.premiereTarget) {
+      // The panel in Premiere takes it at its next check-in; its report goes in the entry (/api/premiere/done).
+      const { place, at, seconds } = job.premiereTarget;
+      entry.premiere = { waiting: true };
+      await writeJson(path.join(LIBRARY, `${job.id}.json`), entry);
+      premiere.add({ id: job.id, file: dest, place: !!place, at: typeof at === "number" ? at : null, seconds, ...sizeOf(job.size) });
     }
     job.status = "done";
     console.log(`Exported ${dest} (${job.renderSeconds}s render)`);
@@ -1040,7 +1049,7 @@ const cleanMoments = (list) =>
     .slice(0, 200)
     .map((m) => ({ at: Math.round(m.at * 1000) / 1000, label: String(m.label ?? "").slice(0, 80), ...(typeof m.kind === "string" ? { kind: m.kind.slice(0, 20) } : {}) }));
 
-const queueJob = async ({ type, props, folder, name, size, format, addToResolve: add, onTimeline, replaceEarlier, slideFootage, resolveTarget, moments, markers }) => {
+const queueJob = async ({ type, props, folder, name, size, format, addToResolve: add, onTimeline, replaceEarlier, slideFootage, resolveTarget, moments, markers, premiere: toPremiere }) => {
   if (!TYPES[type]) throw new Error(`Unknown graphic type: ${type}`);
   if (!folder) throw new Error("Choose an export folder first.");
   await checkWritable(folder);
@@ -1059,6 +1068,16 @@ const queueJob = async ({ type, props, folder, name, size, format, addToResolve:
       slide: slideFor(type, props, slideFootage && onTimeline),
     };
   }
+  let premiereTarget = null;
+  if (toPremiere && s.premiereEnabled === true) {
+    if (!premiere.connected()) throw new Error(`Can't add to Premiere: its panel isn't connected. Is Premiere open, with the Motion Graphics Maker panel installed? Untick "Add to Premiere" to export anyway.`);
+    const seconds = Number(toPremiere.seconds);
+    premiereTarget = {
+      place: !!toPremiere.place,
+      at: Number.isFinite(toPremiere.at) && toPremiere.at >= 0 ? toPremiere.at : null,
+      seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : null,
+    };
+  }
   const job = {
     id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`,
     type,
@@ -1072,6 +1091,7 @@ const queueJob = async ({ type, props, folder, name, size, format, addToResolve:
     progress: 0,
     createdAt: new Date().toISOString(),
     ...(resolveTarget ? { resolveTarget } : {}),
+    ...(premiereTarget ? { premiereTarget } : {}),
   };
   jobs.unshift(job);
   pump();
@@ -1225,6 +1245,57 @@ app.get("/api/resolve/edit-request", async (_req, res) => {
         : " Connect your Team Folder in Settings to open graphics made by teammates."
     }`,
   });
+});
+
+/* ---------------- Premiere Pro (its panel checks in; see lib/premiere.mjs) ---------------- */
+
+// Notes a graphic's result in its exports list entry.
+const notePremiere = async (id, note) => {
+  const file = libraryFile(id);
+  try {
+    const entry = JSON.parse(await fsp.readFile(file, "utf8"));
+    await writeJson(file, { ...entry, premiere: note });
+  } catch (err) {
+    console.error(`Noting the Premiere result for ${id} failed: ${err.message}`);
+  }
+};
+
+app.post("/api/premiere/checkin", async (req, res) => {
+  const s = await readSettings();
+  if (s.premiereEnabled !== true) return res.json({ off: true, jobs: [] });
+  const b = req.body ?? {};
+  const { jobs: ready, dropped } = premiere.checkin({ sequence: b.sequence, project: b.project, version: b.version });
+  for (const d of dropped) void notePremiere(d.id, { added: false, reason: "Premiere's panel didn't take it within two minutes." });
+  res.json({ app: VERSION, jobs: ready });
+});
+
+app.post("/api/premiere/done", async (req, res) => {
+  const b = req.body ?? {};
+  const item = premiere.done(String(b.id ?? ""));
+  if (!item) return res.json({ ok: false });
+  await notePremiere(item.id, premiereNote(b));
+  console.log(b.ok ? `Added ${item.file} to Premiere${Number.isInteger(b.track) ? ` on V${b.track + 1}` : ""}` : `Premiere couldn't add ${item.file}: ${b.reason}`);
+  res.json({ ok: true });
+});
+
+app.get("/api/premiere", (_req, res) => res.json(premiere.status()));
+
+// Installs (or updates) the panel in Premiere with Adobe's own installer, from the panel's files in graphics/premiere.
+const UPIA = "/Library/Application Support/Adobe/Adobe Desktop Common/RemoteComponents/UPI/UnifiedPluginInstallerAgent/UnifiedPluginInstallerAgent.app/Contents/MacOS/UnifiedPluginInstallerAgent";
+app.post("/api/premiere/install", async (_req, res) => {
+  if (!fs.existsSync(UPIA)) return res.status(400).json({ error: "Adobe's plugin installer wasn't found. Is Premiere Pro (or the Creative Cloud app) installed?" });
+  const dir = path.join(here, "premiere");
+  const ccx = path.join(os.tmpdir(), `mgm-premiere-${process.pid}-${Date.now()}.ccx`);
+  try {
+    await run("/usr/bin/zip", ["-q", "-X", "-j", ccx, ...["manifest.json", "index.html", "main.js", "panel.js"].map((f) => path.join(dir, f))]);
+    const { stdout } = await run(UPIA, ["--install", ccx]);
+    if (!/Successful/i.test(stdout)) throw new Error(stdout.trim().split("\n").pop() || "the installer didn't say it worked");
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't install the panel: ${err.message}` });
+  } finally {
+    await fsp.rm(ccx, { force: true });
+  }
 });
 
 app.get("/api/resolve", async (_req, res) => {

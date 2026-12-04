@@ -1498,10 +1498,14 @@ export const SettingsModal: React.FC<{
                     />
                     <div className="integration-meta">
                       <strong>Adobe Premiere Pro</strong>
-                      <span>Time graphics to markers from a Premiere markers file (File › Export › Markers). No plugin needed.</span>
+                      <span>
+                        Add exports to the open project and sequence, by themselves, through a small panel installed in Premiere; and time graphics to markers from a
+                        Premiere markers file (File › Export › Markers).
+                      </span>
                     </div>
                   </label>
                 </div>
+                {settings.premiereEnabled && <PremierePanelInstall />}
 
                 <p className="hint" style={{ marginTop: 6 }}>
                   Exports in ProRes (.mov) and H.264 (.mp4) work in any editor, including Final Cut Pro and Avid Media Composer, with or without an integration ticked.
@@ -1617,6 +1621,33 @@ export const SettingsModal: React.FC<{
           onCancel={() => setConfirmDelete(null)}
         />
       )}
+    </div>
+  );
+};
+
+// Installs (or updates) the panel in Premiere with Adobe's own installer (4 Dec 2026).
+const PremierePanelInstall: React.FC = () => {
+  const [state, setState] = useState<"" | "installing" | "done" | string>("");
+  const install = async () => {
+    setState("installing");
+    try {
+      await api("/api/premiere/install", {});
+      setState("done");
+    } catch (e) {
+      setState((e as Error).message);
+    }
+  };
+  return (
+    <div className="premiere-install">
+      <p className="hint">
+        Adding exports to Premiere needs the Motion Graphics Maker panel in Premiere. Install it once (again after an update of this app), then quit and
+        reopen Premiere. It works in the background: the panel needn't be open (Window › UXP Plugins › Motion Graphics Maker shows it).
+      </p>
+      <button disabled={state === "installing"} onClick={() => void install()}>
+        {state === "installing" ? "Installing…" : "Install the Premiere panel"}
+      </button>
+      {state === "done" && <p className="hint">Installed. Quit and reopen Premiere to start it.</p>}
+      {state && state !== "installing" && state !== "done" && <p className="error">{state}</p>}
     </div>
   );
 };

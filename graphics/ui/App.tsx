@@ -353,7 +353,7 @@ export const App: React.FC = () => {
   // Make it a new graphic: the same settings, but its own from now on (a new id on its next export), so it replaces
   // nothing of the one it came from; where that one was placed on a timeline goes too.
   const newGraphic = () => {
-    set({ graphicId: undefined, resolveAt: undefined });
+    set({ graphicId: undefined, resolveAt: undefined, premiereAt: undefined });
     setOrigins((o) => ({ ...o, [type]: {} }));
     setTemplateNote("A new graphic, starting from that one: its exports won't replace the other's.");
   };

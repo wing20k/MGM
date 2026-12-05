@@ -6,6 +6,9 @@
 - **Adobe Premiere Pro** in Settings › Integrations: when ticked, **Timings from Premiere…** under Timing imports a Premiere markers file (File › Export › Markers, CSV) and times the graphic as Resolve's markers do, with nothing to install in Premiere
 - **Add to Premiere** in the Export bar: the export goes into a Motion Graphics Maker bin in the open project and, with **On the sequence**, onto the open sequence at its start marker or the playhead, on a free track, scaled to the sequence's size. Through a panel installed from Settings, which works in the background while Premiere is open
 
+### Fixed
+- **Stats** stacked one above another no longer shift sideways as their figures count up: each figure keeps the room of its final value from the start
+
 ## 4.0.0
 
 ### Added

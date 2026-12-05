@@ -286,16 +286,35 @@ const Figure: React.FC<{ s: Stat; count: StatsProps["count"]; progress: number; 
   }
   if (count === "roll") {
     return (
-      <div style={style}>
+      <Room s={s} style={style}>
         <Odometer s={s} v={statAt(s, progress)} />
         <Arrow s={s} progress={progress} />
-      </div>
+      </Room>
     );
   }
   return (
-    <div style={style}>
+    <Room s={s} style={style}>
       {formatStat(s, statAt(s, progress))}
       <Arrow s={s} progress={progress} />
+    </Room>
+  );
+};
+
+/**
+ * Holds a counting figure's room at its widest from the first frame (5 Dec 2026): an unseen copy of the old and new
+ * values sits under it, so a figure growing as it counts doesn't widen its row and move what's lined up or centred.
+ */
+const Room: React.FC<{ s: Stat; style: React.CSSProperties; children: React.ReactNode }> = ({ s, style, children }) => {
+  const ends = typeof s.from === "number" ? [s.from, s.value] : [s.value];
+  return (
+    <div style={{ ...style, display: "grid" }}>
+      {ends.map((v, i) => (
+        <span key={i} aria-hidden style={{ gridArea: "1 / 1", visibility: "hidden" }}>
+          {formatStat(s, v)}
+          <Arrow s={s} progress={1} />
+        </span>
+      ))}
+      <span style={{ gridArea: "1 / 1" }}>{children}</span>
     </div>
   );
 };

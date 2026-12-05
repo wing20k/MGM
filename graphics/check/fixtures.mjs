@@ -211,6 +211,22 @@ export const FIXTURES = [
       ],
     },
   },
+  // Stacked over footage, with figures that grow as they count (5 Dec 2026: the block moved left as they did).
+  {
+    name: "stats-stacked-growing",
+    type: "stats",
+    props: {
+      arrange: "stacked",
+      backdrop: "footage",
+      textEdge: "shadow",
+      colours: "multi",
+      stats: [
+        { value: 400, label: "Recorded videos", visual: "columns" },
+        { value: 70, suffix: " Hrs", label: "of finished video", visual: "columns" },
+        { value: 395, suffix: " Hrs", label: "spent editing", visual: "columns" },
+      ],
+    },
+  },
   {
     name: "quote-stacked-full",
     type: "quote",

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { decodeMarkers, guessFps, readMarkersFile, tcSeconds } from "../ui/markersFile";
 
 const CSV = [
@@ -39,7 +40,9 @@ describe("markers files", () => {
   });
 
   test("a real export from Premiere 26 (4 Dec 2026): UTF-8 with a mark, tabs, a trailing tab, no names", () => {
-    const bytes = new Uint8Array(fs.readFileSync(path.join(process.cwd(), "graphics/test/fixtures/premiere-26-markers.csv")));
+    // Beside the tests (they run bundled from test/.built), wherever they're run from.
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const bytes = new Uint8Array(fs.readFileSync(path.join(here, "..", "fixtures", "premiere-26-markers.csv")));
     const f = readMarkersFile(decodeMarkers(bytes), 24)!;
     assert.deepEqual(f.markers.map((m) => m.tc), ["00:01:34:12", "00:01:44:07", "00:01:53:20", "00:02:03:00", "00:02:10:23", "00:02:19:12"]);
     assert.ok(f.markers.every((m) => m.name === ""));

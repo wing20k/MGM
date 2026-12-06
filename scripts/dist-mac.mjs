@@ -64,6 +64,8 @@ fs.copyFileSync(path.join(root, "desktop", "renderWorker.mjs"), path.join(stageD
 fs.copyFileSync(path.join(graphicsDir, "server.mjs"), path.join(stageDir, "graphics", "server.mjs"));
 fs.cpSync(path.join(graphicsDir, "dist"), path.join(stageDir, "graphics", "dist"), { recursive: true });
 fs.cpSync(path.join(graphicsDir, "lib"), path.join(stageDir, "graphics", "lib"), { recursive: true });
+// The Premiere panel, which Settings › Integrations installs into Premiere.
+fs.cpSync(path.join(graphicsDir, "premiere"), path.join(stageDir, "graphics", "premiere"), { recursive: true });
 if (fs.existsSync(path.join(graphicsDir, "maps"))) {
   fs.cpSync(path.join(graphicsDir, "maps"), path.join(stageDir, "graphics", "maps"), { recursive: true });
 }

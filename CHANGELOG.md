@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- **Timings from Premiere** reads the open sequence's markers through the panel, colours and all, as Timings from Resolve does, and offers to remove them afterwards; the markers file stays as the way without the panel
+- **The Premiere panel** says in Settings whether it's connected and up to date (the Export bar says when it's out of date after an update), and **Remove the Premiere panel** takes it out again
 - **More frame rates**: 23.976, 29.97, 59.94 and 60 fps beside 24, 25, 30 and 50, in the Export bar and Settings; the fractional ones are written as the exact rates, so editors don't retime them
 - **Size and Frame rate follow the editor**: with Add to Resolve or Add to Premiere ticked, they match the open timeline or sequence
 - **Adobe Premiere Pro** in Settings › Integrations: when ticked, **Timings from Premiere…** under Timing imports a Premiere markers file (File › Export › Markers, CSV) and times the graphic as Resolve's markers do, with nothing to install in Premiere

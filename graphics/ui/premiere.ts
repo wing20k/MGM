@@ -5,7 +5,16 @@ import { api, type Props, useFeatures } from "./api";
 import { matchRate } from "./frameRates";
 
 export type PremiereSequence = { name: string; fps: number; width?: number; height?: number };
-export type PremiereStatus = { connected: boolean; sequence: PremiereSequence | null; project: { name: string; path: string } | null; waiting: number };
+export type PremiereStatus = {
+  connected: boolean;
+  sequence: PremiereSequence | null;
+  project: { name: string; path: string } | null;
+  panelVersion: string;
+  outOfDate: boolean; // the installed panel isn't the one this app ships
+  waiting: number;
+};
+
+export const OUT_OF_DATE = "The Premiere panel is out of date: click Install the Premiere panel in Settings › Integrations.";
 
 export const usePremiere = (): PremiereStatus | null => {
   const { premiereEnabled } = useFeatures();

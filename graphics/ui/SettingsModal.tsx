@@ -21,6 +21,7 @@ import {
 } from "../src/brand";
 import { api } from "./api";
 import { FRAME_RATES, rateLabel } from "./frameRates";
+import { usePremiere } from "./premiere";
 import { ConfirmModal } from "./ConfirmModal";
 import { OldVersion } from "./OldVersion";
 import { AboutPane } from "./About";
@@ -1621,29 +1622,46 @@ export const SettingsModal: React.FC<{
   );
 };
 
-// Installs (or updates) the panel in Premiere with Adobe's own installer (4 Dec 2026).
+// Installs (or updates) the panel in Premiere with Adobe's own installer (4 Dec 2026), says whether it's connected and
+// up to date, and removes it (6 Dec 2026).
 const PremierePanelInstall: React.FC = () => {
-  const [state, setState] = useState<"" | "installing" | "done" | string>("");
-  const install = async () => {
-    setState("installing");
+  const [state, setState] = useState<"" | "installing" | "removing" | "installed" | "removed" | string>("");
+  const status = usePremiere();
+  const run = async (what: "install" | "uninstall") => {
+    setState(what === "install" ? "installing" : "removing");
     try {
-      await api("/api/premiere/install", {});
-      setState("done");
+      await api(`/api/premiere/${what}`, {});
+      setState(what === "install" ? "installed" : "removed");
     } catch (e) {
       setState((e as Error).message);
     }
   };
+  const working = state === "installing" || state === "removing";
   return (
     <div className="premiere-install">
       <p className="hint">
-        Adding exports to Premiere needs the Motion Graphics Maker panel in Premiere. Install it once (again after an update of this app), then quit and
-        reopen Premiere. It works in the background: the panel needn't be open (Window › UXP Plugins › Motion Graphics Maker shows it).
+        Adding exports to Premiere, and timing from its markers, need the Motion Graphics Maker panel in Premiere (Premiere Pro 2026, version 26.0, or
+        later). Install it once (again when this says it's out of date); a running Premiere picks it up within a few seconds, or when it next opens. It works in the background: the panel needn't be
+        open (Window › UXP Plugins › Motion Graphics Maker shows it).
       </p>
-      <button disabled={state === "installing"} onClick={() => void install()}>
-        {state === "installing" ? "Installing…" : "Install the Premiere panel"}
-      </button>
-      {state === "done" && <p className="hint">Installed. Quit and reopen Premiere to start it.</p>}
-      {state && state !== "installing" && state !== "done" && <p className="error">{state}</p>}
+      <p className={`hint${status?.outOfDate ? " warn" : ""}`}>
+        {!status?.connected
+          ? "Not connected: Premiere isn't open, or the panel isn't installed."
+          : status.outOfDate
+            ? `Connected, but the panel (${status.panelVersion || "an older one"}) is out of date: install it again.`
+            : `Connected: panel ${status.panelVersion}${status.project ? `, ${status.project.name} open` : ""}.`}
+      </p>
+      <div className="row">
+        <button disabled={working} onClick={() => void run("install")}>
+          {state === "installing" ? "Installing…" : "Install the Premiere panel"}
+        </button>{" "}
+        <button disabled={working} onClick={() => void run("uninstall")}>
+          {state === "removing" ? "Removing…" : "Remove the Premiere panel"}
+        </button>
+      </div>
+      {state === "installed" && <p className="hint">Installed. If this doesn't say Connected within a few seconds, quit and reopen Premiere.</p>}
+      {state === "removed" && <p className="hint">Removed. It goes from Premiere when Premiere next opens.</p>}
+      {state && !working && state !== "installed" && state !== "removed" && <p className="error">{state}</p>}
     </div>
   );
 };

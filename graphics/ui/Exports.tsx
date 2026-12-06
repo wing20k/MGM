@@ -8,7 +8,7 @@ import { api, newId, type Props, storage, useFeatures } from "./api";
 import { momentsOf, playhead, previewBeats } from "./Beats";
 import { timecodeAfter } from "../src/mgm/timecode.mjs";
 import { TimelineCheck } from "./TimelineCheck";
-import { fpsForSequence, premiereSpot, sizeForSequence, usePremiere } from "./premiere";
+import { fpsForSequence, OUT_OF_DATE, premiereSpot, sizeForSequence, usePremiere } from "./premiere";
 import { FRAME_RATES, rateLabel } from "./frameRates";
 
 // One row of the exports list: a queued, running or failed export, or a
@@ -458,6 +458,7 @@ export const ExportSection: React.FC<{
             </button>
           </span>
         )}
+        {premiereEnabled && premiere?.outOfDate && <span className="hint warn">{OUT_OF_DATE}</span>}
         {premiereEnabled && wantPremiere && (
           <span className={`hint${premiere?.connected && premiere.project ? "" : " warn"}`}>
             {!premiere?.connected

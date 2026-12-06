@@ -759,14 +759,18 @@ moment and try again: it can stay quiet until the timeline is used.
 
 With **Adobe Premiere Pro** ticked in **Settings › Integrations**, exports can go straight into the project open in
 Premiere, with nothing to do there. It works through a small panel inside Premiere: click **Install the Premiere
-panel** under the tick box (once, and again after an update of this app), then quit and reopen Premiere. The panel
-runs in the background whenever Premiere is open; it needn't be shown (**Window › UXP Plugins › Motion Graphics
-Maker** shows it: whether it's connected, the open sequence and the last few graphics it added).
+panel** under the tick box: a running Premiere picks it up within a few seconds (if Settings doesn't say Connected,
+quit and reopen Premiere). It needs
+Premiere Pro 2026 (version 26.0) or later. The panel runs in the background whenever Premiere is open; it needn't be
+shown (**Window › UXP Plugins › Motion Graphics Maker** shows it: whether it's connected, the open sequence and the
+last few graphics it added). Settings says whether it's connected; after an update of this app that changes the panel,
+it and the Export bar say it's **out of date**: install it again. **Remove the Premiere panel**
+takes it out again (it goes when Premiere next opens).
 
 In the Export bar, tick **Add to Premiere**: the export goes into a **Motion Graphics Maker** bin in the open project.
 With **On the sequence** too (on to start), it also goes on the open sequence, on the lowest video track from V2 up
-that's free for its whole length, so nothing is covered or moved: at its start marker if it was timed from that
-sequence's markers file (see Timings from Premiere), otherwise at the playhead. The line under the Export bar says
+that's free for its whole length, so nothing is covered or moved: at its start if it was timed from that
+sequence's markers (see Timings from Premiere), otherwise at the playhead. The line under the Export bar says
 where. While Add to Premiere is ticked, **Size** and **Frame rate** follow the sequence (1080p and 23.976 fps for a 1080,
 23.976 sequence), and a graphic that isn't the sequence's size is scaled to fit it.
 With no project open in Premiere, Export says so. The exports list says where each one went, or why it didn't.
@@ -778,22 +782,23 @@ whatever sequence is open later. Overlays need ProRes: an MP4 has no see-through
 ### Timings from Premiere
 
 The Premiere options are on when **Settings › Integrations** has **Adobe Premiere Pro** ticked (it starts unticked).
-Timings need nothing installed in Premiere: they come from the markers file Premiere saves. Resolve and Premiere can
-both be ticked; each has its own button under **Timing**.
+Resolve and Premiere can both be ticked; each has its own button under **Timing**. **Timings from Premiere…** has two
+sources:
 
-1. In Premiere, play the sequence and press **M** where the graphic starts, then where each thing should appear (the
-   dialog says what, as for Resolve markers).
-2. **File › Export › Markers…**, as a CSV.
-3. In the app, under **Timing**, click **Timings from Premiere…** and import the file: drop it on the dialog, or
-   click to choose it.
+**Markers** (needs the panel, as Add to Premiere does): in Premiere, play the sequence and press **M** where each
+thing should appear (the dialog says what), put the playhead where the graphic starts, then click **Timings from
+Premiere…**: it reads the open sequence's markers from the playhead on, as Timings from Resolve does, colours and all,
+so each list can take its own colour. **The first marker is where the graphic starts** and **The last marker is when it
+goes** work as for Resolve. Add to Premiere then puts the graphic where it starts on that sequence, and the dialog
+offers to remove the markers it used.
 
-The first marker is where the graphic starts and the rest are timed from it; **The graphic starts at** picks a later
-one, for a sequence with markers for several graphics. **Sequence frame rate** starts at a guess from the file (it has
-none of its own); set it to the sequence's if the times look slightly off. Premiere's markers file has no colours, so
-every marker is one kind: a graphic's second list (extras, a chart's highlight) takes them only if chosen for it.
-**The last marker is when it goes** works as for Resolve. With the Premiere panel installed, Add to Premiere puts
-the graphic on that start marker, while the sequence the file is named after is open; the frame rate is then the
-sequence's own.
+**Markers file** (needs nothing installed): **File › Export › Markers…** as a CSV in Premiere, then drop the file on
+the dialog (or click to choose it). The first marker is where the graphic starts and the rest are timed from it;
+**The graphic starts at** picks a later one, for a sequence with markers for several graphics. **Sequence frame rate**
+starts at the sequence's when the panel is connected and the file is named after the open sequence (as Premiere names
+it), otherwise a guess from the file; set it to the sequence's if the times look slightly off. The file has no colours,
+so every marker is one kind. With the panel installed, Add to Premiere puts the graphic on the start marker while that
+sequence is open.
 
 ### Timings from what's said
 

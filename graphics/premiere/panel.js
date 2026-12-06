@@ -7,7 +7,7 @@
 // connected and what it last added. Run by main.js, with Premiere's `require`.
 const ppro = require("premierepro");
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const PORTS = [3210, 3211];
 const TICKS_PER_SECOND = 254016000000;
 const BIN = "Motion Graphics Maker";
@@ -35,6 +35,70 @@ const post = async (p, path, body) => {
 };
 
 const fpsOf = async (seq) => TICKS_PER_SECOND / Number(await seq.getTimebase());
+
+// Which app files this panel was installed from (build.txt, written by the app's install button), so the app can say
+// when it's out of date.
+let build = "";
+(async () => {
+  try {
+    const folder = await require("uxp").storage.localFileSystem.getPluginFolder();
+    build = (await (await folder.getEntry("build.txt")).read()).trim();
+  } catch {
+    // installed by hand: no stamp
+  }
+})();
+
+// Marker colours by index, from Premiere's own names (MAGNETA is its old spelling).
+const colourNames = (() => {
+  const names = {};
+  try {
+    for (const [k, v] of Object.entries(ppro.Constants?.MarkerColor ?? {})) {
+      if (typeof v !== "number" || k === "MAGNETA") continue;
+      names[v] = k.charAt(0) + k.slice(1).toLowerCase();
+    }
+  } catch {}
+  return names;
+})();
+const colourOf = (m) => {
+  try {
+    const i = m.getColorIndex();
+    return colourNames[i] ?? `Colour ${i + 1}`;
+  } catch {
+    return "Marker";
+  }
+};
+
+// The app's questions (6 Dec 2026).
+const ANSWERS = {
+  // The open sequence's markers, with its playhead: the app times a graphic from them as from Resolve's.
+  markers: async () => {
+    const project = await ppro.Project.getActiveProject();
+    if (!project) throw new Error("No project is open in Premiere.");
+    const seq = await project.getActiveSequence();
+    if (!seq) throw new Error("No sequence is open in Premiere.");
+    const owner = await ppro.Markers.getMarkers(seq);
+    const markers = owner.getMarkers().map((m) => ({ seconds: m.getStart().seconds, name: m.getName() || m.getComments() || "", colour: colourOf(m) }));
+    markers.sort((a, b) => a.seconds - b.seconds);
+    return { project: project.name, sequence: seq.name, fps: Math.round((await fpsOf(seq)) * 1000) / 1000, playhead: (await seq.getPlayerPosition()).seconds, markers };
+  },
+  // Removes markers the app used ({ seconds, colour }), if that sequence is still open; says how many went.
+  removeMarkers: async ({ sequence, markers = [] }) => {
+    const project = await ppro.Project.getActiveProject();
+    const seq = project && (await project.getActiveSequence());
+    if (!seq || seq.name !== sequence) throw new Error(`“${sequence}” isn't the open sequence any more.`);
+    const fps = await fpsOf(seq);
+    const owner = await ppro.Markers.getMarkers(seq);
+    const gone = owner.getMarkers().filter((m) => markers.some((u) => Math.abs(u.seconds - m.getStart().seconds) < 0.5 / fps && u.colour === colourOf(m)));
+    if (gone.length) {
+      project.lockedAccess(() => {
+        project.executeTransaction((ca) => {
+          for (const m of gone) ca.addAction(owner.createRemoveMarkerAction(m));
+        }, "Remove the markers a graphic was timed from");
+      });
+    }
+    return { removed: gone.length };
+  },
+};
 
 // What's open, for the app (the Export bar shows it, and sizes and times from it).
 const openNow = async () => {
@@ -172,7 +236,7 @@ const tick = async () => {
     let r = null;
     for (const p of [port, ...PORTS.filter((x) => x !== port)]) {
       try {
-        r = await post(p, "/api/premiere/checkin", { version: VERSION, ...info });
+        r = await post(p, "/api/premiere/checkin", { version: VERSION, build, ...info });
         if (p !== port) {
           port = p;
           localStorage.setItem("mgm.port", String(p));
@@ -192,6 +256,21 @@ const tick = async () => {
     }
     show("status", `Connected to Motion Graphics Maker ${r.app}${port === 3211 ? " (dev)" : ""}.`, "ok");
     show("sequence", info.sequence ? `${info.sequence.name}: ${info.sequence.width ?? "?"} × ${info.sequence.height ?? "?"}, ${info.sequence.fps} fps` : "No sequence open.", "muted");
+    for (const a of r.asks ?? []) {
+      let answer;
+      try {
+        if (!ANSWERS[a.kind]) throw new Error(`This panel can't do “${a.kind}”: install it again from the app's Settings.`);
+        answer = { id: a.id, ok: true, data: await ANSWERS[a.kind](a.payload ?? {}) };
+      } catch (e) {
+        log(`${a.kind}: ${e.message}`);
+        answer = { id: a.id, ok: false, error: e.message };
+      }
+      try {
+        await post(port, "/api/premiere/answer", answer);
+      } catch (e) {
+        log(`answering: ${e.message}`);
+      }
+    }
     for (const job of r.jobs ?? []) {
       let report;
       try {

@@ -391,7 +391,17 @@ const renderUrl = () => `${ORIGIN}/render.html`;
 
 const jobs = [];
 let busy = false;
-const premiere = createPremiere();
+// Which panel files this app ships, so a panel installed from older ones is noticed (it reports its build).
+const premiereBuild = (() => {
+  try {
+    const h = crypto.createHash("sha1");
+    for (const f of ["manifest.json", "index.html", "main.js", "panel.js"]) h.update(fs.readFileSync(path.join(here, "premiere", f)));
+    return h.digest("hex").slice(0, 12);
+  } catch {
+    return "";
+  }
+})();
+const premiere = createPremiere({ build: premiereBuild });
 
 const ownEarlier = async (file, props) => {
   const earlier = await earlierVersions(file);
@@ -1265,9 +1275,33 @@ app.post("/api/premiere/checkin", async (req, res) => {
   const s = await readSettings();
   if (s.premiereEnabled !== true) return res.json({ off: true, jobs: [] });
   const b = req.body ?? {};
-  const { jobs: ready, dropped } = premiere.checkin({ sequence: b.sequence, project: b.project, version: b.version });
+  const { jobs: ready, dropped, asks } = premiere.checkin({ sequence: b.sequence, project: b.project, version: b.version, build: b.build });
   for (const d of dropped) void notePremiere(d.id, { added: false, reason: "Premiere's panel didn't take it within two minutes." });
-  res.json({ app: VERSION, jobs: ready });
+  res.json({ app: VERSION, jobs: ready, asks });
+});
+
+// The panel's answers to the app's questions (premiere.ask).
+app.post("/api/premiere/answer", (req, res) => res.json({ ok: premiere.answer(req.body ?? {}) }));
+
+// The open sequence's markers, from the panel: { sequence, fps, playhead (seconds), markers: [{ seconds, name, colour }] }.
+const OUT_OF_DATE = "The Premiere panel is out of date: click Install the Premiere panel in Settings › Integrations.";
+app.post("/api/premiere/markers", async (_req, res) => {
+  try {
+    if (premiere.status().outOfDate) throw new Error(OUT_OF_DATE);
+    res.json(await premiere.ask("markers"));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Removes the markers a graphic was timed from (`markers`: [{ seconds, colour }]) from the sequence they're on.
+app.post("/api/premiere/markers/remove", async (req, res) => {
+  try {
+    if (premiere.status().outOfDate) throw new Error(OUT_OF_DATE);
+    res.json(await premiere.ask("removeMarkers", { sequence: String(req.body?.sequence ?? ""), markers: req.body?.markers ?? [] }));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 app.post("/api/premiere/done", async (req, res) => {
@@ -1288,7 +1322,15 @@ app.post("/api/premiere/install", async (_req, res) => {
   const dir = path.join(here, "premiere");
   const ccx = path.join(os.tmpdir(), `mgm-premiere-${process.pid}-${Date.now()}.ccx`);
   try {
-    await run("/usr/bin/zip", ["-q", "-X", "-j", ccx, ...["manifest.json", "index.html", "main.js", "panel.js"].map((f) => path.join(dir, f))]);
+    // build.txt says which files it was installed from, so an out-of-date panel shows (premiere.status().outOfDate).
+    const stamp = path.join(os.tmpdir(), `mgm-premiere-build-${process.pid}`);
+    await fsp.mkdir(stamp, { recursive: true });
+    await fsp.writeFile(path.join(stamp, "build.txt"), premiereBuild);
+    await run("/usr/bin/zip", ["-q", "-X", "-j", ccx, ...["manifest.json", "index.html", "main.js", "panel.js"].map((f) => path.join(dir, f)), path.join(stamp, "build.txt")]);
+    await fsp.rm(stamp, { recursive: true, force: true });
+    // Adobe's installer says it worked but keeps the old files when the version is the same, so the old panel goes
+    // first (nothing to remove is fine).
+    await run(UPIA, ["--remove", "Motion Graphics Maker"]).catch(() => {});
     const { stdout } = await run(UPIA, ["--install", ccx]);
     if (!/Successful/i.test(stdout)) throw new Error(stdout.trim().split("\n").pop() || "the installer didn't say it worked");
     res.json({ ok: true });
@@ -1296,6 +1338,18 @@ app.post("/api/premiere/install", async (_req, res) => {
     res.status(400).json({ error: `Couldn't install the panel: ${err.message}` });
   } finally {
     await fsp.rm(ccx, { force: true });
+  }
+});
+
+// Removes the panel from Premiere (Adobe's installer again); Premiere drops it when it next opens.
+app.post("/api/premiere/uninstall", async (_req, res) => {
+  if (!fs.existsSync(UPIA)) return res.status(400).json({ error: "Adobe's plugin installer wasn't found." });
+  try {
+    const { stdout } = await run(UPIA, ["--remove", "Motion Graphics Maker"]);
+    if (!/Successful/i.test(stdout)) throw new Error(stdout.trim().split("\n").pop() || "the installer didn't say it worked");
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't remove the panel: ${err.message}` });
   }
 });
 

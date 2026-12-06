@@ -46,6 +46,40 @@ describe("the Premiere hand-off", () => {
     assert.deepEqual(r.dropped.map((d) => d.id), ["b"]);
   });
 
+  test("a question goes out at the next check-in, once, and its answer comes back", async () => {
+    const c = clock();
+    const p = createPremiere({ now: c.now });
+    p.checkin({});
+    const asked = p.ask("markers");
+    const out = p.checkin({}).asks;
+    assert.deepEqual(out.map((a) => a.kind), ["markers"]);
+    assert.deepEqual(p.checkin({}).asks, []);
+    p.answer({ id: out[0].id, ok: true, data: { sequence: "Sequence 01", markers: [] } });
+    assert.equal((await asked).sequence, "Sequence 01");
+    const failed = p.ask("removeMarkers");
+    p.answer({ id: p.checkin({}).asks[0].id, ok: false, error: "Not the open sequence." });
+    await assert.rejects(failed, /Not the open sequence/);
+  });
+
+  test("no question without a panel, and none waits forever", async () => {
+    const c = clock();
+    const p = createPremiere({ now: c.now });
+    await assert.rejects(p.ask("markers"), /isn't connected/);
+    p.checkin({});
+    await assert.rejects(p.ask("markers", {}, 20), /didn't answer/);
+  });
+
+  test("a panel installed from other files is out of date", () => {
+    const c = clock();
+    const p = createPremiere({ now: c.now, build: "abc" });
+    p.checkin({ build: "abc" });
+    assert.equal(p.status().outOfDate, false);
+    p.checkin({ build: "old" });
+    assert.equal(p.status().outOfDate, true);
+    p.checkin({});
+    assert.equal(p.status().outOfDate, true);
+  });
+
   test("the exports list's note", () => {
     assert.deepEqual(premiereNote({ ok: true, sequence: "Seq", track: 1, scaled: true }, "t"), { added: true, at: "t", sequence: "Seq", placed: true, track: 1, scaled: true });
     assert.deepEqual(premiereNote({ ok: true }, "t"), { added: true, at: "t" });

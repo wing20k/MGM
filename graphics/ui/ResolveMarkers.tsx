@@ -29,7 +29,8 @@ import { type MatchHow, matchSaid, type SaidWord, SLIDE_MATCH, slideKeys } from 
 import { decodeMarkers, FILE_FPS, guessFps, readMarkersFile } from "./markersFile";
 import { usePremiere } from "./premiere";
 
-type Marker = { at: number; frame: number; colour: string; name: string };
+// `seconds`: where it is on Premiere's sequence (6 Dec 2026), for placing there and removing it.
+type Marker = { at: number; frame: number; colour: string; name: string; seconds?: number };
 type Read = { timeline: { id: string; name: string } | null; project: { name: string } | null; markers: Marker[]; playhead: number };
 
 // One line of the list: a thing, the marker it gets (if any) and where it ends up.
@@ -921,8 +922,9 @@ export const MarkersButton: React.FC<{ type: GraphicType; props: Props; set: (p:
   );
 };
 
-// Markers or what's said, remembered on this Mac.
+// Markers or what's said, remembered on this Mac; for Premiere, its markers or a markers file.
 const SOURCE_KEY = "mgm.timingSource";
+const PREMIERE_SOURCE_KEY = "mgm.premiereTimingSource";
 
 const colourKey = (group: string) => (group === "main" ? "mgm.markerColour" : `mgm.markerColour.${group}`);
 
@@ -950,9 +952,15 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
   const [removed, setRemoved] = useState("");
   const [playhead, setPlayhead] = useState("");
   // Markers, or what's said (21 Nov 2026): the transcript's words, each thing timed to where its words are spoken.
-  // From Premiere (4 Dec 2026), its markers file: the same dialog, without Resolve's sources.
+  // From Premiere: the open sequence's markers, read by its panel (6 Dec 2026), or a markers file (4 Dec 2026).
   type Source = "markers" | "said" | "file";
-  const [source, setSource] = useState<Source>(() => (editor === "premiere" ? "file" : storage.get(SOURCE_KEY) === "said" ? "said" : "markers"));
+  const pr = editor === "premiere";
+  const ed = pr ? "Premiere" : "Resolve";
+  const [source, setSource] = useState<Source>(() =>
+    pr ? (storage.get(PREMIERE_SOURCE_KEY) === "file" ? "file" : "markers") : storage.get(SOURCE_KEY) === "said" ? "said" : "markers",
+  );
+  // What Premiere's panel said: the sequence and where its playhead was (seconds), for where the graphic goes.
+  const [pRead, setPRead] = useState<{ sequence: string; playhead: number } | null>(null);
   const said = source === "said";
   const fromFile = source === "file";
   // The file as read, the sequence's frame rate (a guess until changed) and which of its markers is the start.
@@ -999,7 +1007,19 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
     setBusy(true);
     setError("");
     try {
-      if (from === "said") {
+      if (pr) {
+        type PMarkers = { project?: string; sequence: string; fps: number; playhead: number; markers: { seconds: number; name: string; colour: string }[] };
+        const r = await api<PMarkers>("/api/premiere/markers", {});
+        setPRead({ sequence: r.sequence, playhead: r.playhead });
+        setRead({
+          timeline: { id: `premiere:${r.sequence}`, name: r.sequence },
+          project: { name: (r.project ?? premiere?.project?.name ?? "Premiere").replace(/\.prproj$/i, "") },
+          playhead: Math.round(r.playhead * r.fps),
+          markers: r.markers
+            .filter((m) => m.seconds >= r.playhead - 1e-6)
+            .map((m) => ({ at: r2(m.seconds - r.playhead), frame: Math.round(m.seconds * r.fps), colour: m.colour, name: m.name, seconds: m.seconds })),
+        });
+      } else if (from === "said") {
         const r = await api<Read & Said>("/api/resolve/transcript");
         setWords({ words: r.words, fps: r.fps, clips: r.clips, untranscribed: r.untranscribed });
         setRead({ timeline: r.timeline, project: r.project, markers: [], playhead: r.playhead });
@@ -1046,7 +1066,8 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
   };
   const switchSource = (v: Source) => {
     setSource(v);
-    storage.set(SOURCE_KEY, v === "said" ? "said" : null);
+    if (pr) storage.set(PREMIERE_SOURCE_KEY, v === "file" ? "file" : null);
+    else storage.set(SOURCE_KEY, v === "said" ? "said" : null);
     setRead(null);
     setWords(null);
     void load(v);
@@ -1109,9 +1130,14 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
     if (!plan || !used.length) return;
     // Where it starts on that timeline (frames from its start), so On the timeline puts it there.
     const fps = words?.fps ?? props.fps ?? 30;
-    const resolveAt = !fromFile && read?.timeline ? { timeline: read.timeline.id, frame: start ? start.frame : read.playhead + Math.round(saidShift * fps) } : undefined;
+    const resolveAt = !pr && !fromFile && read?.timeline ? { timeline: read.timeline.id, frame: start ? start.frame : read.playhead + Math.round(saidShift * fps) } : undefined;
     // From Premiere's file: where it starts on that sequence (named as the file), so Add to Premiere puts it there.
-    const premiereAt = fromFile && file && fileStart ? { sequence: file.name.replace(/\.(csv|txt)$/i, ""), seconds: fileStart.seconds } : undefined;
+    const premiereAt =
+      fromFile && file && fileStart
+        ? { sequence: file.name.replace(/\.(csv|txt)$/i, ""), seconds: fileStart.seconds }
+        : pr && pRead
+          ? { sequence: pRead.sequence, seconds: start?.seconds ?? pRead.playhead }
+          : undefined;
     set({ ...markedProps(plan.patch), ...(resolveAt ? { resolveAt } : {}), ...(premiereAt ? { premiereAt } : {}) });
     setDone({ used, length: Math.abs(after - before) > 0.01 ? after : null });
     // Resolve's playhead goes to where it starts, so it's plain where it'll go (and On the timeline puts it there).
@@ -1127,9 +1153,11 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
     setBusy(true);
     setError("");
     try {
-      const r = await api<{ removed: number }>("/api/resolve/markers/remove", { timeline: read.timeline.id, markers: done.used });
+      const r = pr
+        ? await api<{ removed: number }>("/api/premiere/markers/remove", { sequence: pRead?.sequence, markers: done.used.map((m) => ({ seconds: m.seconds, colour: m.colour })) })
+        : await api<{ removed: number }>("/api/resolve/markers/remove", { timeline: read.timeline.id, markers: done.used });
       const n = done.used.length;
-      setRemoved(r.removed === n ? `Removed ${r.removed} marker${r.removed === 1 ? "" : "s"} from Resolve.` : `Removed ${r.removed} of ${n} markers: the others had moved or changed colour in Resolve.`);
+      setRemoved(r.removed === n ? `Removed ${r.removed} marker${r.removed === 1 ? "" : "s"} from ${ed}.` : `Removed ${r.removed} of ${n} markers: the others had moved or changed colour in ${ed}.`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1141,7 +1169,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
   return (
     <div className="modal" onClick={onClose}>
       <div className="modal-body" onClick={(e) => e.stopPropagation()}>
-        <h3>{fromFile ? "Timings from Premiere" : "Timings from Resolve"}</h3>
+        <h3>Timings from {ed}</h3>
         {!target ? (
           <>
             <p className="hint">
@@ -1174,13 +1202,13 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
             {removed ? (
               <p className="hint">{removed}</p>
             ) : (
-              <p>Remove the {done.used.length === 1 ? "marker" : `${done.used.length} markers`} you used from the Resolve timeline?</p>
+              <p>Remove the {done.used.length === 1 ? "marker" : `${done.used.length} markers`} you used from the {pr ? "Premiere sequence" : "Resolve timeline"}?</p>
             )}
             {error && <p className="error">{error}</p>}
             <div className="deck-actions">
               {!removed && (
                 <button className="primary" disabled={busy} onClick={remove}>
-                  Remove from Resolve
+                  Remove from {ed}
                 </button>
               )}
               <button onClick={onClose}>{removed ? "Done" : "Keep them"}</button>
@@ -1188,9 +1216,15 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
           </>
         ) : (
           <>
-            {!fromFile && (
-              <Segmented value={source} options={[["markers", "Markers"], ["said", "What's said"]]} onChange={(v) => switchSource(v as Source)} />
-            )}
+            <Segmented
+              value={source}
+              options={
+                pr
+                  ? [["markers", "Markers"], ["file", "Markers file"]]
+                  : [["markers", "Markers"], ["said", "What's said"]]
+              }
+              onChange={(v) => switchSource(v as Source)}
+            />
             <input
               ref={picker}
               type="file"
@@ -1263,8 +1297,8 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
             ) : (
             <p className="hint">
               {start
-                ? `In Resolve, play the video and press M where the graphic starts, then where ${target.hint}. Put the playhead anywhere before the first marker, and read the markers from there on. Times are from the first marker.`
-                : `In Resolve, play the video and press M where ${target.hint}. Then put the playhead where the graphic starts, and read the markers from there on. They go to the list below in order.`}
+                ? `In ${ed}, play the video and press M where the graphic starts, then where ${target.hint}. Put the playhead anywhere before the first marker, and read the markers from there on. Times are from the first marker.`
+                : `In ${ed}, play the video and press M where ${target.hint}. Then put the playhead where the graphic starts, and read the markers from there on. They go to the list below in order.`}
             </p>
             )}
             {error && <p className="error">{error}</p>}

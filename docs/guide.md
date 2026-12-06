@@ -223,7 +223,7 @@ fading out; the background is always there.
 
 **You don't need a Team Folder to make graphics.** It's only needed for Team templates, Team graphics and brands shared with the team (see [Brand setup and team sharing](brand-setup.md)).
 
-**Frame rate**: new graphics start at the frame rate set in **Settings › Export** (30 fps to begin with); 24, 25, 30 and 50 are in the Export bar. A graphic opened from the exports list keeps the frame rate it was made with.
+**Frame rate**: new graphics start at the frame rate set in **Settings › Export** (30 fps to begin with). The Export bar has 23.976, 24, 25, 29.97, 30, 50, 59.94 and 60; the fractional ones are written as the exact rates (24000/1001 and so on), so editors take them as 23.976 and don't retime them. With **Add to Resolve** or **Add to Premiere** ticked, Frame rate and Size follow the open timeline or sequence. A graphic opened from the exports list keeps the frame rate it was made with.
 
 **Size**: **4K** (3840 × 2160) or **1080p** (1920 × 1080), chosen in the Export bar for each export; new exports start at the size set in **Settings › Export**. 4K is the same layout at twice the pixels: words, shapes, charts and maps are sharp, and pictures and slides use the resolution they have (a 1080p slide looks as it would scaled up in your editor). Backgrounds and logos are as sharp as the files the brand was given. 4K files have `_4K` in their name, take longer to export and are about three times the size. Save still uses the same size.
 
@@ -582,7 +582,8 @@ Tick **Add to Resolve's media pool** under Export and the finished file goes int
 media pool folder that's selected in Resolve **when you click Export** (if you click
 into another folder or project while it renders, it still goes where you were). The
 file is always saved to the export folder first; Resolve links to it there. Your Mac
-remembers whether the box is ticked.
+remembers whether the box is ticked. While it's ticked, **Frame rate** and **Size** follow the timeline open in
+Resolve (a 1080 timeline at 25 fps gets a 1080p, 25 fps graphic).
 
 **Add to Resolve** on any finished export in the Exports list adds it to the folder
 selected in Resolve now: for older exports, or one that couldn't be added. Each export
@@ -766,8 +767,9 @@ In the Export bar, tick **Add to Premiere**: the export goes into a **Motion Gra
 With **On the sequence** too (on to start), it also goes on the open sequence, on the lowest video track from V2 up
 that's free for its whole length, so nothing is covered or moved: at its start marker if it was timed from that
 sequence's markers file (see Timings from Premiere), otherwise at the playhead. The line under the Export bar says
-where. While Add to Premiere is ticked, **Size** follows the sequence (1080p for a 1080 sequence), and a graphic that
-isn't the sequence's size is scaled to fit it. The exports list says where each one went, or why it didn't.
+where. While Add to Premiere is ticked, **Size** and **Frame rate** follow the sequence (1080p and 23.976 fps for a 1080,
+23.976 sequence), and a graphic that isn't the sequence's size is scaled to fit it.
+With no project open in Premiere, Export says so. The exports list says where each one went, or why it didn't.
 
 If Premiere isn't open (or the panel isn't installed), Export says so rather than exporting without it; untick Add to
 Premiere to export anyway. A graphic Premiere hasn't taken within two minutes is left out, so it never lands on

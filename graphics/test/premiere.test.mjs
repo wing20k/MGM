@@ -49,6 +49,7 @@ describe("the Premiere hand-off", () => {
   test("the exports list's note", () => {
     assert.deepEqual(premiereNote({ ok: true, sequence: "Seq", track: 1, scaled: true }, "t"), { added: true, at: "t", sequence: "Seq", placed: true, track: 1, scaled: true });
     assert.deepEqual(premiereNote({ ok: true }, "t"), { added: true, at: "t" });
+    assert.deepEqual(premiereNote({ ok: true, reason: "No sequence open, so it's in the bin only." }, "t"), { added: true, at: "t", reason: "No sequence open, so it's in the bin only." });
     assert.deepEqual(premiereNote({ ok: false, reason: "No sequence open." }), { added: false, reason: "No sequence open." });
   });
 });

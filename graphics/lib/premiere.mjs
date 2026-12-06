@@ -65,5 +65,6 @@ export const premiereNote = (report, at = new Date().toISOString()) =>
         ...(report.sequence ? { sequence: String(report.sequence) } : {}),
         ...(Number.isInteger(report.track) ? { placed: true, track: report.track } : {}),
         ...(report.scaled ? { scaled: true } : {}),
+        ...(report.reason ? { reason: String(report.reason) } : {}),
       }
     : { added: false, reason: String(report.reason || "Premiere couldn't add it.") };

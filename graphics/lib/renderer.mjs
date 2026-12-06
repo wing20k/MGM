@@ -323,6 +323,17 @@ export const renderStillFrame = async ({
 };
 
 /**
+ * The frame rate as ffmpeg should write it: the NTSC rates (23.976, 29.97, 59.94) as their exact fractions
+ * (24000/1001…), so editors read them as those rates and don't retime the clip; whole rates as they are.
+ */
+export const ffmpegRate = (fps) => {
+  const n = Number(fps) || 30;
+  const whole = Math.round(n * 1.001);
+  if (!Number.isInteger(n) && Math.abs(n - (whole * 1000) / 1001) < 0.01) return `${whole * 1000}/1001`;
+  return String(Math.round(n * 1000) / 1000);
+};
+
+/**
  * Renders a full video (ProRes 4444, ProRes 422 HQ, or H.264 MP4) with parallel Chrome workers
  * feeding ordered PNG frames into ffmpeg. Supports AbortSignal cancellation and progress callbacks.
  */
@@ -377,7 +388,7 @@ export const renderVideo = async ({
     "-vcodec",
     "png",
     "-framerate",
-    String(fps),
+    ffmpegRate(fps),
     "-i",
     "-",
   ];

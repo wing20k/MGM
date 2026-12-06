@@ -2,6 +2,7 @@
 // the app every 2 s, so this only asks the app (every 3 s while Premiere is ticked in Settings).
 import { useEffect, useState } from "react";
 import { api, type Props, useFeatures } from "./api";
+import { matchRate } from "./frameRates";
 
 export type PremiereSequence = { name: string; fps: number; width?: number; height?: number };
 export type PremiereStatus = { connected: boolean; sequence: PremiereSequence | null; project: { name: string; path: string } | null; waiting: number };
@@ -40,6 +41,9 @@ export const premiereSpot = (props: Props, seq: PremiereSequence | null | undefi
   return { at: marked ? m.seconds : null, marked };
 };
 
+/** The Export bar's Frame rate for a sequence: its own (6 Dec 2026), or nothing for a rate exports can't have. */
+export const fpsForSequence = (seq: { fps?: number } | null | undefined): number | null => matchRate(seq?.fps);
+
 /** The Export bar's Size for a sequence: 1080p unless it's bigger than 1080. */
-export const sizeForSequence = (seq: PremiereSequence | null | undefined): "4k" | "1080" | null =>
+export const sizeForSequence = (seq: { height?: number | null } | null | undefined): "4k" | "1080" | null =>
   seq?.height ? (seq.height > 1080 ? "4k" : "1080") : null;

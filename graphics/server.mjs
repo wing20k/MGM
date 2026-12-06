@@ -1071,6 +1071,7 @@ const queueJob = async ({ type, props, folder, name, size, format, addToResolve:
   let premiereTarget = null;
   if (toPremiere && s.premiereEnabled === true) {
     if (!premiere.connected()) throw new Error(`Can't add to Premiere: its panel isn't connected. Is Premiere open, with the Motion Graphics Maker panel installed? Untick "Add to Premiere" to export anyway.`);
+    if (!premiere.status().project) throw new Error(`Can't add to Premiere: no project is open there. Open one, or untick "Add to Premiere" to export anyway.`);
     const seconds = Number(toPremiere.seconds);
     premiereTarget = {
       place: !!toPremiere.place,

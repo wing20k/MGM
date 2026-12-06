@@ -20,6 +20,7 @@ import {
   primaryFontFamily,
 } from "../src/brand";
 import { api } from "./api";
+import { FRAME_RATES, rateLabel } from "./frameRates";
 import { ConfirmModal } from "./ConfirmModal";
 import { OldVersion } from "./OldVersion";
 import { AboutPane } from "./About";
@@ -1355,12 +1356,7 @@ export const SettingsModal: React.FC<{
                 <label>Default frame rate</label>
                 <Segmented
                   value={String(settings.defaultFps)}
-                  options={[
-                    ["24", "24 fps"],
-                    ["25", "25 fps"],
-                    ["30", "30 fps"],
-                    ["50", "50 fps"],
-                  ]}
+                  options={FRAME_RATES.map((f): [string, string] => [String(f), rateLabel(f)])}
                   onChange={(v) => setSettings({ ...settings, defaultFps: Number(v) })}
                 />
 

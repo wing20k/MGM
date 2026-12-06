@@ -8,7 +8,8 @@ import { api, newId, type Props, storage, useFeatures } from "./api";
 import { momentsOf, playhead, previewBeats } from "./Beats";
 import { timecodeAfter } from "../src/mgm/timecode.mjs";
 import { TimelineCheck } from "./TimelineCheck";
-import { premiereSpot, sizeForSequence, usePremiere } from "./premiere";
+import { fpsForSequence, premiereSpot, sizeForSequence, usePremiere } from "./premiere";
+import { FRAME_RATES, rateLabel } from "./frameRates";
 
 // One row of the exports list: a queued, running or failed export, or a
 // finished one from the saved library.
@@ -53,7 +54,7 @@ type ResolveStatus = {
   reason: string;
   project: { name: string } | null;
   folder: { name: string } | null;
-  timeline?: { id: string; name: string; fps: number; start: string; playhead: number | null };
+  timeline?: { id: string; name: string; fps: number; start: string; playhead: number | null; width?: number; height?: number };
 };
 
 // 4K (the same layout at twice the pixels) or 1080p. Chosen for each export: it starts
@@ -192,11 +193,17 @@ export const ExportSection: React.FC<{
   const pSeq = premiere?.sequence ?? null;
   const pSpot = premiereSpot(props, pSeq);
 
-  // With Add to Premiere ticked, Size follows the open sequence (a 4K graphic in a 1080 sequence is scaled down anyway).
-  const seqSize = addToPremiere ? sizeForSequence(pSeq) : null;
+  // With Add to Resolve or Add to Premiere ticked, Size and Frame rate follow the open timeline or sequence (6 Dec
+  // 2026), so the graphic matches it; Resolve's when both are ticked.
+  const editorSeq = addToResolve && resolve.status?.timeline ? resolve.status.timeline : addToPremiere ? pSeq : null;
+  const seqSize = sizeForSequence(editorSeq);
   useEffect(() => {
     if (seqSize) setSize(seqSize);
   }, [seqSize]);
+  const seqFps = fpsForSequence(editorSeq);
+  useEffect(() => {
+    if (seqFps && seqFps !== props.fps) onFps(seqFps);
+  }, [seqFps]);
 
   useEffect(() => {
     if (defaultFormat) setFormat(defaultFormat);
@@ -296,8 +303,8 @@ export const ExportSection: React.FC<{
           <option value="mp4">MP4</option>
         </select>
         <select className="ef-fps" id="export-fps" aria-label="Frame rate" title="Frame rate" value={props.fps} onChange={(e) => onFps(Number(e.target.value))}>
-          {[24, 25, 30, 50].map((f) => (
-            <option key={f} value={f}>{f} fps</option>
+          {[...new Set([...FRAME_RATES, props.fps])].sort((a, b) => a - b).map((f) => (
+            <option key={f} value={f}>{rateLabel(f)}</option>
           ))}
         </select>
         <select className="ef-size" id="export-size" aria-label="Size" title="Size: 4K is the same layout at twice the pixels. Pictures and slides keep the resolution they have." value={size} onChange={(e) => setSize(e.target.value as ExportSize)}>
@@ -452,15 +459,17 @@ export const ExportSection: React.FC<{
           </span>
         )}
         {premiereEnabled && wantPremiere && (
-          <span className={`hint${premiere?.connected ? "" : " warn"}`}>
+          <span className={`hint${premiere?.connected && premiere.project ? "" : " warn"}`}>
             {!premiere?.connected
               ? "Premiere isn't connected: open Premiere, with the Motion Graphics Maker panel installed (Install the Premiere panel in Settings › Integrations, then reopen Premiere)."
-              : `Into the Motion Graphics Maker bin in ${premiere.project?.name ?? "Premiere"}${
+              : !premiere.project
+                ? "No project is open in Premiere: open one to add this to it."
+                : `Into the Motion Graphics Maker bin in ${premiere.project?.name ?? "Premiere"}${
                   !wantPremierePlace
                     ? "."
                     : pSeq
                       ? `, and on ${pSeq.name} ${pSpot.marked ? "at its start marker" : "at the playhead"}.${
-                          Math.abs(pSeq.fps - props.fps) > 0.1 ? ` The sequence is ${pSeq.fps} fps and this is ${props.fps}.` : ""
+                          Math.abs(pSeq.fps - props.fps) > 0.1 ? ` The sequence is ${pSeq.fps} fps and this is ${props.fps}: Premiere will retime it.` : ""
                         }`
                       : ". No sequence is open, so it goes in the bin only."
                 }`}

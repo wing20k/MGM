@@ -47,11 +47,13 @@ out("PROJECT", project:GetUniqueId(), project:GetName())
 out("FOLDER", current:GetUniqueId(), current:GetName())
 local tl = project:GetCurrentTimeline()
 if tl then
-  local fps = tonumber(tl:GetSetting("timelineFrameRate")) or 30
+  -- "29.97 DF" and the like: the number at the front
+  local fps = tonumber(string.match(tostring(tl:GetSetting("timelineFrameRate") or ""), "^[%d%.]+")) or 30
   local now, start = frames(tl:GetCurrentTimecode(), fps), frames(tl:GetStartTimecode(), fps)
   out("TIMELINE", tl:GetUniqueId(), tl:GetName())
   out("FPS", tostring(fps))
   out("START", tl:GetStartTimecode() or "")
+  out("SIZE", tostring(tl:GetSetting("timelineResolutionWidth") or ""), tostring(tl:GetSetting("timelineResolutionHeight") or ""))
   if now and start then out("PLAYHEAD", tostring(now - start)) end
 end
 `;
@@ -663,7 +665,17 @@ const shape = (state, r = {}) => ({
   project: r.PROJECT ? { id: r.PROJECT[0], name: r.PROJECT[1] } : null,
   folder: r.FOLDER ? { id: r.FOLDER[0], name: r.FOLDER[1] } : null,
   ...(r.TIMELINE && r.START
-    ? { timeline: { id: r.TIMELINE[0], name: r.TIMELINE[1], fps: Number(r.FPS?.[0]) || 30, start: r.START[0], playhead: r.PLAYHEAD ? Number(r.PLAYHEAD[0]) : null } }
+    ? {
+        timeline: {
+          id: r.TIMELINE[0],
+          name: r.TIMELINE[1],
+          fps: Number(r.FPS?.[0]) || 30,
+          start: r.START[0],
+          playhead: r.PLAYHEAD ? Number(r.PLAYHEAD[0]) : null,
+          // Its size (6 Dec 2026), which the Export bar follows with Add to Resolve ticked.
+          ...(Number(r.SIZE?.[0]) > 0 && Number(r.SIZE?.[1]) > 0 ? { width: Number(r.SIZE[0]), height: Number(r.SIZE[1]) } : {}),
+        },
+      }
     : {}),
 });
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Timings from Resolve** on a single slide or image: with just a start and an end marker, **Use markers** was greyed out. Now it starts the graphic at the first and sets its length from the last
+
 ## 4.1.0
 
 ### Added

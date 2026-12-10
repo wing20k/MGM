@@ -9,7 +9,7 @@ import { GRAPHICS, markKeys, upgradeProps, upgradeTimes } from "../src/mgm/regis
 import { popupBoxPlan, sidePanelImageTimes, sidePanelTimes } from "../src/mgm/templates";
 import { framedTimes, textItems } from "../src/mgm/framed";
 import { editBeat } from "../ui/Beats";
-import { markedProps, markerTargets } from "../ui/ResolveMarkers";
+import { markedProps, markersUsed, markerTargets } from "../ui/ResolveMarkers";
 import { picturesPlan } from "../src/mgm/pictures";
 import { carouselPlan } from "../src/mgm/carousel";
 import { FIXTURES } from "../check/fixtures.mjs";
@@ -253,5 +253,19 @@ describe("Use in the markers dialog (16 Nov 2026)", () => {
     assert.equal(set.itemTimes["pic:0"].at, 2);
     // A plan with no itemTimes of its own still clears dragged ones.
     assert.deepEqual(markedProps({ slideTimes: [2] }), { itemTimes: null, slideTimes: [2] });
+  });
+
+  test("a single slide with a start and an end marker can be used (10 Dec 2026)", () => {
+    const t = markerTargets("fullSlide", { slides: ["a.png"] })!;
+    const start = { ...mark(10), frame: 250 };
+    const out = { ...mark(16), frame: 400 };
+    // The dialog times the rest from the start: the end is 6 s after it, and nothing's left for slide changes.
+    const plan = t.plan([[]], { ...out, at: 6 });
+    assert.deepEqual(plan.rows.map((r) => !!r.first), [true]);
+    assert.ok(plan.patch.slideTimes?.[0] > 5.9);
+    assert.equal(markersUsed(plan, start, { ...out, at: 6 }).length, 2);
+    assert.equal(markersUsed(plan, null, out).length, 1);
+    // No markers at all: nothing to use.
+    assert.deepEqual(markersUsed(t.plan([[]], null), null, null), []);
   });
 });

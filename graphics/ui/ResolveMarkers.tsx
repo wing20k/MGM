@@ -899,6 +899,14 @@ export const MarkerTimes: React.FC<{ type: GraphicType; props: Props; set: (p: P
  */
 export const markedProps = (patch: Props): Props => ({ itemTimes: null, ...patch });
 
+/**
+ * The markers Use takes: the start, each row's, and the last (where it goes). None (Use greyed out) if they'd change
+ * nothing. A start or a last marker counts on its own (10 Dec 2026): a single slide or image has only its first row, so
+ * its two markers are where it starts and where it goes.
+ */
+export const markersUsed = (plan: { rows: Row[] } | null, start: Marker | null, out: Marker | null): Marker[] =>
+  plan ? [...(start ? [start] : []), ...plan.rows.flatMap((r) => (r.marker ? [r.marker] : [])), ...(out ? [out] : [])] : [];
+
 /** The button for a form's Timing section, and its dialog. */
 export const MarkersButton: React.FC<{ type: GraphicType; props: Props; set: (p: Props) => void }> = ({ type, props, set }) => {
   const { resolveEnabled, premiereEnabled } = useFeatures();
@@ -1110,8 +1118,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
   const out = !said && goes && canGo ? lists[0][lists[0].length - 1] : null;
   if (out) lists[0] = lists[0].slice(0, -1);
   const plan = target && shown ? target.plan(lists, out) : null;
-  const marked = plan?.rows.flatMap((r) => (r.marker ? [r.marker] : [])) ?? [];
-  const used = plan?.rows.some((r) => !r.first) ? [...(start ? [start] : []), ...marked, ...(out ? [out] : [])] : [];
+  const used = markersUsed(plan, start, out);
   const unused = picked.filter((m) => !used.some((u) => u.frame === m.frame && u.colour === m.colour));
   // How many markers the main list takes, to explain spare ones.
   const mainRows = plan?.rows.filter((r) => !r.first && !r.follows && (groups.length < 2 || r.group === groups[0].label)) ?? [];

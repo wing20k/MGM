@@ -355,6 +355,20 @@ export const FIXTURES = [
     type: "framed",
     props: { durationInSeconds: 10, style: "corners", kind: "question", eyebrow: "Before next week", text: "What would you do differently next time?", arrange: "stacked", more: [{ kind: "question", text: "And what would you keep the same?" }] },
   },
+  // Long questions on the background (12 Dec 2026): wrapped at the size they're drawn, across the room, not in a narrow column.
+  {
+    name: "text-long-questions",
+    type: "framed",
+    props: {
+      durationInSeconds: 8,
+      style: "plain",
+      kind: "question",
+      backdrop: "brand",
+      arrange: "stacked",
+      text: "What would make a lecture video worth watching twice?",
+      more: [{ kind: "question", text: "Which parts of a talk are clearer with pictures or movement on screen, and which are better left to the speaker's own words?" }],
+    },
+  },
   text("box"),
   text("side"),
   text("split"),

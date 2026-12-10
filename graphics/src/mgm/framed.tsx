@@ -10,11 +10,11 @@
 // only. Before 14 Nov 2026 only statements had more than one: a line with no `kind` (which
 // the form now sets on every line it adds) shows only on a statement graphic, as then.
 import React, { useEffect, useState } from "react";
-import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
+import { AbsoluteFill, continueRender, delayRender, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
 import { type Beat, itemAt, itemBeat, type ItemTimes, itemLeft, itemUntil, markedStart, outBeat, short, useBeats } from "./beats";
 import { textOnBox } from "./colours";
 import { edgeOfText, hollowStyle, Kinetic, type KineticProps, type KineticStyle, MAX_STATEMENTS, type Mark, type MoreStatement, NO_EDGE, parseKinetic } from "./kinetic";
-import { accentOf, type Animation, BrandFill, colourById, type CommonProps, darkInk, inkOf, EASE_IN, EASE_IN_OUT, EASE_OUT, FONT_SANS, fontSans, hasIn, hasOut, useNaturalSizes, wrapText } from "./shared";
+import { accentOf, type Animation, BrandFill, colourById, type CommonProps, darkInk, inkOf, EASE_IN, EASE_IN_OUT, EASE_OUT, FONT_SANS, fontSans, hasIn, hasOut, useNaturalSizes } from "./shared";
 import { framedIsOverlay } from "./graphicTypes.mjs";
 
 export type FramedBackdrop = "footage" | "brand";
@@ -126,11 +126,25 @@ const eased = (frame: number, fps: number, start: number, len: number, easing: (
   interpolate(frame, [start * fps, (start + len) * fps], [0, 1], { ...clamp, easing });
 
 // Real text widths: Canvas 2D cannot parse CSS var(--mgm-font-sans), so measure with the resolved fontSans() stack.
+// A web font only loads once something uses it, and until then the page says its fonts are loaded
+// while measuring in a fallback: so a width is kept only once its own face (for these letters) is
+// in, and a face that isn't is loaded, for ShapedText to wait on and measure again (12 Dec 2026).
 const widths = new Map<string, number>();
+const loadingFaces = new Set<string>();
+let fontWaits: Promise<unknown>[] = [];
 let ctx: CanvasRenderingContext2D | null | undefined;
 const widthOf = (text: string, weight: number, size: number) => {
   const family = fontSans();
-  const loaded = typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded";
+  const face = `${weight} 100px ${family}`;
+  let loaded = typeof document === "undefined" || !document.fonts || document.fonts.status === "loaded";
+  if (loaded && typeof document !== "undefined" && document.fonts && text.trim() && !document.fonts.check(face, text)) {
+    loaded = false;
+    const want = `${face}|${text}`;
+    if (!loadingFaces.has(want)) {
+      loadingFaces.add(want);
+      fontWaits.push(document.fonts.load(face, text).catch(() => []));
+    }
+  }
   const key = `${family}|${weight}|${text}`;
   let w = loaded ? widths.get(key) : undefined;
   if (w === undefined) {
@@ -290,6 +304,17 @@ const ShapedText: React.FC<FramedProps> = (p) => {
     void document.fonts.ready.then(() => alive && setFontsReady((n) => n + 1));
     return () => { alive = false; };
   }, []);
+  // Faces that widthOf found weren't in yet: once they are, measure again (an export waits for it).
+  useEffect(() => {
+    if (!fontWaits.length) return;
+    const these = fontWaits;
+    fontWaits = [];
+    const handle = delayRender("Loading the font to measure the words");
+    void Promise.all(these).then(() => {
+      setFontsReady((n) => n + 1);
+      continueRender(handle);
+    });
+  });
   const u = width / 1920;
   const brand = !framedIsOverlay(p);
   const style = shapeOf(p.style);
@@ -316,30 +341,59 @@ const ShapedText: React.FC<FramedProps> = (p) => {
 
   // The words, and the largest size at which they fit.
   const startSize = (brand ? 92 : 64) * u * p.textScale * (stack ? 1.3 : 1);
-  const startRoom = (brand ? 0.76 : 0.84) * width - 2 * startSize * 0.62;
-  // A statement's lines stay as typed; anything else wraps, as a question can be long.
-  const wrapped = (line: ReturnType<typeof parseKinetic>[number]) => {
-    const out: typeof line[] = [];
-    let k = 0;
-    for (const r of wrapText(line.map((x) => x.text + (x.tail ?? "")).join(" "), startRoom * 0.85, startSize)) {
-      const n = r.split(" ").length;
-      out.push(line.slice(k, k + n));
-      k += n;
-    }
-    return out;
-  };
-  // Each item: its rows (a statement's lines as typed, anything else wrapped), its weight, and its
-  // small line above and definition or answer below.
-  const statements = list.map((s) => {
-    const rawText = stack ? s.text.toUpperCase() : s.text;
-    return {
-      ...s,
-      weight: stack ? 900 : weightOf(s.kind),
-      rows: (s.kind === "statement" ? parseKinetic(rawText) : parseKinetic(rawText).flatMap(wrapped)).map(runsOf),
-      detailRows: s.detail ? s.detail.split("\n").flatMap((l) => wrapText(l, startRoom * 0.85, startSize * DETAIL)) : [],
-      detailOwn: itemAt(p.itemTimes, detailKey(s.index), s.detailAt),
+  const padXOf = (s: number) => s * 0.62;
+  const padYOf = (s: number) => s * 0.5;
+  const roomX = (brand ? 0.76 : 0.84) * width;
+  const roomY = 0.7 * height;
+  // Words wrapped to `room`, measured in the font: as few lines as fit, then as even as those
+  // lines allow, so the last isn't left with a word or two.
+  const wrapTo = <T,>(line: T[], room: number, fits: (part: T[]) => number): T[][] => {
+    const greedy = (r: number) => {
+      const out: T[][] = [];
+      let cur: T[] = [];
+      for (const w of line) {
+        if (cur.length && fits([...cur, w]) > r) {
+          out.push(cur);
+          cur = [w];
+        } else cur = [...cur, w];
+      }
+      if (cur.length) out.push(cur);
+      return out;
     };
-  });
+    const most = greedy(room);
+    if (most.length < 2) return most;
+    let lo = Math.max(...most.map(fits)) / most.length;
+    let hi = room;
+    for (let k = 0; k < 12; k++) {
+      const mid = (lo + hi) / 2;
+      if (greedy(mid).length > most.length) lo = mid;
+      else hi = mid;
+    }
+    return greedy(hi);
+  };
+  // Each item at size `s`: its rows (a statement's lines as typed, anything else wrapped to the
+  // room there is at that size, as a question can be long), its weight, and its small line above
+  // and definition or answer below.
+  const build = (s: number) =>
+    list.map((it) => {
+      const rawText = stack ? it.text.toUpperCase() : it.text;
+      const weight = stack ? 900 : weightOf(it.kind);
+      const room = roomX - 2 * padXOf(s);
+      const lines = parseKinetic(rawText);
+      return {
+        ...it,
+        weight,
+        rows: (it.kind === "statement" ? lines : lines.flatMap((l) => wrapTo(l, room, (part) => runsWidth(runsOf(part), s, mark, weight)))).map(runsOf),
+        detailRows: it.detail
+          ? it.detail
+              .split("\n")
+              .flatMap((l) => wrapTo(l.split(/\s+/).filter(Boolean), room, (part) => widthOf(part.join(" "), 400, s * DETAIL)))
+              .map((part) => part.join(" "))
+          : [],
+        detailOwn: itemAt(p.itemTimes, detailKey(it.index), it.detailAt),
+      };
+    });
+  let statements = build(startSize);
   const single = textItems(p)[0].kind === "statement";
   const stacked = p.arrange === "stacked" && statements.length > 1;
   const eyebrowAt = itemAt(p.itemTimes, "eyebrow", times.eyebrowAt);
@@ -347,7 +401,7 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   const barRows = single && said(p.bar) ? parseKinetic(p.bar!.replace(/\n/g, " ")) : [];
   const barRuns = barRows.length ? runsOf(barRows[0]) : [];
   const hasSecond = !!tagText || barRuns.length > 0;
-  const rowCount = Math.max(0, ...statements.map((s) => s.rows.length));
+  const rowsNow = () => Math.max(0, ...statements.map((s) => s.rows.length));
 
   const contentWidth = (s: number) => {
     const boxPad = s * 0.2;
@@ -370,14 +424,21 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   const detailH = (s: number) => Math.max(0, ...statements.map((st) => itemDetailH(s, st)));
   const itemH = (s: number, st: (typeof statements)[number]) => itemEyebrowH(s, st) + st.rows.length * s * lineHeight + itemDetailH(s, st);
   const stackH = (s: number) => statements.reduce((a, st) => a + itemH(s, st), 0) + stackGap(s) * Math.max(0, statements.length - 1);
-  const wordsH = (s: number) => (stacked ? stackH(s) : eyebrowH(s) + rowCount * s * lineHeight + detailH(s));
-  const contentHeight = (s: number) => wordsH(s) + (hasSecond ? s * LINE + (rowCount ? s * 0.16 : 0) : 0);
+  const wordsH = (s: number) => (stacked ? stackH(s) : eyebrowH(s) + rowsNow() * s * lineHeight + detailH(s));
+  const contentHeight = (s: number) => wordsH(s) + (hasSecond ? s * LINE + (rowsNow() ? s * 0.16 : 0) : 0);
+  // The largest size the words fit at, wrapped afresh at each size (12 Dec 2026: they were wrapped
+  // at the starting size and then shrunk, leaving long questions in a narrow column).
   let size = startSize;
-  const padXOf = (s: number) => s * 0.62;
-  const padYOf = (s: number) => s * 0.5;
-  const roomX = (brand ? 0.76 : 0.84) * width;
-  const roomY = 0.7 * height;
-  // Both grow in step with the size, so one correction is exact.
+  const fitsAt = (s: number) => contentWidth(s) + 2 * padXOf(s) <= roomX + 0.5 && contentHeight(s) + 2 * padYOf(s) <= roomY + 0.5;
+  if (!fitsAt(size) && statements.some((st) => st.kind !== "statement")) {
+    for (let s = startSize * 0.97; s > startSize * 0.25; s *= 0.97) {
+      size = s;
+      statements = build(s);
+      if (fitsAt(s)) break;
+    }
+  }
+  const rowCount = rowsNow();
+  // Both grow in step with the size, so one correction is exact (lines typed as they are, too long for the room).
   size = Math.min(size, size * (roomX / (contentWidth(size) + 2 * padXOf(size))), size * (roomY / (contentHeight(size) + 2 * padYOf(size))));
 
   const padX = padXOf(size);

@@ -12,7 +12,7 @@ import type { Callout } from "../src/mgm/callouts";
 import type { Extra } from "../src/mgm/extras";
 import type { Era } from "../src/mgm/eras";
 import { type FullSlideProps, panelImageKey, remadeTimes, sidePanelImageTimes, slidePlan, type SlideText } from "../src/mgm/templates";
-import { MOVES, type RebuiltProps, type Step, stepDuration } from "../src/mgm/rebuilt";
+import { lineDuration, MOVES, type RebuiltProps, type Step } from "../src/mgm/rebuilt";
 import { timelinePlan, timelinePoints, type TimelineProps } from "../src/mgm/timeline";
 import { quotesInTurn, quoteTurns, type QuoteProps } from "../src/mgm/quote";
 import type { Props } from "./api";
@@ -193,10 +193,17 @@ export const editBeat = (props: Props, b: Beat, part: BeatPart, dt: number, beat
     at[k] = r(Math.max(k ? times[k - 1] : 0, times[k] + dt));
     return { slideText: list.map((x, n) => (n === i ? { ...st, at } : x)) };
   }
-  // A rebuilt slide's step: its end sets how long it takes; its start moves only the start.
-  const step = b.key?.startsWith("step:") ? (props.steps as Step[] | undefined)?.find((s) => `step:${s.id}` === b.key) : undefined;
-  if (step) {
-    const len = stepDuration(props as RebuiltProps, step);
+  // A rebuilt slide's step: its end sets how long it takes; its start moves only the start. One
+  // going line by line has a beat for each line: a later line's start is its own (as in a list).
+  const step = b.key?.startsWith("step:") ? (props.steps as Step[] | undefined)?.find((s) => b.key === `step:${s.id}` || b.key!.startsWith(`step:${s.id}:`)) : undefined;
+  const lineBeat = !!step && b.key !== `step:${step.id}`;
+  if (step && lineBeat && part === "end") {
+    const instant = MOVES[step.move]?.seconds === 0 && !["fall", "drop-in", "fall-out"].includes(step.move);
+    const len = lineDuration(props as RebuiltProps, step);
+    return instant ? null : { steps: (props.steps as Step[]).map((s) => (s.id === step.id ? { ...s, seconds: r(Math.max(0.1, len + dt)) } : s)) };
+  }
+  if (step && !lineBeat) {
+    const len = lineDuration(props as RebuiltProps, step);
     const instant = MOVES[step.move]?.seconds === 0 && !["fall", "drop-in", "fall-out"].includes(step.move);
     const withSeconds = (seconds: number) => (props.steps as Step[]).map((s) => (s.id === step.id ? { ...s, seconds: r(seconds) } : s));
     const times = (at: number): ItemTimes => ({ ...((props.itemTimes ?? {}) as ItemTimes), [b.key!]: { at: r(at) } });

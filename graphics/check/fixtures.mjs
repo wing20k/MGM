@@ -675,6 +675,33 @@ export const FIXTURES = [
       ],
     },
   },
+  // A list typed into one text box (10 Dec 2026): its lines fly in one at a time, a picture fades in.
+  {
+    name: "rebuilt-by-line",
+    type: "rebuilt",
+    props: {
+      durationInSeconds: 8,
+      pieces: [
+        { id: "pic", name: "picture", kind: "picture", src: P("portrait"), x: 0.62, y: 0.15, w: 0.3, h: 0.7 },
+        { id: "t", name: "title", kind: "text", role: "title", bold: true, text: "Good motion is", x: 0.05, y: 0.08, w: 0.5, h: 0.15 },
+        {
+          id: "w",
+          name: "list",
+          kind: "text",
+          text: "clear – short words, one idea a line;\nsteady – nothing moves without a reason;\ntimed – each line arrives as the speaker reaches it, not before and not long after;\ncalm – fades and small moves suit a lecture better than big effects.\n",
+          x: 0.05,
+          y: 0.27,
+          w: 0.52,
+          h: 0.6,
+        },
+      ],
+      steps: [
+        { id: "1", piece: "pic", move: "fade-in", at: 0.3 },
+        { id: "2", piece: "w", move: "fly-in", from: "left", at: 1, byLine: true, lineGap: 1.2 },
+        { id: "3", piece: "w", move: "pulse", at: 6, byLine: true, lineGap: 0.3 },
+      ],
+    },
+  },
   // Drawn shapes from a deck (as SmartArt gives them): boxes with words, arrows, an outline.
   {
     name: "rebuilt-shapes",

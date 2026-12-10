@@ -7,7 +7,7 @@
 // There's room round the frame for starts off it. The deck's own picture of the slide can
 // show faintly behind, to line things up with.
 import React, { useRef, useState } from "react";
-import { frameWidth, MOVE_IDS, MOVES, type MoveId, type MoveKind, type Piece, pieceShadow, pieceText, pieceTint, pieceTints, piecesAt, ShapeDrawing, sharedSizes, type RebuiltProps, type Side, type Step, stepAt, stepLabel, stepPlaces, stepsEnd } from "../src/mgm/rebuilt";
+import { frameWidth, MOVE_IDS, MOVES, type MoveId, type MoveKind, type Piece, pieceShadow, pieceText, pieceTint, pieceTints, piecesAt, ShapeDrawing, sharedSizes, splitLines, type RebuiltProps, type Side, type Step, stepAt, stepLabel, stepPlaces, stepsEnd, wordLines } from "../src/mgm/rebuilt";
 import { bgImageUrl, colourById, cropView, darkInk } from "../src/mgm/shared";
 import { isImage, newId, uploadPiece } from "./api";
 import { Slider } from "./controls";
@@ -293,6 +293,28 @@ export const LayoutEditor: React.FC<{
     set({ pieces: [...pieces, p] });
     setSelected(p.id);
   };
+  // Words split into a piece per line, each where its line is drawn in the export: measured at
+  // 1080p in the page's own fonts, so the lines stay put.
+  const splitIntoLines = (p: Piece) => {
+    const fw = frameWidth(props);
+    const w = p.w * fw;
+    const h = p.h * 1080;
+    const t = pieceText(p, w, h, 1, props.textScale ?? 1, props.colour, sharedSizes(pieces, 1, props.textScale ?? 1, props.colour, fw)(p));
+    const box = document.createElement("div");
+    for (const [k, v] of Object.entries(t.style)) box.style.setProperty(k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`), typeof v === "number" && k !== "fontWeight" && k !== "lineHeight" ? `${v}px` : String(v));
+    Object.assign(box.style, { position: "absolute", left: "-100000px", top: "0", width: `${w}px`, height: `${h}px`, visibility: "hidden" });
+    t.paras.forEach((x, i) => {
+      const d = document.createElement("div");
+      d.textContent = x || "\u00a0";
+      if (i) d.style.marginTop = `${t.size * (p.paraGap ?? 0.3)}px`;
+      box.appendChild(d);
+    });
+    document.body.appendChild(box);
+    const tops = [...box.children].map((c) => (c as HTMLElement).offsetTop);
+    box.remove();
+    const next = splitLines(props, p.id, newId, tops);
+    if (next) set(next);
+  };
   // A new step for the picked piece, after everything else, with a place to drag if it has one.
   const addStep = (p: Piece, move: MoveId) => {
     const cx = p.x + p.w / 2;
@@ -477,6 +499,16 @@ export const LayoutEditor: React.FC<{
                     <label className="check">
                       <input type="checkbox" checked={!!sel.bold} onChange={(e) => setPiece(sel.id, { bold: e.target.checked })} /> Bold
                     </label>
+                    {wordLines(sel).length > 1 && (
+                      <div className="slot-buttons">
+                        <button
+                          onClick={() => splitIntoLines(sel)}
+                          title="A piece for each paragraph, where it sits now and at the same size, so each can have steps of its own. Its steps go to every line, and an entrance comes one line after another. (For lines that only come in one after another, a step's One line at a time keeps them in one box.)"
+                        >
+                          Split into {wordLines(sel).length} lines
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
                 <div className="slot-buttons">

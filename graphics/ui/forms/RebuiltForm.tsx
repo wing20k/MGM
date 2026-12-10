@@ -1,5 +1,8 @@
 import React, { useState } from "react";
 import {
+  canGoByLine,
+  LINE_GAP,
+  lineKey,
   MOVE_IDS,
   MOVES,
   type MoveId,
@@ -16,6 +19,7 @@ import {
   type Target,
   type Where,
   WHERES,
+  wordLines,
 } from "../../src/mgm/rebuilt";
 import { newId } from "../api";
 import { LayoutEditor } from "../LayoutEditor";
@@ -102,12 +106,15 @@ const StepRow: React.FC<{
   open: boolean;
   onToggle: () => void;
   onChange: (patch: Partial<Step>) => void;
+  onGap: (gap: number | undefined) => void;
   onAt: (at: number) => void;
   onMove: (by: number) => void;
   onRemove: () => void;
-}> = ({ step, pieces, at, first, last, open, onToggle, onChange, onAt, onMove, onRemove }) => {
+}> = ({ step, pieces, at, first, last, open, onToggle, onChange, onGap, onAt, onMove, onRemove }) => {
   const m = step.move;
   const info = MOVES[m];
+  const piece = pieces.find((q) => q.id === step.piece);
+  const byLine = !!step.byLine && canGoByLine(piece, m);
   const target = (v: unknown) => (v && typeof v === "object" ? (v as Target) : undefined);
   const arrows = (
     <>
@@ -121,7 +128,8 @@ const StepRow: React.FC<{
       <span className="caret">{open ? "▾" : "▸"}</span>
       {!open && (
         <span className="item-summary">
-          {round(at)}s · {pieces.find((q) => q.id === step.piece)?.name ?? "No piece"} · {info?.label ?? m}
+          {round(at)}s · {piece?.name ?? "No piece"} · {info?.label ?? m}
+          {byLine ? " line by line" : ""}
         </span>
       )}
     </button>
@@ -277,6 +285,19 @@ const StepRow: React.FC<{
           </label>
         )}
         {(m === "move" || m === "fall") && !step.to && <span className="hint warn">Choose where it goes.</span>}
+        {canGoByLine(piece, m) && (
+          <>
+            <label className="check" title="Each paragraph of the words in turn, as PowerPoint's By paragraph. The box stays where it is. Each line has its own time on the timeline and takes its own Resolve marker.">
+              <input type="checkbox" checked={byLine} onChange={(e) => onChange({ byLine: e.target.checked || undefined })} /> One line at a time ({wordLines(piece).length} lines)
+            </label>
+            {byLine && (
+              <label title="Changing it puts every line back at this gap, clearing lines' own times from markers or the timeline">
+                every
+                <input type="number" min={0} step={0.1} value={round(step.lineGap ?? LINE_GAP)} onChange={(e) => onGap(e.target.value === "" ? undefined : Math.max(0, Number(e.target.value)))} />s
+              </label>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
@@ -299,6 +320,12 @@ export const RebuiltForm: React.FC<FormProps & { onDeck: (f: File) => void; onEr
     const times = { ...(p.itemTimes ?? {}) };
     delete times[stepKey(s)];
     set({ steps: steps.map((x) => (x.id === s.id ? { ...x, at } : x)), itemTimes: times });
+  };
+  // A new gap between lines puts every line back on it: their own times go.
+  const setGap = (s: Step, gap: number | undefined) => {
+    const times = { ...(p.itemTimes ?? {}) };
+    for (let i = 1; i < wordLines(pieces.find((q) => q.id === s.piece)).length; i++) delete times[lineKey(s, i)];
+    set({ steps: steps.map((x) => (x.id === s.id ? { ...x, lineGap: gap, lineAts: undefined } : x)), itemTimes: Object.keys(times).length ? times : null });
   };
   const moveStep = (i: number, by: number) => {
     const next = [...steps];
@@ -352,7 +379,7 @@ export const RebuiltForm: React.FC<FormProps & { onDeck: (f: File) => void; onEr
               </div>
             )}
             <label>
-              Steps <Tip text="What each piece does, and when. A piece whose first step brings it in isn't there until then. Times can also be dragged on the timeline under the preview." />
+              Steps <Tip text="What each piece does, and when. A piece whose first step brings it in isn't there until then. Times can also be dragged on the timeline under the preview. Words with several lines can come in (or go, or be emphasised) one line at a time: tick One line at a time on the step, or split them into a piece per line in Edit layout." />
             </label>
             <div className="steps">
               {[...steps]
@@ -368,6 +395,7 @@ export const RebuiltForm: React.FC<FormProps & { onDeck: (f: File) => void; onEr
                     open={openStep === s.id}
                     onToggle={() => setOpenStep(openStep === s.id ? null : s.id)}
                     onChange={(patch) => setStep(s.id, patch)}
+                    onGap={(gap) => setGap(s, gap)}
                     onAt={(at) => setAt(s, at)}
                     onMove={(by) => moveStep(i, by)}
                     onRemove={() => set({ steps: steps.filter((x) => x.id !== s.id) })}

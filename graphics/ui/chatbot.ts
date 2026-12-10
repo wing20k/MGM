@@ -8,7 +8,7 @@
 // width × 1080), a piece's centre;
 // the app keeps fractions of the frame. Places next to a piece name it, so the plan still
 // works after the layout changes.
-import { frameWidth, MOVE_IDS, MOVES, type MoveId, type Piece, pieceText, pieceTint, type RebuiltProps, SIDES, sharedSizes, type Side, type Step, type Target, type Where, stepAt } from "../src/mgm/rebuilt";
+import { frameWidth, MOVE_IDS, MOVES, type MoveId, type Piece, pieceText, pieceTint, type RebuiltProps, SIDES, sharedSizes, type Side, type Step, type Target, type Where, stepAt, canGoByLine, LINE_GAP, stepLines, wordLines } from "../src/mgm/rebuilt";
 import { activeColours, bgImageUrl, colourById, darkInk, inkOf, wrapText } from "../src/mgm/shared";
 import { paletteById, normaliseHex } from "../src/mgm/colours";
 import { SHAPE_LABEL, shapePath, wordsInset } from "../src/mgm/shapes";
@@ -64,6 +64,10 @@ const stepsInWords = (p: RebuiltProps) => {
       if (s.from) out[inPlace ? "place" : "from"] = placeWords(s.from, pieces);
       if (s.to) out.to = placeWords(s.to as Step["from"], pieces);
       for (const k of ["path", "bounce", "turns", "scale"] as const) if (s[k] !== undefined) out[k] = s[k];
+      if (stepLines(s, pieces)) {
+        out.byLine = true;
+        if (typeof s.lineGap === "number") out.lineGap = s.lineGap;
+      }
       return out;
     });
 };
@@ -77,7 +81,7 @@ const comesInLater = (p: RebuiltProps, q: Piece) => {
 // The deck's own description, without Office's "with solid fill" and the like.
 const describe = (q: Piece) =>
   q.kind === "text"
-    ? `Words: "${(q.text ?? "").replace(/\s+/g, " ").slice(0, 120)}"${q.role === "title" ? " (the title)" : ""}`
+    ? `Words: "${(q.text ?? "").replace(/\s+/g, " ").slice(0, 120)}"${q.role === "title" ? " (the title)" : ""}${wordLines(q).length > 1 ? ` (${wordLines(q).length} lines)` : ""}`
     : q.kind === "shape"
       ? `A ${SHAPE_LABEL[q.shape ?? "rect"] ?? "shape"}${q.fill ? "" : " (outline only)"}${q.text?.trim() ? ` with the words "${q.text.replace(/\s+/g, " ").slice(0, 120)}"` : ""}`
       : (q.about ?? "").replace(/\s+with solid fill\b|\s+solid fill\b/gi, "").trim() || "A picture";
@@ -127,6 +131,8 @@ Answer with one or two sentences saying what your animation shows and why, then 
 ## The moves
 
 Every step has \`"piece"\` (a name), \`"at"\` (seconds from the start) and \`"move"\`. \`"seconds"\` (how long it takes) is optional; each move has a sensible length, and a fall's comes from how far it drops.
+
+Words with several lines (a list, say; the pieces table says how many) can come in, go or be emphasised one line at a time, as PowerPoint's By paragraph does: add \`"byLine": true\` to an entrance, an exit or an emphasis on them, and \`"lineGap"\` (seconds between one line and the next, ${LINE_GAP} if not given). \`"at"\` is when the first line starts. The words stay in their place while their lines come and go.
 
 ${moves}
 
@@ -697,6 +703,13 @@ export const readPlan = (text: string, p: RebuiltProps): ReadPlan => {
     if (turns !== null) step.turns = turns;
     const scale = num(o.scale);
     if (scale !== null) step.scale = Math.min(5, Math.max(0.1, scale));
+    if (o.byLine === true) {
+      if (canGoByLine(q, move)) step.byLine = true;
+      else out.problems.push(`${tag}: "byLine" is for an entrance, an exit or an emphasis on words with several lines.`);
+    }
+    const lineGap = num(o.lineGap);
+    if (o.lineGap !== undefined && (lineGap === null || lineGap < 0)) out.problems.push(`${tag}: "lineGap" should be a number of seconds, 0 or more.`);
+    else if (lineGap !== null && step.byLine) step.lineGap = lineGap;
     out.steps.push(step);
   }
   return out;

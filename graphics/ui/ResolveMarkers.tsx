@@ -19,7 +19,7 @@ import { inTurn, listTimes, markedAt, setMarks, short, turnGap } from "../src/mg
 import { areaStart } from "../src/mgm/layouts";
 import { formatStat, type Stat, statsEnd } from "../src/mgm/stats";
 import { MAX_PICTURES } from "../src/mgm/pictures";
-import { type RebuiltProps, type Step, stepAt, stepDuration, stepLabel } from "../src/mgm/rebuilt";
+import { lineDuration, lineTimes, type RebuiltProps, type Step, stepAt, stepDuration, stepLabel, stepLines } from "../src/mgm/rebuilt";
 import { parseTable, tablesOf, type TableProps } from "../src/mgm/table";
 import { chartLabels, type ChartProps, type ChartSpec, chartSpecs, chartsInTurn, chartTurns, parseChartSeries, rowsOneByOne } from "../src/mgm/chart";
 import { beatsOf, FromPlayhead } from "./Beats";
@@ -745,13 +745,21 @@ const ownTargets = (type: GraphicType, props: Props): Target | null => {
   if (type === "rebuilt") {
     // A marker for each moment something starts: steps that start together share one. A step
     // that starts as another ends (PowerPoint's After previous) follows it and takes none, so
-    // markers go to the clicks. Moments past the last marker keep their gaps.
+    // markers go to the clicks. Moments past the last marker keep their gaps. A step that goes
+    // line by line has a moment for each line, as PowerPoint has a click for each paragraph.
     const p = props as RebuiltProps;
     const pieces = p.pieces ?? [];
     const steps = (p.steps ?? []).filter((s) => pieces.some((q) => q.id === s.piece));
     if (!steps.length) return null;
     const NEAR = 0.02;
-    const timed = steps.map((s) => ({ s, at: stepAt(s, p.itemTimes), len: stepDuration(p, s) })).sort((a, b) => a.at - b.at);
+    const timed = steps
+      .flatMap((s) => {
+        const n = stepLines(s, pieces);
+        if (!n) return [{ s, line: -1, key: s.id, at: stepAt(s, p.itemTimes), len: stepDuration(p, s) }];
+        const len = lineDuration(p, s);
+        return lineTimes(s, p.itemTimes, n).at.map((at, line) => ({ s, line, key: `${s.id}:${line}`, at, len }));
+      })
+      .sort((a, b) => a.at - b.at);
     type Moment = { at: number; list: typeof timed; after: (typeof timed)[number] | null };
     const moments: Moment[] = [];
     for (const x of timed) {
@@ -760,31 +768,36 @@ const ownTargets = (type: GraphicType, props: Props): Target | null => {
       else moments.push({ at: x.at, list: [x], after: timed.find((y) => y.at < x.at - NEAR && Math.abs(y.at + y.len - x.at) <= NEAR) ?? null });
     }
     const leads = moments.filter((m) => !m.after);
-    const name = (m: Moment) => short(m.list.map((x) => stepLabel(x.s, pieces)).join(", "), 50);
+    const name = (m: Moment) => short(m.list.map((x) => stepLabel(x.s, pieces, x.line < 0 ? undefined : x.line)).join(", "), 50);
     return {
       hint: "each step should start (steps that start together share a marker, and a step that starts as another ends follows it)",
       per: `one for each moment a step starts (${leads.length})`,
       groups: [{ key: "main", label: "Steps" }],
       plan: ([m], out) => {
-        const moved = new Map<string, number>(); // a step's id → its new start
+        const moved = new Map<string, number>(); // a step's (or a line's) key → its new start
         let shift = 0;
         let k = 0;
         const rows: Row[] = [];
         for (const mo of moments) {
           let at: number;
           let marker: Marker | null = null;
-          if (mo.after) at = (moved.get(mo.after.s.id) ?? mo.after.at) + mo.after.len;
+          if (mo.after) at = (moved.get(mo.after.key) ?? mo.after.at) + mo.after.len;
           else {
             marker = m[k++] ?? null;
             if (marker) shift = marker.at - mo.at;
             at = Math.max(0, mo.at + shift);
           }
           at = r2(at);
-          for (const x of mo.list) moved.set(x.s.id, at);
+          for (const x of mo.list) moved.set(x.key, at);
           rows.push({ label: mo.after ? `   then ${name(mo)}` : name(mo), marker, at, follows: !!mo.after });
         }
-        const next = (p.steps ?? []).map((s: Step) => (moved.has(s.id) ? { ...s, at: moved.get(s.id)! } : s));
-        const end = Math.max(...timed.map((x) => moved.get(x.s.id)! + x.len));
+        const next = (p.steps ?? []).map((s: Step) => {
+          if (moved.has(s.id)) return { ...s, at: moved.get(s.id)! };
+          const n = stepLines(s, pieces);
+          if (!n || !moved.has(`${s.id}:0`)) return s;
+          return { ...s, at: moved.get(`${s.id}:0`)!, lineAts: Array.from({ length: n }, (_, i) => (i ? moved.get(`${s.id}:${i}`)! : null)) };
+        });
+        const end = Math.max(...timed.map((x) => moved.get(x.key)! + x.len));
         // The steps' times are their own now (Use clears the dragged ones), long enough to see the last end.
         const patch: Props = { steps: next };
         if (out) return { rows, patch: { ...patch, durationInSeconds: r2(out.at + afterOut(props)) } };

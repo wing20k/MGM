@@ -16,7 +16,7 @@ import { type PathCmd, shapePath, type ShapeId, wordsInset } from "./shapes";
 import { BrandLogoPicture } from "./brandLogoPicture";
 import { isBrandLogoSrc } from "./logos";
 import { TintFilters, tintUrl } from "./pictureLook";
-import { BrandFill, type CommonProps, cropView, EASE_IN, EASE_IN_OUT, EASE_OUT, EASE_POP, fitText, FONT_SANS, FONT_SERIF, inkOf, moves, onWhite, type Animation } from "./shared";
+import { BrandFill, type CommonProps, cropView, EASE_IN, EASE_IN_OUT, EASE_OUT, EASE_POP, fitText, FONT_SANS, FONT_SERIF, inkOf, moves, onWhite, textLines, type Animation } from "./shared";
 
 export type Crop = { t: number; r: number; b: number; l: number };
 export type Piece = {
@@ -101,6 +101,14 @@ export type Step = {
   bounce?: "none" | "small" | "big";
   turns?: number;
   scale?: number;
+  // Words with several paragraphs, one line after another (PowerPoint's By paragraph): an
+  // entrance, an exit or an emphasis on a text piece. Each line starts `lineGap` seconds after
+  // the one before, unless it has its own start: `lineAts` (by its place among the lines, the
+  // first being `at`), as the markers dialog sets them, or one dragged on the timeline
+  // (itemTimes `step:<id>:<n>`). The box stays where it is, so nothing else moves.
+  byLine?: boolean;
+  lineGap?: number;
+  lineAts?: (number | null)[];
 };
 
 export type RebuiltProps = CommonProps & {
@@ -239,11 +247,40 @@ const gravity = (a: { cx: number; cy: number }, b: { cx: number; cy: number }, p
 type Point = { cx: number; cy: number };
 /** Where a step starts and ends on the frame (1080p pixels), for the layout editor to show and drag. */
 export type StepPlaces = { before: Point & { s: number }; from: Point | null; to: Point | null };
-type Ctx = { pieces: Piece[]; steps: Step[]; times: RebuiltProps["itemTimes"]; depth: number; fw: number; probe?: { id: string; out?: StepPlaces } };
+// `line`: working out one line of a piece's words, with these steps for it alone.
+type Ctx = { pieces: Piece[]; steps: Step[]; times: RebuiltProps["itemTimes"]; depth: number; fw: number; probe?: { id: string; out?: StepPlaces }; line?: { piece: string; steps: Step[] } };
 
 export const stepKey = (s: Step) => `step:${s.id}`;
 /** A step's start: its own time from the timeline if it has one, else its `at`. */
 export const stepAt = (s: Step, times: RebuiltProps["itemTimes"]) => itemAt(times, stepKey(s), s.at);
+
+// ---- One line at a time ----
+
+/** Seconds between one line and the next, when a step goes line by line. */
+export const LINE_GAP = 1;
+/** A text piece's lines: its paragraphs that have words, by their place among all its paragraphs. */
+export const wordLines = (q: Piece | undefined) => (q?.kind === "text" ? (q.text ?? "").split("\n").flatMap((t, i) => (t.trim() ? [i] : [])) : []);
+/** Whether a step with this move can go line by line on this piece: words with two lines or more, and not a move from place to place. */
+export const canGoByLine = (q: Piece | undefined, move: MoveId) => wordLines(q).length > 1 && !!MOVES[move] && MOVES[move].kind !== "move";
+/** How many lines a step brings in (or takes out) one at a time: 0 if it moves its piece as a whole. */
+export const stepLines = (s: Step, pieces: Piece[]) => {
+  if (!s.byLine) return 0;
+  const q = pieces.find((x) => x.id === s.piece);
+  return canGoByLine(q, s.move) ? wordLines(q).length : 0;
+};
+/** A line's key on the timeline: the first line's is the step's own. */
+export const lineKey = (s: Step, i: number) => (i ? `${stepKey(s)}:${i}` : stepKey(s));
+/**
+ * When each of a step's `n` lines starts: `chain` where each would be without a time dragged
+ * on the timeline (its own from markers, else a gap after the one before), `at` with them.
+ */
+export const lineTimes = (s: Step, times: RebuiltProps["itemTimes"], n: number) => {
+  const first = stepAt(s, times);
+  const gap = typeof s.lineGap === "number" ? Math.max(0, s.lineGap) : LINE_GAP;
+  const chain: number[] = [first];
+  for (let i = 1; i < n; i++) chain.push(typeof s.lineAts?.[i] === "number" ? (s.lineAts[i] as number) : chain[i - 1] + gap);
+  return { chain, at: chain.map((t, i) => (i ? itemAt(times, lineKey(s, i), t) : t)) };
+};
 
 /** A step's length: its own, or its move's (a fall's from how far it drops). */
 const stepSeconds = (s: Step, from: State, to: { cx: number; cy: number } | null) => {
@@ -282,8 +319,10 @@ const placeOf = (piece: Piece, st: State, target: Target | undefined, at: number
 /** A piece's state at time `t` (seconds): its place, then each of its steps that has started. */
 const stateOf = (piece: Piece, t: number, ctx: Ctx): { st: State; extra: Extra } => {
   const home: State = { cx: (piece.x + piece.w / 2) * ctx.fw, cy: (piece.y + piece.h / 2) * H, s: 1, r: 0, o: 1 };
-  const mine = ctx.steps
-    .filter((s) => s.piece === piece.id && MOVES[s.move])
+  // A step that goes line by line moves its lines, not the piece (see linesOf).
+  const own = ctx.line && ctx.line.piece === piece.id && ctx.depth === 0 ? ctx.line.steps : ctx.steps.filter((s) => s.piece === piece.id && !(s.byLine && canGoByLine(piece, s.move)));
+  const mine = own
+    .filter((s) => MOVES[s.move])
     .map((s) => ({ s, at: stepAt(s, ctx.times) }))
     .sort((a, b) => a.at - b.at);
   // A piece whose first step brings it in isn't there until then.
@@ -445,10 +484,31 @@ const stateOf = (piece: Piece, t: number, ctx: Ctx): { st: State; extra: Extra }
   return { st, extra };
 };
 
-/** Every piece's state at `t`, for the template and the layout editor. */
+/** Where one of a piece's lines is, as a change from where it sits in the box (1080p pixels). */
+export type LineState = { o: number; dx: number; dy: number; s: number; sx: number; sy: number; origin: string; r: number; glow: number };
+
+/**
+ * Each of a text piece's lines at `t`, when steps take it line by line (null when none do):
+ * each line has those steps at its own times and moves as the piece would, from where it sits.
+ */
+const linesOf = (piece: Piece, t: number, ctx: Ctx): LineState[] | null => {
+  const lined = ctx.steps.filter((s) => s.piece === piece.id && s.byLine && canGoByLine(piece, s.move));
+  if (!lined.length) return null;
+  const n = wordLines(piece).length;
+  const ats = lined.map((s) => lineTimes(s, ctx.times, n).at);
+  const home = { cx: (piece.x + piece.w / 2) * ctx.fw, cy: (piece.y + piece.h / 2) * H };
+  return Array.from({ length: n }, (_, i) => {
+    // Their ids aren't any step's, so no time on the timeline applies to them: theirs is `at`.
+    const steps = lined.map((s, k): Step => ({ ...s, id: `${s.id}~line${i}`, byLine: false, at: ats[k][i] }));
+    const { st, extra } = stateOf(piece, t, { ...ctx, probe: undefined, line: { piece: piece.id, steps } });
+    return { o: st.o, dx: st.cx - home.cx, dy: st.cy - home.cy + extra.dy, s: st.s * extra.s, sx: extra.sx, sy: extra.sy, origin: extra.origin, r: st.r + extra.r, glow: extra.glow };
+  });
+};
+
+/** Every piece's state at `t`, for the template and the layout editor; `lines` when its words go line by line. */
 export const piecesAt = (p: RebuiltProps, t: number) => {
   const ctx: Ctx = { pieces: p.pieces ?? [], steps: p.steps ?? [], times: p.itemTimes, depth: 0, fw: frameWidth(p) };
-  return ctx.pieces.map((piece) => ({ piece, ...stateOf(piece, t, ctx) }));
+  return ctx.pieces.map((piece) => ({ piece, ...stateOf(piece, t, ctx), lines: linesOf(piece, t, ctx) }));
 };
 
 /** About how long a step takes, without working out where it goes (a fall as if a third of the frame). */
@@ -460,13 +520,23 @@ export const stepPlaces = (p: RebuiltProps, stepId: string): StepPlaces | null =
   const step = (p.steps ?? []).find((s) => s.id === stepId);
   const piece = (p.pieces ?? []).find((q) => q.id === step?.piece);
   if (!step || !piece) return null;
-  const ctx: Ctx = { pieces: p.pieces ?? [], steps: p.steps ?? [], times: p.itemTimes, depth: 0, fw: frameWidth(p), probe: { id: stepId } };
+  // One that goes line by line is shown as if for the whole piece (its first line's places).
+  const steps = (p.steps ?? []).map((s) => (s.id === stepId && s.byLine ? { ...s, byLine: false } : s));
+  const ctx: Ctx = { pieces: p.pieces ?? [], steps, times: p.itemTimes, depth: 0, fw: frameWidth(p), probe: { id: stepId } };
   stateOf(piece, stepAt(step, p.itemTimes), ctx);
   return ctx.probe!.out ?? null;
 };
 
-/** How long a step takes, a fall's from how far it actually drops. */
+/** How long a step takes, a fall's from how far it actually drops; one going line by line, from its first line's start to its last line's end. */
 export const stepDuration = (p: RebuiltProps, s: Step) => {
+  const n = stepLines(s, p.pieces ?? []);
+  if (!n) return lineDuration(p, s);
+  const at = lineTimes(s, p.itemTimes, n).at;
+  return Math.max(...at) - at[0] + lineDuration(p, s);
+};
+
+/** How long a step takes for one thing (a piece, or one of its lines). */
+export const lineDuration = (p: RebuiltProps, s: Step) => {
   if (typeof s.seconds === "number" || !["fall", "drop-in", "fall-out"].includes(s.move)) return stepLength(s);
   const places = stepPlaces(p, s.id);
   if (!places) return stepLength(s);
@@ -485,8 +555,74 @@ export const stepsEnd = (p: RebuiltProps) => {
   return end;
 };
 
-/** A step's name on the timeline: "apple-3: fall". */
-export const stepLabel = (s: Step, pieces: Piece[]) => `${pieces.find((q) => q.id === s.piece)?.name ?? "?"}: ${MOVES[s.move]?.label.toLowerCase() ?? s.move}`;
+/** A step's name on the timeline: "apple-3: fall"; one of its lines, "box: fade in, line 2". */
+export const stepLabel = (s: Step, pieces: Piece[], line?: number) =>
+  `${pieces.find((q) => q.id === s.piece)?.name ?? "?"}: ${MOVES[s.move]?.label.toLowerCase() ?? s.move}${line === undefined ? (stepLines(s, pieces) ? " line by line" : "") : `, line ${line + 1}`}`;
+
+/**
+ * A text piece split into one piece per line, each where its line sits and at the size the
+ * words have now (`tops`: each paragraph's top, 1080p pixels from the box's top, as the page
+ * measured them; worked out if not given). The first keeps the piece's id, so steps aimed at it
+ * still work. Its steps go to every line: a step that went line by line becomes one for each
+ * line at that line's time, and an entrance one line after another; the rest at their times.
+ */
+export const splitLines = (p: RebuiltProps, id: string, newId: () => string, tops?: number[]): Pick<RebuiltProps, "pieces" | "steps" | "itemTimes"> | null => {
+  const pieces = p.pieces ?? [];
+  const piece = pieces.find((q) => q.id === id);
+  const lines = wordLines(piece);
+  if (!piece || lines.length < 2) return null;
+  const fw = frameWidth(p);
+  const textScale = p.textScale ?? 1;
+  const w = piece.w * fw;
+  const h = piece.h * H;
+  const { paras, size } = pieceText(piece, w, h, 1, textScale, p.colour ?? "", sharedSizes(pieces, 1, textScale, p.colour ?? "", fw)(piece));
+  const lh = piece.lineHeight ?? 1.15;
+  const gap = size * (piece.paraGap ?? 0.3);
+  // Each paragraph's height as the sizing counts it: a box that high fits its words at this size, and no bigger.
+  const heights = paras.map((t) => textLines(t, w, size) * size * lh);
+  const worked: number[] = [];
+  heights.forEach((_, i) => worked.push(i ? worked[i - 1] + heights[i - 1] + gap : 0));
+  const total = worked[worked.length - 1] + heights[heights.length - 1];
+  const lift = piece.role === "title" ? (h - total) / 2 : 0;
+  const top = (i: number) => (tops && typeof tops[i] === "number" ? tops[i] : worked[i] + lift);
+  const r4 = (v: number) => Math.round(v * 10000) / 10000;
+  const taken = new Set(pieces.filter((q) => q.id !== id).map((q) => q.name));
+  const nameOf = (i: number) => {
+    let name = `${piece.name}-${i + 1}`;
+    for (let k = 2; taken.has(name); k++) name = `${piece.name}-${i + 1}-${k}`;
+    return name;
+  };
+  // They share a size, as words from one SmartArt do, so a preview's rounding can't set one apart.
+  const group = piece.group ?? `lines-${piece.id}`;
+  const made: Piece[] = lines.map((j, i) => {
+    const { role: _r, about: _a, ...rest } = piece;
+    return { ...rest, id: i ? newId() : piece.id, name: nameOf(i), text: paras[j], group, y: r4(piece.y + top(j) / H), h: r4((heights[j] + 1) / H) };
+  });
+  const times = { ...(p.itemTimes ?? {}) };
+  const steps: Step[] = [];
+  for (const s of p.steps ?? []) {
+    if (s.piece !== id) {
+      steps.push(s);
+      continue;
+    }
+    const n = stepLines(s, pieces);
+    const { byLine: _b, lineGap: _g, lineAts: _l, ...plain } = s;
+    const ats = n ? lineTimes(s, p.itemTimes, n).at : null;
+    const own = times[stepKey(s)];
+    for (let i = 1; i < n; i++) delete times[lineKey(s, i)];
+    const staggered = !n && MOVES[s.move]?.kind === "in";
+    made.forEach((q, i) => {
+      const at = ats ? ats[i] : staggered ? stepAt(s, p.itemTimes) + i * LINE_GAP : s.at;
+      const step: Step = { ...plain, id: i ? newId() : s.id, piece: q.id, at: Math.round(at * 100) / 100 };
+      steps.push(step);
+      // A time dragged on the timeline stays with a step that keeps its time; the others now have theirs in `at`.
+      if (ats || staggered) delete times[stepKey(step)];
+      else if (own && i) times[stepKey(step)] = own;
+    });
+  }
+  const at = pieces.indexOf(piece);
+  return { pieces: [...pieces.slice(0, at), ...made, ...pieces.slice(at + 1)], steps, itemTimes: Object.keys(times).length ? times : null };
+};
 
 // ---- Drawing ----
 
@@ -576,7 +712,19 @@ export const sharedSizes = (pieces: Piece[], u: number, textScale: number, colou
   return (q: Piece) => (q.group ? least.get(q.group) : undefined);
 };
 
-const PieceView: React.FC<{ piece: Piece; st: State; extra: Extra; u: number; p: RebuiltProps; fw: number; cap?: number }> = ({ piece, st, extra, u, p, fw, cap }) => {
+/** One line's own look, from where it sits among its words. */
+const lineStyle = (l: LineState | undefined, u: number, glowColour: string): React.CSSProperties => {
+  if (!l) return {};
+  const glow = l.glow > 0.01 ? `drop-shadow(0 0 ${Math.round(28 * u * l.glow)}px ${glowColour}) drop-shadow(0 0 ${Math.round(10 * u * l.glow)}px ${glowColour})` : undefined;
+  return {
+    opacity: l.o,
+    transform: `translate(${l.dx * u}px, ${l.dy * u}px) rotate(${l.r}deg) scale(${l.s * l.sx}, ${l.s * l.sy})`,
+    transformOrigin: l.origin,
+    filter: glow,
+  };
+};
+
+const PieceView: React.FC<{ piece: Piece; st: State; extra: Extra; lines?: LineState[] | null; u: number; p: RebuiltProps; fw: number; cap?: number }> = ({ piece, st, extra, lines, u, p, fw, cap }) => {
   const w = piece.w * fw * u;
   const h = piece.h * H * u;
   if (st.o <= 0.001) return null;
@@ -606,10 +754,11 @@ const PieceView: React.FC<{ piece: Piece; st: State; extra: Extra; u: number; p:
   }
   if (piece.kind === "text") {
     const { paras, size, style } = pieceText(piece, w, h, u, p.textScale, p.colour, cap);
+    const lineOf = lines ? wordLines(piece) : [];
     return (
       <div style={{ ...outer, ...style }}>
         {paras.map((t, i) => (
-          <div key={i} style={{ marginTop: i ? size * (piece.paraGap ?? 0.3) : 0 }}>{t || " "}</div>
+          <div key={i} style={{ marginTop: i ? size * (piece.paraGap ?? 0.3) : 0, ...lineStyle(lines?.[lineOf.indexOf(i)], u, glowColour) }}>{t || " "}</div>
         ))}
       </div>
     );
@@ -642,14 +791,21 @@ export const Rebuilt: React.FC<RebuiltProps> = (p) => {
   const fw = frameWidth(p);
   const capOf = sharedSizes(pieces, u, p.textScale, p.colour, fw);
   useBeats([
-    ...steps.map((s): Beat => {
+    ...steps.flatMap((s): Beat[] => {
+      const n = stepLines(s, pieces);
+      if (n) {
+        // One for each line, so each can be dragged.
+        const len = lineDuration(p, s);
+        const { chain, at } = lineTimes(s, p.itemTimes, n);
+        return at.map((a, i) => ({ at: a, naturalAt: i ? chain[i] : s.at, ...(len > 0 ? { doneAt: a + len } : {}), label: short(stepLabel(s, pieces, i), 36), kind: "item", key: lineKey(s, i) }));
+      }
       const at = stepAt(s, p.itemTimes);
       const len = stepDuration(p, s);
-      return { at, naturalAt: s.at, ...(len > 0 ? { doneAt: at + len } : {}), label: short(stepLabel(s, pieces), 36), kind: "item", key: stepKey(s) };
+      return [{ at, naturalAt: s.at, ...(len > 0 ? { doneAt: at + len } : {}), label: short(stepLabel(s, pieces), 36), kind: "item", key: stepKey(s) }];
     }),
     ...outBeat(durationInFrames, fps, p.animation),
   ]);
-  const drawn = piecesAt({ ...p, steps }, t).map(({ piece, st, extra }) => <PieceView key={piece.id} piece={piece} st={st} extra={extra} u={u} p={p} fw={fw} cap={capOf(piece)} />);
+  const drawn = piecesAt({ ...p, steps }, t).map(({ piece, st, extra, lines }) => <PieceView key={piece.id} piece={piece} st={st} extra={extra} lines={lines} u={u} p={p} fw={fw} cap={capOf(piece)} />);
   if (p.layout === "panel") {
     // The panel slides in and out with everything on it, as the Side panel does; moves stay
     // inside its sides.

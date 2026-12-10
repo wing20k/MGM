@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Slide Rebuilder: one line at a time.** Words that look like a list but are one text box in PowerPoint can come in (or go, or be emphasised) a line at a time: tick **One line at a time** on the step. The words stay where they are, and each line has its own time on the timeline and takes its own Resolve marker
+- **Slide Rebuilder: Split into lines** in Edit layout makes a piece of each line, where it sits and at the same size, for lines that each do something different
+
 ## 4.1.1
 
 ### Fixed

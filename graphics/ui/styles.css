@@ -238,12 +238,13 @@ button.danger:hover:not(:disabled) { filter: brightness(1.08); }
 
 /* The form's Content, Timing and Extras tabs. The tab bar stays in view, under the Stage card, while a tab scrolls. */
 .form-tabs { flex: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-.tab-bar { position: sticky; top: var(--stage-h, 0px); z-index: 4; display: flex; background: var(--panel-2); border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; }
-.tab-bar button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px 9px; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; font-size: 13px; font-weight: 650; color: var(--muted); }
-.tab-bar button:first-child { border-top-left-radius: 8px; }
-.tab-bar button:last-child { border-top-right-radius: 8px; }
-.tab-bar button:hover { background: #2d323d; color: var(--text); }
-.tab-bar button.on { color: var(--text); border-bottom-color: var(--accent); }
+/* Folder tabs, so they stand out from the settings' own buttons (10 Dec 2026): a darker strip, bigger and brighter
+   labels, and the open tab joined to its page with the accent along its top. */
+.tab-bar { position: sticky; top: var(--stage-h, 0px); z-index: 4; display: flex; gap: 4px; padding: 6px 6px 0; background: #14161b; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0; }
+.tab-bar button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px 10px; margin-bottom: -1px; background: #23272f; border: 1px solid transparent; border-top: 3px solid transparent; border-bottom: none; border-radius: 7px 7px 0 0; font-size: 14px; font-weight: 700; letter-spacing: 0.01em; color: #c4c9d4; }
+.tab-bar button:hover { background: #2e333d; color: #fff; }
+.tab-bar button.on { background: var(--panel); color: #fff; border-color: var(--line); border-top-color: var(--accent); }
+.tab-bar button.on .tab-note { color: #c4c9d4; }
 .tab-note { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 400; }
 .tab-note .dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.3); }
 .tab-body { padding: 10px 14px 14px; }

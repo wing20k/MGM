@@ -5,6 +5,7 @@
 ### Added
 - **Slide Rebuilder: one line at a time.** Words that look like a list but are one text box in PowerPoint can come in (or go, or be emphasised) a line at a time: tick **One line at a time** on the step. The words stay where they are, and each line has its own time on the timeline and takes its own Resolve marker
 - **Slide Rebuilder: Split into lines** in Edit layout makes a piece of each line, where it sits and at the same size, for lines that each do something different
+- **The Content, Timing and Extras tabs** stand out more: folder tabs on a darker strip, with bigger labels and the open one joined to its page
 
 ### Fixed
 - **Text**: long questions, key terms and answers wrap across the width there is, at the size they're drawn, instead of sitting in a narrow column in the middle. A smaller **Text size** makes the lines longer

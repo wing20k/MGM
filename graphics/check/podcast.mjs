@@ -1,8 +1,8 @@
 // npm run check:podcast (18 Dec 2026): a podcast video made from start to finish, as the app makes one. A made-up
 // 20-second episode (a tone with gaps, written here as a WAV) and a short SRT, with two quotes, a guest card and three
 // chapters, through the real renderer and ffmpeg. Checks the video (H.264 and AAC, the right length), the files
-// beside it, that a second export is _v02 and leaves _v01 alone (and reuses the drawn parts), and that the
-// background loops without a seam (its first frame is its frame after the last). Needs Chrome and ffmpeg.
+// beside it, that a second export is _v02 and leaves _v01 alone (and reuses the drawn parts), and that every
+// background motion loops without a seam. Needs Chrome and ffmpeg.
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -14,7 +14,7 @@ import express from "express";
 import { findFfprobe, launchChrome, renderStillFrame } from "../lib/renderer.mjs";
 import { buildPodcast, ffmpegCanAssemble } from "../lib/podcast.mjs";
 import { parseSrt } from "../src/mgm/srt.mjs";
-import { LOOP_SECONDS } from "../src/mgm/podcastPlan.mjs";
+import { LOOP_SECONDS, PODCAST_MOTIONS as MOTIONS } from "../src/mgm/podcastPlan.mjs";
 import { decodePng } from "./png.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -121,29 +121,42 @@ try {
   assert.ok(secondSeconds < firstSeconds, "the second export reuses the drawn parts");
   ok(`a second export is _v02 and leaves _v01 alone (${secondSeconds.toFixed(0)} s, reusing the drawn parts)`);
 
-  // The loop: the background's last frame must be one small step before its first (as the frame after it is the first
-  // again), while half way through it has moved well away.
+  // The loop, for every background motion: from the last frame back to the first must be no bigger a step than one
+  // frame to the next anywhere else, while a third of the way through it has moved away. MGM_PODCAST_STILLS=<folder>
+  // keeps the frames, to look at.
+  const keep = process.env.MGM_PODCAST_STILLS;
+  if (keep) await fsp.mkdir(keep, { recursive: true });
   const browser = await launchChrome();
   try {
-    const shot = async (frame, durationInSeconds) => {
-      const file = path.join(work, `bg-${frame}-${durationInSeconds}.png`);
-      await renderStillFrame({ renderUrl, type: "podcastBackground", props: { colour: "midnight", durationInSeconds, assetBase: origin}, frame, output: file, browser });
+    const shot = async (motion, frame) => {
+      const file = path.join(keep || work, `bg-${motion}-${frame}.png`);
+      await renderStillFrame({ renderUrl, type: "podcastBackground", props: { colour: "midnight", motion, durationInSeconds: LOOP_SECONDS, assetBase: origin }, frame, output: file, browser });
       return decodePng(fs.readFileSync(file)).data;
     };
-    const L = LOOP_SECONDS * 30;
-    const a = await shot(0, LOOP_SECONDS);
-    const last = await shot(L - 1, LOOP_SECONDS);
-    const mid = await shot(L / 2, LOOP_SECONDS);
     const diff = (x, y) => {
       let d = 0;
       for (let i = 0; i < x.length; i += 4) d += Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]);
       return d / (x.length / 4);
     };
-    const seam = diff(a, last);
-    const half = diff(a, mid);
-    assert.ok(seam < 0.5, `the last frame is ${seam.toFixed(2)} levels from the first a pixel`);
-    assert.ok(half > seam * 3, "the background moves");
-    ok(`the background loops without a seam (last frame to first: ${seam.toFixed(2)} levels a pixel; half way: ${half.toFixed(2)})`);
+    const L = LOOP_SECONDS * 30;
+    for (const { id } of MOTIONS) {
+      const first = await shot(id, 0);
+      const last = await shot(id, L - 1);
+      // A third of the way: a motion that goes round twice a loop is back where it started half way.
+      const mid = await shot(id, Math.round(L / 3));
+      const next = await shot(id, Math.round(L / 3) + 1);
+      const seam = diff(last, first);
+      const step = diff(mid, next);
+      const half = diff(first, mid);
+      if (id === "none") {
+        assert.ok(seam === 0 && half === 0, "Still doesn't move");
+        ok("Still: doesn't move");
+        continue;
+      }
+      assert.ok(seam <= step * 1.5 + 0.05, `${id}: last frame to first is ${seam.toFixed(2)} levels a pixel, one frame to the next ${step.toFixed(2)}`);
+      assert.ok(half > 0.05 && step > 0, `${id}: the background moves`);
+      ok(`${id}: loops without a seam (last frame to first ${seam.toFixed(2)} levels a pixel, a frame's step ${step.toFixed(2)}, a third of the way ${half.toFixed(2)})`);
+    }
   } finally {
     await browser.close();
   }

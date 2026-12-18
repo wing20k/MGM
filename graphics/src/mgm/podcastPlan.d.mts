@@ -12,6 +12,7 @@ export type PodcastProject = {
   artwork: string;
   colour: string;
   backgroundStyle: string;
+  motion: string;
   textScale: number;
   intro: { seconds: number; title: string };
   end: { seconds: number; headline: string; url: string; qr: boolean };
@@ -22,6 +23,7 @@ export type PodcastProject = {
 export type PodcastPart = { key: string; role: "background" | "intro" | "corner" | "quote" | "guest" | "chapter" | "end"; item?: string; type: string; props: Record<string, any>; start: number; frames: number; overlay: boolean };
 export type PodcastPlan = { fps: number; total: number; introFrames: number; audioStart: number; endStart: number; parts: PodcastPart[]; warnings: string[] };
 export declare const PODCAST_DEFAULTS: PodcastProject;
+export declare const PODCAST_MOTIONS: { id: string; label: string }[];
 export declare const LOOP_SECONDS: number;
 export declare const GAP_SECONDS: number;
 export declare const fullProject: (p?: Partial<PodcastProject>) => PodcastProject;

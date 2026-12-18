@@ -1078,3 +1078,6 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .podcast-artwork { display: flex; align-items: center; gap: 8px; }
 .podcast-artwork img { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; }
 .podcast-export { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
+.podcast-field { display: flex; align-items: center; gap: 8px; }
+.podcast-field > span { flex: none; font-size: 12px; color: var(--muted); }
+.podcast-field > select { flex: 1; min-width: 0; }

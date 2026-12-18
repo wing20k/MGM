@@ -7,52 +7,28 @@ import qrcode from "qrcode-generator";
 import { useBrand } from "../brand";
 import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
 import { brandLogoSrc, brandLogoView } from "./logos";
+import { BackgroundMotion } from "./podcastMotion";
 import { BrandFill, type CommonProps, cropView, EASE_IN_OUT, FONT_SANS, inkA, inkOf, onWhite, ramp } from "./shared";
 
-export type PodcastLook = CommonProps & { artwork?: string };
+export type PodcastLook = CommonProps & { artwork?: string; motion?: string };
 export type PodcastIntroProps = PodcastLook & { title?: string; cornerOnly?: boolean; backdrop?: boolean }; // backdrop: on the background (the thumbnail)
 export type PodcastEndProps = PodcastLook & { headline?: string; url?: string; qr?: boolean };
 
-const TAU = Math.PI * 2;
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const asset = (base: string, url: string) => (/^(https?:|data:)/.test(url) ? url : `${base}${url}`);
 
 /**
- * The brand background with three soft shapes drifting slowly. Every motion repeats a whole number of times in the
- * graphic's length, so its last frame leads straight back to its first and it loops without a seam.
+ * The brand background, with something moving on it (`motion`, podcastMotion.tsx). Every motion repeats a whole
+ * number of times in the graphic's length, so its last frame leads straight back to its first and it loops without
+ * a seam.
  */
 export const PodcastBackground: React.FC<PodcastLook> = (p) => {
   const frame = useCurrentFrame();
   const { width, height, durationInFrames } = useVideoConfig();
-  const u = width / 1920;
-  const t = frame / durationInFrames; // 0 → 1 over the loop
-  const blobs = [
-    { cx: 0.22, cy: 0.3, ax: 0.08, ay: 0.06, kx: 1, ky: 1, ph: 0, size: 1100, a: 0.07 },
-    { cx: 0.78, cy: 0.72, ax: 0.07, ay: 0.08, kx: 1, ky: 2, ph: 0.35, size: 1300, a: 0.06 },
-    { cx: 0.6, cy: 0.18, ax: 0.1, ay: 0.05, kx: 2, ky: 1, ph: 0.7, size: 800, a: 0.05 },
-  ];
   return (
     <AbsoluteFill>
       <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={false} />
-      {blobs.map((b, i) => {
-        const x = (b.cx + b.ax * Math.cos(TAU * (t * b.kx + b.ph))) * width;
-        const y = (b.cy + b.ay * Math.sin(TAU * (t * b.ky + b.ph))) * height;
-        const s = b.size * u * (1 + 0.06 * Math.sin(TAU * (t + b.ph)));
-        return (
-          <div
-            key={i}
-            style={{
-              position: "absolute",
-              left: x - s / 2,
-              top: y - s / 2,
-              width: s,
-              height: s,
-              borderRadius: "50%",
-              background: `radial-gradient(circle, ${inkA(p.colour, b.a)} 0%, ${inkA(p.colour, 0)} 70%)`,
-            }}
-          />
-        );
-      })}
+      <BackgroundMotion motion={p.motion} colour={p.colour} t={frame / durationInFrames} width={width} height={height} u={width / 1920} />
     </AbsoluteFill>
   );
 };

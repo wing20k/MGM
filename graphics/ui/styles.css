@@ -927,6 +927,7 @@ button.from-resolve { margin-top: 10px; }
 .step-row.folded .step-toggle { flex: 1; }
 
 /* Slide Rebuilder: the chatbot round trip. */
+.modal-body.chatbot > * { flex: none; } /* so the answer box keeps its height when the results show */
 .modal-body.chatbot textarea { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .chatbot-picture { width: min(480px, 100%); border-radius: 4px; border: 1px solid var(--line); }
 .chatbot-read { border: 1px solid var(--line); border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
@@ -1081,3 +1082,11 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .podcast-field { display: flex; align-items: center; gap: 8px; }
 .podcast-field > span { flex: none; font-size: 12px; color: var(--muted); }
 .podcast-field > select { flex: 1; min-width: 0; }
+/* Podcast: Suggest with a chatbot. */
+.podcast-cards-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.podcast-suggestions { display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px; }
+.podcast-suggestion { display: grid; grid-template-columns: auto 52px 84px 1fr; gap: 8px; align-items: baseline; padding: 4px 6px; border-left: 3px solid var(--line); border-radius: 3px; font-size: 13px; }
+.podcast-suggestion.kind-quote { border-left-color: var(--accent); }
+.podcast-suggestion.kind-guest { border-left-color: #d08c3c; }
+.podcast-suggestion.kind-chapter { border-left-color: #8a7bd6; }
+.podcast-suggestion-kind { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }

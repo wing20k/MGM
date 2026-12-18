@@ -1085,6 +1085,7 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .podcast-export { display: flex; flex-direction: column; gap: 6px; }
 .podcast-export .primary { margin-top: 4px; }
 .podcast-export p { margin: 0; }
+.podcast-picks { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .podcast-folder { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .podcast-folder .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .podcast-jobs { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

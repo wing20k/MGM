@@ -867,6 +867,9 @@ const ExportBox: React.FC<{
     const r = await api<{ folder: string | null }>("/api/choose-folder", { current: folder, prompt: "Save the podcast videos in:" });
     if (r.folder) setFolder(r.folder);
   };
+  // Quick picks: tick only these and untick the rest.
+  const allKeys = ["video", ...p.shorts.map((x) => x.id), "reel"];
+  const only = (keep: string[]) => setSkip(new Set(allKeys.filter((k) => !keep.includes(k))));
   const shorts = p.shorts.filter((x) => !skip.has(x.id));
   const video = !skip.has("video");
   const reelQuoteCount = reelQuotes(p).length;
@@ -900,6 +903,21 @@ const ExportBox: React.FC<{
         <span className="hint" title={folder}>
           {folder ? folder.split("/").filter(Boolean).slice(-2).join("/") : "No folder chosen"}
         </span>
+      </div>
+      <div className="podcast-picks">
+        <span className="hint">Tick:</span>
+        <button className="link" onClick={() => only(allKeys)}>All</button>
+        <button className="link" onClick={() => only([])}>None</button>
+        <span className="hint">· Only:</span>
+        <button className="link" onClick={() => only(["video"])}>Video</button>
+        {p.shorts.length > 0 && (
+          <button className="link" onClick={() => only(p.shorts.map((x) => x.id))}>
+            {p.shorts.length > 1 ? "Shorts" : "Short"}
+          </button>
+        )}
+        {reelQuoteCount > 0 && (
+          <button className="link" onClick={() => only(["reel"])}>Reel</button>
+        )}
       </div>
       <label className="check">
         <input type="checkbox" checked={video} onChange={(e) => tick("video", e.target.checked)} /> The video (MP4, 1080p)

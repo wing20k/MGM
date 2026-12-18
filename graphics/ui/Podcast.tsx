@@ -531,7 +531,15 @@ const Editor: React.FC<{
             item={it}
             open={openItem === it.id}
             shown={shown.has(it.id)}
-            onToggle={() => setOpenItem(openItem === it.id ? null : it.id)}
+            onToggle={() => {
+              if (openItem === it.id) return setOpenItem(null);
+              setOpenItem(it.id);
+              // The preview goes to the card, a second in (once it's come in), or to where it's said if it has no room.
+              const part = plan.parts.find((x) => x.item === it.id);
+              setShortOpen(null);
+              setPlaying(false);
+              seek(part ? part.start + Math.min(fps, Math.floor(part.frames / 2)) : plan.audioStart + it.at * fps);
+            }}
             onPatch={(patch) => patchItem(it.id, patch)}
             onRemove={() => removeItem(it.id)}
             onPlay={() => playFrom(Math.max(0, it.at - 1))}
@@ -611,7 +619,7 @@ const ItemCard: React.FC<{
   return (
     <div className={`podcast-item ${item.kind}${shown ? "" : " not-shown"}`}>
       <div className="podcast-item-head">
-        <button className="linkish" onClick={onToggle} title={open ? "Close" : "Edit"}>
+        <button className="linkish" onClick={onToggle} title={open ? "Close" : "Edit it, and show it in the preview"}>
           <strong>{KIND_LABEL[item.kind]}</strong> · {timeLabel(item.at, true)} · {String(summary || "(empty)").slice(0, 60)}
         </button>
         <button className="remove" title="Remove this card" onClick={onRemove}>

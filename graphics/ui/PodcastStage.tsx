@@ -4,7 +4,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { FrameProvider } from "../src/engine";
 import { meterBars, meterPlace, METER } from "../src/mgm/meter.mjs";
-import { isPodcastPart, PODCAST_PARTS, PodcastShort } from "../src/mgm/podcast";
+import { CaptionText, isPodcastPart, PODCAST_PARTS, PodcastShort } from "../src/mgm/podcast";
+import { captionAt, captionPlace, type PodcastCaption } from "../src/mgm/podcastCaptions.mjs";
 import { SHORT, type ShortProps } from "../src/mgm/podcastShort.mjs";
 import type { PodcastPart, PodcastPlan } from "../src/mgm/podcastPlan.mjs";
 import { GRAPHICS, type GraphicType, upgradeProps } from "../src/mgm/registry";
@@ -37,7 +38,15 @@ export const partsAt = (plan: PodcastPlan, frame: number) => {
   return out.sort((a, b) => order.indexOf(a.part.role) - order.indexOf(b.part.role));
 };
 
-export const PodcastStage: React.FC<{ plan: PodcastPlan; frame: number; levels: number[] | null; colour: string; meter: boolean }> = ({ plan, frame, levels, colour, meter }) => {
+export const PodcastStage: React.FC<{
+  plan: PodcastPlan;
+  frame: number;
+  levels: number[] | null;
+  colour: string;
+  meter: boolean;
+  captions?: PodcastCaption[] | null;
+  textScale?: number;
+}> = ({ plan, frame, levels, colour, meter, captions = null, textScale = 1 }) => {
   const box = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.4);
   useEffect(() => {
@@ -53,6 +62,8 @@ export const PodcastStage: React.FC<{ plan: PodcastPlan; frame: number; levels: 
   const place = meterPlace();
   const endShown = frame >= plan.endStart;
   const ink = inkOf(colour);
+  const caption = captions ? captions[captionAt(captions, frame / plan.fps)] : undefined;
+  const strip = captionPlace(meter);
   return (
     <div ref={box} className="podcast-stage" style={{ aspectRatio: "16 / 9" }}>
       <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transform: `scale(${scale})`, transformOrigin: "0 0", overflow: "hidden" }}>
@@ -64,6 +75,11 @@ export const PodcastStage: React.FC<{ plan: PodcastPlan; frame: number; levels: 
                 {bars.map((b, i) => (
                   <div key={i} style={{ position: "absolute", left: b.x, top: b.y, width: b.w, height: b.h, background: ink }} />
                 ))}
+              </div>
+            )}
+            {part.role === "background" && caption && (
+              <div style={{ position: "absolute", left: strip.x, top: strip.y, width: strip.width, height: strip.height }}>
+                <CaptionText text={caption.text} colour={colour} textScale={textScale} />
               </div>
             )}
           </React.Fragment>

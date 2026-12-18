@@ -14,6 +14,7 @@ import { addSuggestions } from "./podcastPrompt";
 import { PodcastStage, ShortStage } from "./PodcastStage";
 import { namesSaid, quoteText, sentencesOf, shortAround, timeLabel, wordAt } from "./podcastTranscript";
 import { SHORT, shortBounds, shortProps, type PodcastShortItem } from "../src/mgm/podcastShort.mjs";
+import { podcastCaptions } from "../src/mgm/podcastCaptions.mjs";
 
 type Listed = { id: string; name: string; updatedAt: string; audio: string; items: number };
 type Saved = "saved" | "saving" | "unsaved" | "failed";
@@ -174,6 +175,7 @@ const Editor: React.FC<{
   const names = useMemo(() => namesSaid(words), [words]);
   const duration = p.audio?.duration ?? (p.cues.length ? p.cues[p.cues.length - 1].end : 60);
   const plan = useMemo(() => planPodcast(p, { duration }), [p, duration]);
+  const captions = useMemo(() => (p.captions && words.length ? podcastCaptions(plan, words) : null), [p.captions, plan, words]);
 
   // The meter's levels, once the audio is saved with the project.
   const [levels, setLevels] = useState<number[] | null>(null);
@@ -457,6 +459,18 @@ const Editor: React.FC<{
       </section>
 
       <section className="podcast-col podcast-middle">
+        {p.shorts.length > 0 && (
+          <div className="podcast-views" role="tablist" aria-label="What the preview shows">
+            <button role="tab" aria-selected={!short} className={!short ? "on" : ""} onClick={() => setShortOpen(null)}>
+              Full video
+            </button>
+            {p.shorts.map((x, k) => (
+              <button key={x.id} role="tab" aria-selected={short?.id === x.id} className={short?.id === x.id ? "on" : ""} title={x.title || undefined} onClick={() => openShort(x)}>
+                Short {p.shorts.length > 1 ? k + 1 : ""} · {timeLabel(x.from)}
+              </button>
+            ))}
+          </div>
+        )}
         {short && shortLook ? (
           <div className="podcast-short-view">
             <ShortStage props={shortLook} frame={Math.floor((audioTime - short.from) * fps)} />
@@ -468,7 +482,7 @@ const Editor: React.FC<{
             </div>
           </div>
         ) : (
-          <PodcastStage plan={plan} frame={Math.floor(frame)} levels={levels} colour={p.colour} meter={p.meter !== "off"} />
+          <PodcastStage plan={plan} frame={Math.floor(frame)} levels={levels} colour={p.colour} meter={p.meter !== "off"} captions={captions} textScale={p.textScale} />
         )}
         {p.audio && <audio ref={audio} src={`/api/podcasts/${id}/audio?v=${encodeURIComponent(p.audio.path)}`} preload="auto" />}
         <div className="podcast-transport">
@@ -724,8 +738,20 @@ const Look: React.FC<{ p: PodcastProject; set: (patch: Partial<PodcastProject>) 
       </select>
     </label>
     <Slider label="Text size" value={p.textScale} min={0.8} max={1.6} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set({ textScale: v })} />
-    <label className="check">
-      <input type="checkbox" checked={p.meter !== "off"} onChange={(e) => set({ meter: e.target.checked ? "bars" : "off" })} /> Audio meter
+    <label className="podcast-field" title="Captions: what's said, a line or two at a time (not while a quote or guest card shows). The .srt beside the video is for YouTube's own captions.">
+      <span>Along the bottom</span>
+      <select
+        value={p.meter !== "off" ? (p.captions ? "both" : "meter") : p.captions ? "captions" : "none"}
+        onChange={(e) => {
+          const v = e.target.value;
+          set({ meter: v === "meter" || v === "both" ? "bars" : "off", captions: v === "captions" || v === "both" });
+        }}
+      >
+        <option value="meter">Audio meter</option>
+        <option value="captions">Captions</option>
+        <option value="both">Captions and audio meter</option>
+        <option value="none">Nothing</option>
+      </select>
     </label>
     <div className="podcast-artwork">
       {p.artwork ? <img src={p.artwork} alt="" /> : <span className="hint">No picture: the brand's logo is used.</span>}

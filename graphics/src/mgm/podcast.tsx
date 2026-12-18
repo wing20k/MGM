@@ -215,6 +215,37 @@ export const PodcastEnd: React.FC<PodcastEndProps> = (p) => {
   );
 };
 
+/** One caption on the long video: up to two lines, centred, sitting on the bottom of its strip (CAPTIONS). */
+export const CaptionText: React.FC<{ text: string; colour: string; textScale?: number }> = ({ text, colour, textScale = 1 }) => (
+  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+    <div
+      style={{
+        maxWidth: "100%",
+        textAlign: "center",
+        fontFamily: FONT_SANS,
+        fontWeight: 600,
+        fontSize: 46 * textScale,
+        lineHeight: 1.25,
+        color: inkOf(colour),
+        textWrap: "balance",
+        display: "-webkit-box",
+        WebkitLineClamp: 2,
+        WebkitBoxOrient: "vertical",
+        overflow: "hidden",
+      }}
+    >
+      {text}
+    </div>
+  </div>
+);
+
+/** Every caption of an episode, one a frame (frame k is caption k), drawn once for export into a clear strip. */
+export const PodcastCaptions: React.FC<{ colour: string; textScale?: number; lines?: string[] }> = ({ colour, textScale, lines = [] }) => {
+  const frame = useCurrentFrame();
+  const text = lines[frame];
+  return <AbsoluteFill>{text ? <CaptionText text={text} colour={colour} textScale={textScale} /> : null}</AbsoluteFill>;
+};
+
 export type PodcastShortProps = PodcastLook & { episode?: string; title?: string; url?: string; chunks?: CaptionChunk[]; levels?: number[] | null };
 
 /** Where things sit on a short, at 1080 × 1920: all inside what Shorts, Reels and TikTok leave clear of their own
@@ -313,6 +344,7 @@ export const PODCAST_PARTS: Record<string, { component: React.FC<any>; defaults:
     component: PodcastShort,
     defaults: { fps: 30, durationInSeconds: 30, colour: "midnight", backgroundStyle: "gradient", motion: "glow", textScale: 1, assetBase: "", artwork: "", episode: "", title: "", url: "", chunks: [], levels: null },
   },
+  podcastCaptions: { component: PodcastCaptions, defaults: { fps: 30, durationInSeconds: 1, colour: "midnight", textScale: 1, lines: [] } },
   podcastEnd: { component: PodcastEnd, defaults: { fps: 30, durationInSeconds: 15, colour: "midnight", backgroundStyle: "gradient", textScale: 1, assetBase: "", artwork: "", headline: "", url: "", qr: true } },
 };
 

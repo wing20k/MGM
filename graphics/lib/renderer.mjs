@@ -349,7 +349,7 @@ export const renderVideo = async ({
   output,
   scale = 1,
   overlay = false,
-  format = "prores", // "prores" | "mp4"
+  format = "prores", // "prores" | "mp4" | "frames" (each frame a PNG in the folder `output`, numbered from 00000.png)
   comment = "",
   signal = null,
   onProgress = () => {},
@@ -368,9 +368,10 @@ export const renderVideo = async ({
   checkCancelled();
 
   const ffmpegBin = findFfmpeg();
-  const transparent = overlay && format === "prores";
+  const toFiles = format === "frames";
+  const transparent = overlay && (format === "prores" || toFiles);
 
-  await fsp.mkdir(path.dirname(output), { recursive: true });
+  await fsp.mkdir(toFiles ? output : path.dirname(output), { recursive: true });
   const host = await acquireBrowser(browser);
   const firstWorker = await host.openWorker(renderUrl, { scale, transparent, width, height });
   let meta;
@@ -483,13 +484,16 @@ export const renderVideo = async ({
   if (comment) ffArgs.push("-metadata", `comment=${comment}`);
   ffArgs.push(output);
 
-  const ff = spawn(ffmpegBin, ffArgs, { stdio: ["pipe", "ignore", "pipe"] });
+  // Frames as files: no ffmpeg, each PNG written where it goes.
+  const ff = toFiles
+    ? { stdin: { write: () => true, end: () => {}, destroy: () => {}, once: () => {}, on: () => {} }, kill: () => {}, stderr: { on: () => {} }, once: () => {} }
+    : spawn(ffmpegBin, ffArgs, { stdio: ["pipe", "ignore", "pipe"] });
   ff.stdin.on("error", () => {});
   let ffErr = "";
   ff.stderr.on("data", (d) => (ffErr += String(d)));
 
   let ffFailed = null;
-  const ffDone = new Promise((resolve, reject) => {
+  const ffDone = toFiles ? Promise.resolve() : new Promise((resolve, reject) => {
     ff.once("error", (err) => {
       ffFailed = new Error(`ffmpeg failed to start (${err.message}). Install ffmpeg (e.g. brew install ffmpeg).`);
       reject(ffFailed);
@@ -542,6 +546,7 @@ export const renderVideo = async ({
           checkCancelled();
           const buf = ready.get(nextToWrite);
           ready.delete(nextToWrite);
+          if (toFiles) await fsp.writeFile(path.join(output, `${String(nextToWrite).padStart(5, "0")}.png`), buf);
           nextToWrite++;
           if (!ff.stdin.write(buf)) {
             await new Promise((r) => ff.stdin.once("drain", r));
@@ -589,7 +594,7 @@ export const renderVideo = async ({
       ff.stdin.destroy();
       ff.kill("SIGKILL");
     } catch {}
-    await fsp.rm(output, { force: true }).catch(() => {});
+    await fsp.rm(output, { force: true, recursive: toFiles }).catch(() => {});
     throw err;
   } finally {
     signal?.removeEventListener("abort", onAbort);

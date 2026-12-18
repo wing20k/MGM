@@ -1,0 +1,154 @@
+// npm run check:podcast (18 Dec 2026): a podcast video made from start to finish, as the app makes one. A made-up
+// 20-second episode (a tone with gaps, written here as a WAV) and a short SRT, with two quotes, a guest card and three
+// chapters, through the real renderer and ffmpeg. Checks the video (H.264 and AAC, the right length), the files
+// beside it, that a second export is _v02 and leaves _v01 alone (and reuses the drawn parts), and that the
+// background loops without a seam (its first frame is its frame after the last). Needs Chrome and ffmpeg.
+import { execFileSync } from "node:child_process";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import { findFfprobe, launchChrome, renderStillFrame } from "../lib/renderer.mjs";
+import { buildPodcast, ffmpegCanAssemble } from "../lib/podcast.mjs";
+import { parseSrt } from "../src/mgm/srt.mjs";
+import { LOOP_SECONDS } from "../src/mgm/podcastPlan.mjs";
+import { decodePng } from "./png.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const GRAPHICS = path.dirname(here);
+const work = await fsp.mkdtemp(path.join(os.tmpdir(), "mgm-podcast-check-"));
+const ok = (s) => console.log(`  ✔ ${s}`);
+
+/** A mono 16-bit WAV: a 220 Hz tone, off for the second half of every two seconds, so the meter has something to show. */
+const makeWav = (file, seconds, rate = 16000) => {
+  const n = seconds * rate;
+  const data = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) {
+    const on = Math.floor(i / rate) % 2 === 0;
+    data.writeInt16LE(on ? Math.round(12000 * Math.sin((2 * Math.PI * 220 * i) / rate)) : 0, i * 2);
+  }
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0);
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write("WAVEfmt ", 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 2, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write("data", 36);
+  h.writeUInt32LE(data.length, 40);
+  fs.writeFileSync(file, Buffer.concat([h, data]));
+};
+
+const SRT = [
+  ["00:00:00,500", "00:00:02,000", "<b>[MUSIC]</b>"],
+  ["00:00:02,500", "00:00:04,000", "<b>Welcome to the show.</b>"],
+  ["00:00:04,200", "00:00:06,000", "<b>I'm Sam Lee, a careers adviser.</b>"],
+  ["00:00:06,500", "00:00:09,000", "<b>Your first job doesn't have to be perfect.</b>"],
+  ["00:00:10,000", "00:00:13,000", "<b>Ask for help early, and ask often.</b>"],
+  ["00:00:14,000", "00:00:18,000", "<b>Thanks for listening.</b>"],
+]
+  .map(([a, b, t], i) => `${i + 1}\n${a} --> ${b}\n${t}\n`)
+  .join("\n");
+
+const can = ffmpegCanAssemble();
+if (!can.ok) {
+  console.error(can.reason);
+  process.exit(1);
+}
+
+console.log("Building the render page…");
+execFileSync("npx", ["vite", "build", "--logLevel", "error"], { cwd: GRAPHICS, stdio: "inherit" });
+const app = express();
+app.use(express.static(path.join(GRAPHICS, "dist")));
+const server = await new Promise((resolve) => {
+  const s = app.listen(0, "127.0.0.1", () => resolve(s));
+});
+const origin = `http://127.0.0.1:${server.address().port}`;
+const renderUrl = `${origin}/render.html`;
+
+try {
+  const audio = path.join(work, "episode.wav");
+  makeWav(audio, 20);
+  const out = path.join(work, "out");
+  await fsp.mkdir(out);
+  const project = {
+    name: "Check episode",
+    audio: { path: audio, name: "episode.wav", duration: 20 },
+    cues: parseSrt(SRT),
+    intro: { seconds: 4, title: "Check episode" },
+    end: { seconds: 4, headline: "Book an appointment", url: "https://example.org/book", qr: true },
+    items: [
+      { id: "g", kind: "guest", at: 4.2, name: "Sam Lee", role: "Careers adviser" },
+      { id: "c1", kind: "chapter", at: 0, title: "Welcome" },
+      { id: "q1", kind: "quote", at: 6.5, text: "Your first job doesn't have to be perfect.", attribution: "Sam Lee", seconds: 3.5 },
+      { id: "c2", kind: "chapter", at: 10, title: "Asking for help", seconds: 3 },
+      { id: "c3", kind: "chapter", at: 14, title: "Thanks", seconds: 3 },
+    ],
+  };
+  const make = () => buildPodcast({ project, renderUrl, assetBase: origin, brand: null, ink: "#FFFFFF", folder: out, name: "check episode", cacheDir: path.join(work, "cache") });
+
+  console.log("Making the video…");
+  const t0 = Date.now();
+  const first = await make();
+  const firstSeconds = (Date.now() - t0) / 1000;
+  assert.equal(path.basename(first.video), "Podcast_check-episode_v01.mp4");
+  const probe = JSON.parse(execFileSync(findFfprobe(), ["-v", "error", "-show_entries", "stream=codec_name,width,height:format=duration", "-of", "json", first.video], { encoding: "utf8" }));
+  assert.deepEqual(probe.streams.map((s) => s.codec_name).sort(), ["aac", "h264"]);
+  assert.equal(probe.streams.find((s) => s.codec_name === "h264").width, 1920);
+  assert.ok(Math.abs(Number(probe.format.duration) - 24) < 0.15, `length ${probe.format.duration}, wanted 24`);
+  ok(`H.264 and AAC, 24 s long (${firstSeconds.toFixed(0)} s to make)`);
+
+  assert.ok(fs.existsSync(first.captions) && fs.readFileSync(first.captions, "utf8").startsWith("1\n00:00:00,500 --> 00:00:02,000\n[MUSIC]\n"));
+  assert.equal(fs.readFileSync(first.chapters, "utf8"), "0:00 Welcome\n0:10 Asking for help\n0:14 Thanks\n");
+  assert.ok(decodePng(fs.readFileSync(first.thumbnail)).width === 1920);
+  ok("captions, chapters and thumbnail beside it");
+  assert.ok(first.notes.some((n) => /Sam Lee's card/.test(n)), "the guest card waits for the intro");
+  ok(`notes: ${first.notes.join(" / ")}`);
+
+  const before = fs.statSync(first.video).mtimeMs;
+  const t1 = Date.now();
+  const second = await make();
+  const secondSeconds = (Date.now() - t1) / 1000;
+  assert.equal(path.basename(second.video), "Podcast_check-episode_v02.mp4");
+  assert.equal(fs.statSync(first.video).mtimeMs, before);
+  assert.ok(secondSeconds < firstSeconds, "the second export reuses the drawn parts");
+  ok(`a second export is _v02 and leaves _v01 alone (${secondSeconds.toFixed(0)} s, reusing the drawn parts)`);
+
+  // The loop: the background's last frame must be one small step before its first (as the frame after it is the first
+  // again), while half way through it has moved well away.
+  const browser = await launchChrome();
+  try {
+    const shot = async (frame, durationInSeconds) => {
+      const file = path.join(work, `bg-${frame}-${durationInSeconds}.png`);
+      await renderStillFrame({ renderUrl, type: "podcastBackground", props: { colour: "midnight", durationInSeconds, assetBase: origin}, frame, output: file, browser });
+      return decodePng(fs.readFileSync(file)).data;
+    };
+    const L = LOOP_SECONDS * 30;
+    const a = await shot(0, LOOP_SECONDS);
+    const last = await shot(L - 1, LOOP_SECONDS);
+    const mid = await shot(L / 2, LOOP_SECONDS);
+    const diff = (x, y) => {
+      let d = 0;
+      for (let i = 0; i < x.length; i += 4) d += Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]);
+      return d / (x.length / 4);
+    };
+    const seam = diff(a, last);
+    const half = diff(a, mid);
+    assert.ok(seam < 0.5, `the last frame is ${seam.toFixed(2)} levels from the first a pixel`);
+    assert.ok(half > seam * 3, "the background moves");
+    ok(`the background loops without a seam (last frame to first: ${seam.toFixed(2)} levels a pixel; half way: ${half.toFixed(2)})`);
+  } finally {
+    await browser.close();
+  }
+  console.log("Podcast check passed.");
+} finally {
+  server.close();
+  await fsp.rm(work, { recursive: true, force: true });
+}

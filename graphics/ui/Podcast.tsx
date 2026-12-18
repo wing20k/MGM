@@ -1,0 +1,611 @@
+// The Podcast workspace (18 Dec 2026): an audio-only episode and its SRT transcript made into a branded video.
+// Read the transcript and drag across words to make a pull quote, a guest card or a chapter; the names people give
+// ("I'm Jane…") are offered for guest cards. The preview plays the episode with the video drawn over it; Export
+// queues the video (and its captions, chapters and thumbnail) in the Exports list. Everything saves as you go.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cuesToWords, parseSrt } from "../src/mgm/srt.mjs";
+import { fullProject, itemReady, itemSeconds, planPodcast, type PodcastItem, type PodcastProject } from "../src/mgm/podcastPlan.mjs";
+import { activeColours, darkInk, inkOf } from "../src/mgm/shared";
+import { api, type Config, IMAGE_ACCEPT, newId, upload } from "./api";
+import { Slider } from "./controls";
+import { PodcastStage } from "./PodcastStage";
+import { namesSaid, quoteText, sentencesOf, timeLabel, wordAt } from "./podcastTranscript";
+
+type Listed = { id: string; name: string; updatedAt: string; audio: string; items: number };
+type Saved = "saved" | "saving" | "unsaved" | "failed";
+
+const KIND_LABEL: Record<PodcastItem["kind"], string> = { quote: "Quote", guest: "Guest card", chapter: "Chapter" };
+
+/** The colour's ink as a hex, for the meter at export (as the templates work it out). */
+const inkHex = (colour: string) => {
+  const ink = inkOf(colour);
+  return /^#[0-9a-f]{6}$/i.test(ink) ? ink : /^#[0-9a-f]{6}$/i.test(darkInk()) ? darkInk() : "#FFFFFF";
+};
+
+export const PodcastWorkspace: React.FC<{ projectId: string | null; config: Config | null; colour: string; onClose: () => void; onQueued: () => void }> = ({
+  projectId,
+  config,
+  colour,
+  onClose,
+  onQueued,
+}) => {
+  const [id, setId] = useState<string | null>(projectId);
+  const [project, setProject] = useState<PodcastProject | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => setId(projectId), [projectId]);
+  useEffect(() => {
+    if (!id) return setProject(null);
+    api<PodcastProject>(`/api/podcasts/${id}`).then(
+      (p) => setProject(fullProject(p)),
+      (e) => setError((e as Error).message),
+    );
+  }, [id]);
+
+  const create = async () => {
+    const p = fullProject({ colour, name: "" });
+    const r = await api<{ id: string }>("/api/podcasts", p);
+    setId(r.id);
+  };
+
+  return (
+    <div className="podcast-workspace">
+      <div className="podcast-top">
+        <h2>Podcast video</h2>
+        {id && project && (
+          <input className="podcast-name" value={project.name} placeholder="Episode name" onChange={(e) => setProject({ ...project, name: e.target.value })} />
+        )}
+        {id && project && <button onClick={() => setId(null)}>Other episodes…</button>}
+        <span className="spacer" />
+        <button className="remove" title="Back to the graphics" onClick={onClose}>
+          ×
+        </button>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {!id && <ProjectList onOpen={setId} onNew={() => void create().catch((e) => setError(e.message))} />}
+      {id && project && <Editor key={id} id={id} project={project} setProject={setProject} config={config} onQueued={onQueued} />}
+    </div>
+  );
+};
+
+const ProjectList: React.FC<{ onOpen: (id: string) => void; onNew: () => void }> = ({ onOpen, onNew }) => {
+  const [list, setList] = useState<Listed[] | null>(null);
+  const [can, setCan] = useState<{ ok: boolean; reason?: string }>({ ok: true });
+  const load = useCallback(() => {
+    api<{ projects: Listed[]; ok: boolean; reason?: string }>("/api/podcasts").then((r) => {
+      setList(r.projects);
+      setCan(r);
+    });
+  }, []);
+  useEffect(load, [load]);
+  const remove = async (p: Listed) => {
+    if (!window.confirm(`Remove “${p.name || "Untitled episode"}” from this list? Its exported videos stay where they are.`)) return;
+    await api("/api/podcasts/remove", { id: p.id });
+    load();
+  };
+  return (
+    <div className="podcast-list panel">
+      <p>Turn an episode's audio and its SRT transcript into a branded video for YouTube: pull quotes when they're said, a guest card, chapter cards, and an end card with a QR code.</p>
+      {!can.ok && <p className="error">{can.reason}</p>}
+      <button className="primary" style={{ width: "auto" }} onClick={onNew}>
+        New podcast video
+      </button>
+      {list?.length ? (
+        <table>
+          <tbody>
+            {list.map((p) => (
+              <tr key={p.id}>
+                <td>
+                  <button className="linkish" onClick={() => onOpen(p.id)}>
+                    {p.name || "Untitled episode"}
+                  </button>
+                </td>
+                <td className="hint">{p.audio}</td>
+                <td className="hint">{p.items} cards</td>
+                <td className="hint">{p.updatedAt ? new Date(p.updatedAt).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" }) : ""}</td>
+                <td>
+                  <button className="remove" title="Remove from this list" onClick={() => void remove(p)}>
+                    ×
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : list ? (
+        <p className="hint">No podcast videos yet.</p>
+      ) : null}
+    </div>
+  );
+};
+
+const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: PodcastProject) => void; config: Config | null; onQueued: () => void }> = ({
+  id,
+  project,
+  setProject,
+  config,
+  onQueued,
+}) => {
+  const p = project;
+  const set = (patch: Partial<PodcastProject>) => setProject({ ...p, ...patch });
+  const [error, setError] = useState("");
+
+  // Saving as you go, a moment after the last change.
+  const [saved, setSaved] = useState<Saved>("saved");
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    setSaved("unsaved");
+    const t = setTimeout(() => {
+      setSaved("saving");
+      api("/api/podcasts", { ...p, id }).then(
+        () => setSaved("saved"),
+        () => setSaved("failed"),
+      );
+    }, 700);
+    return () => clearTimeout(t);
+  }, [p, id]);
+
+  // The transcript.
+  const words = useMemo(() => cuesToWords(p.cues), [p.cues]);
+  const sentences = useMemo(() => sentencesOf(words), [words]);
+  const names = useMemo(() => namesSaid(words), [words]);
+  const duration = p.audio?.duration ?? (p.cues.length ? p.cues[p.cues.length - 1].end : 60);
+  const plan = useMemo(() => planPodcast(p, { duration }), [p, duration]);
+
+  // The meter's levels, once the audio is saved with the project.
+  const [levels, setLevels] = useState<number[] | null>(null);
+  useEffect(() => {
+    setLevels(null);
+    if (!p.audio?.path || saved !== "saved") return;
+    let live = true;
+    api<{ levels: number[] }>(`/api/podcasts/${id}/levels`).then(
+      (r) => live && setLevels(r.levels),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+    // Only when the audio changes (and has been saved).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.audio?.path, saved === "saved"]);
+
+  // Playing: the clock is the page's, the audio follows it (and leads it while it plays).
+  const audio = useRef<HTMLAudioElement>(null);
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const frameRef = useRef(0);
+  frameRef.current = frame;
+  const fps = plan.fps;
+  const seek = useCallback(
+    (f: number) => {
+      const c = Math.max(0, Math.min(plan.total - 1, Math.round(f)));
+      setFrame(c);
+      const a = audio.current;
+      if (a) {
+        const t = (c - plan.audioStart) / fps;
+        if (t >= 0 && t < (a.duration || Infinity)) a.currentTime = t;
+      }
+    },
+    [plan.total, plan.audioStart, fps],
+  );
+  useEffect(() => {
+    if (!playing) {
+      audio.current?.pause();
+      return;
+    }
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const a = audio.current;
+      const f = frameRef.current;
+      const t = (f - plan.audioStart) / fps;
+      let next: number;
+      if (a && !a.paused && !a.ended) next = plan.audioStart + a.currentTime * fps;
+      else {
+        next = f + ((now - last) / 1000) * fps;
+        if (a && t >= 0 && t < (a.duration || 0) - 0.1 && a.paused) {
+          a.currentTime = t;
+          void a.play().catch(() => {});
+        }
+      }
+      last = now;
+      if (next >= plan.total - 1) {
+        setFrame(plan.total - 1);
+        setPlaying(false);
+        return;
+      }
+      setFrame(next);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, plan.audioStart, plan.total, fps]);
+  const audioTime = (frame - plan.audioStart) / fps;
+  const playFrom = (audioSeconds: number) => {
+    seek(plan.audioStart + audioSeconds * fps);
+    setPlaying(true);
+  };
+
+  // Picking words.
+  const [pick, setPick] = useState<{ a: number; b: number } | null>(null);
+  const dragging = useRef(false);
+  useEffect(() => {
+    const up = () => (dragging.current = false);
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  }, []);
+  const lo = pick ? Math.min(pick.a, pick.b) : -1;
+  const hi = pick ? Math.max(pick.a, pick.b) : -1;
+  const lastAttribution = [...p.items].reverse().find((i) => i.kind === "quote" && i.attribution)?.attribution ?? "";
+  const guestName = p.items.find((i) => i.kind === "guest")?.name ?? "";
+  const addItem = (item: Omit<PodcastItem, "id">) => {
+    const made = { ...item, id: newId() } as PodcastItem;
+    set({ items: [...p.items, made] });
+    setPick(null);
+    setOpenItem(made.id);
+  };
+  const addFromPick = (kind: PodcastItem["kind"]) => {
+    if (!pick) return;
+    const at = words[lo].at;
+    if (kind === "quote") addItem({ kind, at, text: quoteText(words, lo, hi), attribution: words[lo].speaker ?? (lastAttribution || guestName) });
+    if (kind === "guest") addItem({ kind, at, name: words[lo].speaker ?? names.find((n) => Math.abs(n.at - at) < 20)?.name ?? "", role: "" });
+    if (kind === "chapter") addItem({ kind, at, title: "", eyebrow: `Chapter ${p.items.filter((i) => i.kind === "chapter").length + 1}` });
+  };
+
+  // Following the playhead in the transcript.
+  const current = wordAt(words, audioTime);
+  const [follow, setFollow] = useState(true);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!follow || !playing || current < 0) return;
+    list.current?.querySelector(`[data-w="${current}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [follow, playing, Math.floor(current / 8)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [openItem, setOpenItem] = useState<string | null>(null);
+  const items = [...p.items].sort((a, b) => a.at - b.at);
+  const patchItem = (itemId: string, patch: Partial<PodcastItem>) => set({ items: p.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) });
+  const removeItem = (itemId: string) => set({ items: p.items.filter((i) => i.id !== itemId) });
+  const shown = new Set(plan.parts.filter((x) => x.item).map((x) => x.item));
+
+  const chooseAudio = async () => {
+    setError("");
+    try {
+      const r = await api<{ audio: PodcastProject["audio"] }>("/api/podcasts/choose-audio", { current: p.audio?.path });
+      if (r.audio) set({ audio: r.audio, name: p.name || r.audio.name.replace(/\.[a-z0-9]+$/i, "") });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const readSrt = async (file: File) => {
+    setError("");
+    const cues = parseSrt(await file.text());
+    if (!cues.length) return setError(`${file.name} has no captions in it: is it an SRT file?`);
+    set({ cues, srtName: file.name, name: p.name || file.name.replace(/\.srt$/i, "") });
+  };
+  const chooseArtwork = async (file: File) => {
+    try {
+      set({ artwork: (await upload(file)).url });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  return (
+    <div className="podcast-editor">
+      <section className="podcast-col podcast-left panel">
+        <div className="podcast-sources">
+          <div>
+            <button onClick={() => void chooseAudio()}>{p.audio ? "Change audio…" : "Choose the audio…"}</button>{" "}
+            <span className="hint">{p.audio ? `${p.audio.name} · ${timeLabel(p.audio.duration)}` : "mp3, wav, m4a, aiff or flac"}</span>
+          </div>
+          <div>
+            <label className="filebtn">
+              {p.cues.length ? "Change transcript…" : "Add the transcript (SRT)…"}
+              <input type="file" accept=".srt" hidden onChange={(e) => e.target.files?.[0] && void readSrt(e.target.files[0])} />
+            </label>{" "}
+            <span className="hint">{p.cues.length ? `${p.srtName} · ${words.length} words` : ""}</span>
+          </div>
+        </div>
+        {error && <p className="error">{error}</p>}
+        {names.length > 0 && (
+          <div className="podcast-names hint">
+            Names said:{" "}
+            {names.map((n) => (
+              <span key={n.name} className="podcast-name-chip">
+                <button className="linkish" title="Play from here" onClick={() => playFrom(Math.max(0, n.at - 2))}>
+                  {n.name} ({timeLabel(n.at)})
+                </button>{" "}
+                <button className="filebtn small" title={`A guest card for ${n.name}, where they say their name`} onClick={() => addItem({ kind: "guest", at: n.at, name: n.name, role: "" })}>
+                  + card
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {p.cues.length > 0 && (
+          // Always there, so the transcript doesn't move while words are being picked.
+          <div className={`podcast-pick${pick ? " on" : ""}`}>
+            {pick ? (
+              <>
+                <div className="podcast-pick-words">
+                  “{quoteText(words, lo, hi).slice(0, 140)}
+                  {quoteText(words, lo, hi).length > 140 ? "…" : ""}” · {timeLabel(words[lo].at)}
+                </div>
+                <button onClick={() => addFromPick("quote")}>Add as quote</button>
+                <button onClick={() => addFromPick("guest")}>Guest card here</button>
+                <button onClick={() => addFromPick("chapter")}>Chapter here</button>
+                <button className="link" onClick={() => setPick(null)}>
+                  Clear
+                </button>
+              </>
+            ) : (
+              <div className="podcast-pick-words">Drag across words to pick a quote, or where a guest card or chapter goes (shift-click to pick more). Click a time to listen.</div>
+            )}
+          </div>
+        )}
+        {p.cues.length ? (
+          <>
+            <div className="podcast-transcript-head hint">
+              <span>{sentences.length} sentences</span>
+              <label className="check">
+                <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} /> Follow
+              </label>
+            </div>
+            <div className="podcast-transcript" ref={list}>
+              {sentences.map((s) => (
+                <p key={s.from}>
+                  <button className="podcast-time linkish" onClick={() => playFrom(Math.max(0, s.at - 0.3))}>
+                    {timeLabel(s.at)}
+                  </button>
+                  {words.slice(s.from, s.to + 1).map((w, k) => {
+                    const i = s.from + k;
+                    return (
+                      <span
+                        key={i}
+                        data-w={i}
+                        className={`${i >= lo && i <= hi ? "picked" : ""}${i === current ? " now" : ""}`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          dragging.current = true;
+                          setPick(e.shiftKey && pick ? { a: pick.a, b: i } : { a: i, b: i });
+                        }}
+                        onMouseEnter={() => dragging.current && setPick((x) => (x ? { a: x.a, b: i } : x))}
+                      >
+                        {w.text}{" "}
+                      </span>
+                    );
+                  })}
+                </p>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p className="hint">Add the episode's SRT transcript to pick quotes from it.</p>
+        )}
+      </section>
+
+      <section className="podcast-col podcast-middle">
+        <PodcastStage plan={plan} frame={Math.floor(frame)} levels={levels} colour={p.colour} meter={p.meter !== "off"} />
+        {p.audio && <audio ref={audio} src={`/api/podcasts/${id}/audio?v=${encodeURIComponent(p.audio.path)}`} preload="auto" />}
+        <div className="podcast-transport">
+          <button onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button>
+          <span className="podcast-clock">
+            {timeLabel(frame / fps)} / {timeLabel(plan.total / fps)}
+          </span>
+          <input type="range" min={0} max={plan.total - 1} value={Math.floor(frame)} onChange={(e) => seek(Number(e.target.value))} />
+        </div>
+        <Strip plan={plan} frame={frame} onSeek={seek} items={p.items} onOpen={setOpenItem} />
+        {!p.audio && <p className="hint">Choose the episode's audio to hear it here; until then the preview runs for the transcript's length.</p>}
+        {plan.warnings.length > 0 && (
+          <ul className="podcast-warnings">
+            {plan.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="podcast-col podcast-right panel">
+        <h3>Cards</h3>
+        {!items.length && <p className="hint">Pick words in the transcript to add quotes, a guest card and chapters.</p>}
+        {items.map((it) => (
+          <ItemCard
+            key={it.id}
+            item={it}
+            open={openItem === it.id}
+            shown={shown.has(it.id)}
+            onToggle={() => setOpenItem(openItem === it.id ? null : it.id)}
+            onPatch={(patch) => patchItem(it.id, patch)}
+            onRemove={() => removeItem(it.id)}
+            onPlay={() => playFrom(Math.max(0, it.at - 1))}
+          />
+        ))}
+        <Look p={p} set={set} onArtwork={chooseArtwork} />
+        <ExportBox id={id} p={p} config={config} saved={saved} onQueued={onQueued} />
+      </section>
+    </div>
+  );
+};
+
+/** The video's length as a strip, with each card where it shows: click to go there. */
+const Strip: React.FC<{ plan: ReturnType<typeof planPodcast>; frame: number; items: PodcastItem[]; onSeek: (f: number) => void; onOpen: (id: string) => void }> = ({ plan, frame, items, onSeek, onOpen }) => {
+  const pct = (f: number) => `${(f / plan.total) * 100}%`;
+  return (
+    <div
+      className="podcast-strip"
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        onSeek(((e.clientX - r.left) / r.width) * plan.total);
+      }}
+    >
+      <div className="seg intro" style={{ left: 0, width: pct(plan.introFrames) }} title="Intro" />
+      <div className="seg end" style={{ left: pct(plan.endStart), width: pct(plan.total - plan.endStart) }} title="End card" />
+      {plan.parts
+        .filter((x) => x.item)
+        .map((x) => (
+          <div
+            key={x.key}
+            className={`seg ${x.role}`}
+            style={{ left: pct(x.start), width: pct(x.frames) }}
+            title={`${KIND_LABEL[x.role as PodcastItem["kind"]]}: ${(() => {
+              const it = items.find((i) => i.id === x.item);
+              return it?.text ?? it?.name ?? it?.title ?? "";
+            })()}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSeek(x.start);
+              onOpen(x.item!);
+            }}
+          />
+        ))}
+      <div className="playhead" style={{ left: pct(frame) }} />
+    </div>
+  );
+};
+
+const ItemCard: React.FC<{
+  item: PodcastItem;
+  open: boolean;
+  shown: boolean;
+  onToggle: () => void;
+  onPatch: (patch: Partial<PodcastItem>) => void;
+  onRemove: () => void;
+  onPlay: () => void;
+}> = ({ item, open, shown, onToggle, onPatch, onRemove, onPlay }) => {
+  const summary = item.kind === "quote" ? item.text : item.kind === "guest" ? `${item.name}${item.role ? `, ${item.role}` : ""}` : item.title;
+  return (
+    <div className={`podcast-item ${item.kind}${shown ? "" : " not-shown"}`}>
+      <div className="podcast-item-head">
+        <button className="linkish" onClick={onToggle} title={open ? "Close" : "Edit"}>
+          <strong>{KIND_LABEL[item.kind]}</strong> · {timeLabel(item.at, true)} · {String(summary || "(empty)").slice(0, 60)}
+        </button>
+        <button className="remove" title="Remove this card" onClick={onRemove}>
+          ×
+        </button>
+      </div>
+      {!itemReady(item) && <div className="hint warn">{item.kind === "guest" ? "Type the guest's name." : item.kind === "chapter" ? "Type the chapter's title." : "Type the quote."}</div>}
+      {open && (
+        <div className="podcast-item-body">
+          {item.kind === "quote" && (
+            <>
+              <textarea rows={4} value={item.text ?? ""} onChange={(e) => onPatch({ text: e.target.value })} />
+              <input placeholder="Who said it" value={item.attribution ?? ""} onChange={(e) => onPatch({ attribution: e.target.value })} />
+              <input placeholder="Their role (optional)" value={item.role ?? ""} onChange={(e) => onPatch({ role: e.target.value })} />
+            </>
+          )}
+          {item.kind === "guest" && (
+            <>
+              <input placeholder="Name" value={item.name ?? ""} onChange={(e) => onPatch({ name: e.target.value })} />
+              <input placeholder="Role or organisation" value={item.role ?? ""} onChange={(e) => onPatch({ role: e.target.value })} />
+            </>
+          )}
+          {item.kind === "chapter" && (
+            <>
+              <input placeholder="Chapter title" value={item.title ?? ""} onChange={(e) => onPatch({ title: e.target.value })} />
+              <input placeholder="Small line above (optional)" value={item.eyebrow ?? ""} onChange={(e) => onPatch({ eyebrow: e.target.value })} />
+            </>
+          )}
+          <div className="podcast-item-times">
+            <button className="filebtn small" title="Half a second earlier" onClick={() => onPatch({ at: Math.max(0, Math.round((item.at - 0.5) * 10) / 10) })}>
+              −0.5 s
+            </button>
+            <button className="filebtn small" title="Half a second later" onClick={() => onPatch({ at: Math.round((item.at + 0.5) * 10) / 10 })}>
+              +0.5 s
+            </button>
+            <button className="filebtn small" onClick={onPlay}>
+              Play
+            </button>
+            <Slider label="Shown for" value={itemSeconds(item)} min={3} max={20} step={0.5} fmt={(v) => `${v} s`} onChange={(v) => onPatch({ seconds: v })} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const Look: React.FC<{ p: PodcastProject; set: (patch: Partial<PodcastProject>) => void; onArtwork: (f: File) => void }> = ({ p, set, onArtwork }) => (
+  <details className="podcast-look" open>
+    <summary>Look</summary>
+    <div className="podcast-colours" role="radiogroup" aria-label="Colour">
+      {activeColours().map((c) => (
+        <button key={c.id} role="radio" aria-checked={p.colour === c.id} title={c.name} className={p.colour === c.id ? "on" : ""} style={{ background: c.hex }} onClick={() => set({ colour: c.id })} />
+      ))}
+    </div>
+    <select value={p.backgroundStyle} onChange={(e) => set({ backgroundStyle: e.target.value })}>
+      <option value="gradient">Subtle gradient</option>
+      <option value="solid">Solid colour</option>
+    </select>
+    <Slider label="Text size" value={p.textScale} min={0.8} max={1.6} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set({ textScale: v })} />
+    <label className="check">
+      <input type="checkbox" checked={p.meter !== "off"} onChange={(e) => set({ meter: e.target.checked ? "bars" : "off" })} /> Audio meter
+    </label>
+    <div className="podcast-artwork">
+      {p.artwork ? <img src={p.artwork} alt="" /> : <span className="hint">No picture: the brand's logo is used.</span>}
+      <label className="filebtn small">
+        {p.artwork ? "Change picture…" : "Episode picture…"}
+        <input type="file" accept={IMAGE_ACCEPT} hidden onChange={(e) => e.target.files?.[0] && onArtwork(e.target.files[0])} />
+      </label>
+      {p.artwork && (
+        <button className="link" onClick={() => set({ artwork: "" })}>
+          Remove
+        </button>
+      )}
+    </div>
+    <h4>Intro</h4>
+    <input placeholder="Title under the picture (the episode name if empty)" value={p.intro.title} onChange={(e) => set({ intro: { ...p.intro, title: e.target.value } })} />
+    <Slider label="Intro" value={p.intro.seconds} min={3} max={12} step={0.5} fmt={(v) => `${v} s`} onChange={(v) => set({ intro: { ...p.intro, seconds: v } })} />
+    <h4>End card</h4>
+    <input placeholder="What to do next, e.g. Book a careers appointment" value={p.end.headline} onChange={(e) => set({ end: { ...p.end, headline: e.target.value } })} />
+    <input placeholder="Web address" value={p.end.url} onChange={(e) => set({ end: { ...p.end, url: e.target.value } })} />
+    <label className="check">
+      <input type="checkbox" checked={p.end.qr} onChange={(e) => set({ end: { ...p.end, qr: e.target.checked } })} /> QR code for the address
+    </label>
+    <Slider label="End card" value={p.end.seconds} min={5} max={30} step={1} fmt={(v) => `${v} s`} onChange={(v) => set({ end: { ...p.end, seconds: v } })} />
+  </details>
+);
+
+const ExportBox: React.FC<{ id: string; p: PodcastProject; config: Config | null; saved: Saved; onQueued: () => void }> = ({ id, p, config, saved, onQueued }) => {
+  const [folder, setFolder] = useState(config?.defaultExportFolder ?? config?.recentFolders?.[0] ?? "");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const choose = async () => {
+    const r = await api<{ folder: string | null }>("/api/choose-folder", { current: folder, prompt: "Save the podcast video in:" });
+    if (r.folder) setFolder(r.folder);
+  };
+  const go = async () => {
+    setBusy(true);
+    setError("");
+    setNote("");
+    try {
+      await api("/api/podcasts", { ...p, id });
+      await api("/api/podcasts/export", { projectId: id, folder, name: p.name, ink: inkHex(p.colour) });
+      setNote("Exporting: it's in the Exports list. The captions (.srt), chapters and thumbnail go beside the video.");
+      onQueued();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="podcast-export">
+      <h3>Export</h3>
+      <div className="podcast-folder">
+        <button onClick={() => void choose()}>Folder…</button> <span className="hint">{folder || "No folder chosen"}</span>
+      </div>
+      <button className="primary" disabled={busy || !p.audio || !folder} onClick={() => void go()}>
+        Export video (MP4, 1080p)
+      </button>
+      <p className="hint">
+        {saved === "failed" ? "Couldn't save the project: check the app is still running." : saved === "saved" ? "Saved." : "Saving…"}
+        {!p.audio && " Choose the episode's audio to export."}
+      </p>
+      {note && <p className="hint">{note}</p>}
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+};

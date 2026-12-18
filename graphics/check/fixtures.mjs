@@ -875,6 +875,16 @@ FIXTURES.push(
   { ...text("block", { backdrop: "brand", colour: "white", tag: "New", bar: "research across the university" }), name: "text-block-brand-white" },
 );
 
+// The podcast video's own parts (18 Dec 2026): the background loop, the intro with an episode picture and with
+// the brand's logo, and the end card with and without its QR code.
+FIXTURES.push(
+  { name: "podcast-background", type: "podcastBackground", props: { colour: "midnight", durationInSeconds: 20 } },
+  { name: "podcast-intro-picture", type: "podcastIntro", props: { colour: "ocean", durationInSeconds: 6, artwork: P("square"), title: "Episode one: getting started", textScale: 1.15 } },
+  { name: "podcast-intro-logo", type: "podcastIntro", props: { __brand: LOGO_BRAND, colour: "white", durationInSeconds: 6, title: "Episode one" } },
+  { name: "podcast-end-qr", type: "podcastEnd", props: { colour: "midnight", durationInSeconds: 10, artwork: P("square"), headline: "Book an appointment", url: "https://example.org/book", qr: true, textScale: 1.15 } },
+  { name: "podcast-end-words", type: "podcastEnd", props: { colour: "sand", durationInSeconds: 10, headline: "Find out more", url: "https://example.org", qr: false } },
+);
+
 // Show me's examples (16 Nov 2026), so a change that breaks one shows here: example-<type>-<n>, from 1 (0 is the
 // graphic's own `example`, which the fixtures above cover).
 for (const [type, list] of Object.entries(MORE_EXAMPLES)) list.forEach((ex, i) => FIXTURES.push({ name: `example-${type}-${i + 1}`, type, props: ex.props }));

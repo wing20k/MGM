@@ -13,6 +13,7 @@ Runs locally on each editor's Mac (Express server + React preview + Headless Chr
 - `graphics/lib/renderer.mjs` — Pure-Node CDP client (Node 22 native WebSocket) spawning parallel headless Chrome workers and piping ordered PNG frames into `ffmpeg` (ProRes 4444, ProRes 422 HQ, H.264 MP4, PNG stills).
 - `graphics/lib/premiere.mjs` + `graphics/premiere/` — Premiere Pro: the queue its panel checks in to (`/api/premiere/*`), and the UXP panel itself (installed with Adobe's installer from Settings; runs in the background, imports and places exports). Premiere can't be scripted from outside, so the panel asks and the app never calls Premiere. A test install with a `dev` file beside `main.js` takes `panel.js` from `http://127.0.0.1:3297`.
 - `graphics/lib/brandStore.mjs` — Local & Team Folder Brand Profile CRUD and `.mgmbrand.zip` export/import.
+- `graphics/lib/podcast.mjs` + `graphics/src/mgm/podcastPlan.mjs`, `srt.mjs`, `meter.mjs`, `podcast.tsx` + `graphics/ui/Podcast.tsx` — Podcast videos: an episode's audio and SRT transcript made into a long branded MP4. Never drawn frame by frame: Chrome draws the parts once (background loop, intro, each card as a ProRes 4444 clip, end card; kept in `podcast-cache`), then one ffmpeg run loops the background, lays the parts over it and adds the audio and the meter (painted in Node from per-frame levels). The `.srt`, YouTube chapters and a thumbnail go beside the video. The parts in `podcast.tsx` are kept out of `GRAPHICS` (render-entry looks them up too); the cards are the ordinary Quote, Lower third and Text graphics. `npm run check:podcast` makes one from start to finish.
 - `graphics/lib/platform/mac.mjs` — Isolated macOS OS helpers (folder picker, reveal in Finder, app window launch).
 - `graphics/ui/` — Editor UI (`App.tsx`, `SettingsModal.tsx`, `ContentForm.tsx`, `Preview.tsx`, `Exports.tsx`, `Header.tsx`, etc.).
 - `install/install.command` — macOS installer creating `~/Applications/Motion Graphics Maker`.
@@ -26,6 +27,8 @@ Runs locally on each editor's Mac (Express server + React preview + Headless Chr
 - **Type check:** `cd graphics && npx tsc --noEmit -p .`
 - **Unit tests:** `npm test` (runs `graphics/test/*.test.ts` and `.mjs` via esbuild + Node test runner)
 - **Visual regression check:** `npm run check` (renders fixtures via Headless Chrome and compares before/after in `output/check/report.html`)
+- **Podcast video check:** `npm run check:podcast` (a made-up episode through the real renderer and ffmpeg: codecs, length, files beside it, `_v02`, seamless loop)
+- **Bundled ffmpeg:** `npm run build:ffmpeg` (LGPL only: no `--enable-gpl`, so no libx264 or drawtext). Podcast videos need its audio decoders, AAC, `overlay` and the `f32le` muxer; `ffmpegCanAssemble()` says what's missing.
 - **Leak check:** `npm run leak-check`
 
 ## Design Rules

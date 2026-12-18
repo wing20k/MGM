@@ -71,6 +71,14 @@ describe("youtubeChapters", () => {
     assert.equal(text, "0:00 Episode one\n2:00 Getting started\n25:00 Your first job\n");
     assert.deepEqual(problems, []);
   });
+  test("follow where each topic starts, even when its card is moved or left out", () => {
+    const p = project([quote("q", 100), ch("1", 101, "Moved card"), ch("2", 599, "No room"), ch("3", 300, "Third")]);
+    const plan = planPodcast(p, { duration: 600 });
+    assert.ok(plan.parts.find((x) => x.item === "1").start > 101 * 30);
+    assert.ok(!plan.parts.some((x) => x.item === "2"));
+    assert.equal(youtubeChapters(p, plan).text, "0:00 Episode one\n1:41 Moved card\n5:00 Third\n9:59 No room\n");
+  });
+
   test("says when YouTube won't show them", () => {
     const p = project([ch("1", 120, "Only one")]);
     assert.match(youtubeChapters(p, planPodcast(p, { duration: 600 })).problems[0], /three or more/);

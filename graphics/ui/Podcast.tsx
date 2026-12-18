@@ -8,6 +8,8 @@ import { fullProject, PODCAST_MOTIONS, itemReady, itemSeconds, planPodcast, type
 import { activeColours, darkInk, inkOf } from "../src/mgm/shared";
 import { api, type Config, IMAGE_ACCEPT, newId, upload } from "./api";
 import { Slider } from "./controls";
+import { PodcastChatbot } from "./PodcastChatbot";
+import { addSuggestions } from "./podcastPrompt";
 import { PodcastStage } from "./PodcastStage";
 import { namesSaid, quoteText, sentencesOf, timeLabel, wordAt } from "./podcastTranscript";
 
@@ -265,6 +267,7 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
   }, [follow, playing, Math.floor(current / 8)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [openItem, setOpenItem] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const items = [...p.items].sort((a, b) => a.at - b.at);
   const patchItem = (itemId: string, patch: Partial<PodcastItem>) => set({ items: p.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) });
   const removeItem = (itemId: string) => set({ items: p.items.filter((i) => i.id !== itemId) });
@@ -409,8 +412,15 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
       </section>
 
       <section className="podcast-col podcast-right panel">
-        <h3>Cards</h3>
-        {!items.length && <p className="hint">Pick words in the transcript to add quotes, a guest card and chapters.</p>}
+        <div className="podcast-cards-head">
+          <h3>Cards</h3>
+          {words.length > 0 && (
+            <button className="filebtn small" title="Your own chatbot suggests quotes, chapters and guest cards from the transcript" onClick={() => setAsking(true)}>
+              Suggest with a chatbot…
+            </button>
+          )}
+        </div>
+        {!items.length && <p className="hint">Pick words in the transcript to add quotes, a guest card and chapters, or ask a chatbot to suggest them.</p>}
         {items.map((it) => (
           <ItemCard
             key={it.id}
@@ -426,6 +436,17 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
         <Look p={p} set={set} onArtwork={chooseArtwork} />
         <ExportBox id={id} p={p} config={config} saved={saved} onQueued={onQueued} />
       </section>
+      {asking && (
+        <PodcastChatbot
+          p={p}
+          words={words}
+          sentences={sentences}
+          names={names.map((n) => n.name)}
+          onAdd={(picked) => set({ items: addSuggestions(p.items, picked, newId) })}
+          onPlay={(t) => playFrom(t)}
+          onClose={() => setAsking(false)}
+        />
+      )}
     </div>
   );
 };

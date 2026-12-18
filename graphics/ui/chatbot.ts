@@ -405,7 +405,7 @@ export type ReadPlan = {
 };
 
 /** The JSON in a chatbot's answer: in a code block, or from the first { to the last }. */
-const jsonIn = (text: string): unknown => {
+export const jsonIn = (text: string): unknown => {
   const fenced = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map((m) => m[1]).find((b) => b.trim().startsWith("{"));
   const raw = fenced ?? text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
   if (!raw.trim()) throw new Error("there's no plan (JSON in { }) in it");

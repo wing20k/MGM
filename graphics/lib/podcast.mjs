@@ -1,0 +1,266 @@
+// Podcast videos (18 Dec 2026): making the long video from a project, on the server. Chrome draws only the parts
+// (the background loop, the intro, the corner picture, each card, the end card), each once and kept, so changing
+// one quote redraws only that quote. ffmpeg then loops the background, lays the parts over it where they start,
+// adds the audio meter (painted here from the audio's levels) and the episode's audio, and writes an H.264 MP4.
+// Beside it go the captions (.srt) for YouTube, the chapters for its description, and a thumbnail.
+import { execFileSync, spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { detectH264Encoder, ffmpegRate, findFfmpeg, findFfprobe, openRenderBrowser, renderStillFrame, renderVideo } from "./renderer.mjs";
+import { exportBase, saveVersion } from "./versions.mjs";
+import { buildAssembleArgs, fullProject, planPodcast, youtubeChapters } from "../src/mgm/podcastPlan.mjs";
+import { levelsFromSamples, METER, meterBars, meterPlace, paintMeter, rgbaOf } from "../src/mgm/meter.mjs";
+import { writeSrt } from "../src/mgm/srt.mjs";
+
+export const PODCAST_LABEL = "Podcast";
+const CACHE_VERSION = 1; // bump when the parts draw differently, so kept parts are drawn again
+const LEVEL_RATE = 8000; // samples a second read for the meter's levels
+
+const cancelled = () => Object.assign(new Error("Export cancelled"), { name: "AbortError" });
+
+const canCache = new Map();
+/** Whether this ffmpeg can put a podcast video together (an older bundled one can't), and if not, why. */
+export const ffmpegCanAssemble = (bin = findFfmpeg()) => {
+  if (canCache.has(bin)) return canCache.get(bin);
+  let r;
+  try {
+    const list = (what) => execFileSync(bin, ["-hide_banner", what], { encoding: "utf8", timeout: 5000 });
+    const filters = list("-filters");
+    const enc = list("-encoders");
+    const dec = list("-decoders");
+    const mux = list("-muxers");
+    const missing = [
+      ...["overlay", "apad", "adelay", "aresample", "setpts"].filter((f) => !new RegExp(`\\s${f}\\s`).test(filters)),
+      ...(/\saac\s/.test(enc) ? [] : ["aac encoder"]),
+      ...(/\smp3float\s|\smp3\s/.test(dec) ? [] : ["mp3 decoder"]),
+      ...(/\srawvideo\s/.test(dec) ? [] : ["rawvideo decoder"]),
+      ...(/\sf32le\s/.test(mux) ? [] : ["f32le muxer"]),
+    ];
+    r = missing.length ? { ok: false, reason: `This copy of ffmpeg can't make podcast videos (it has no ${missing.join(", ")}). Update the app.` } : { ok: true };
+  } catch (e) {
+    r = { ok: false, reason: `ffmpeg didn't run: ${e.message}` };
+  }
+  canCache.set(bin, r);
+  return r;
+};
+
+/** The audio file's length in seconds. */
+export const audioSeconds = async (file) => {
+  const out = await runCapture(findFfprobe(), ["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", file]);
+  const s = Number(String(out.stdout).trim());
+  if (!Number.isFinite(s) || s <= 0) throw new Error(`Couldn't read the length of ${path.basename(file)}: is it an audio file (mp3, wav, m4a, aiff or flac)?`);
+  return s;
+};
+
+const runCapture = (bin, args, { signal } = {}) =>
+  new Promise((resolve, reject) => {
+    const p = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const out = [];
+    let err = "";
+    p.stdout.on("data", (d) => out.push(d));
+    p.stderr.on("data", (d) => (err += String(d)));
+    const abort = () => p.kill("SIGKILL");
+    signal?.addEventListener("abort", abort, { once: true });
+    p.once("error", reject);
+    p.once("close", (code) => {
+      signal?.removeEventListener("abort", abort);
+      if (signal?.aborted) return reject(cancelled());
+      if (code === 0) resolve({ stdout: Buffer.concat(out), stderr: err });
+      else reject(new Error(`${path.basename(bin)} exited ${code}: ${err.trim().slice(0, 400)}`));
+    });
+  });
+
+/** One level a frame for the meter, from the audio (mono, 8 kHz is plenty for loudness). */
+export const audioLevels = async (file, fps, { signal } = {}) => {
+  const { stdout } = await runCapture(findFfmpeg(), ["-hide_banner", "-loglevel", "error", "-i", file, "-vn", "-ac", "1", "-ar", String(LEVEL_RATE), "-f", "f32le", "-c:a", "pcm_f32le", "-"], { signal });
+  const samples = new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4));
+  return levelsFromSamples(samples, LEVEL_RATE, fps);
+};
+
+/** A kept part's file name: from everything that changes how it looks. */
+export const partKey = (part, brand, scale) =>
+  crypto.createHash("sha1").update(JSON.stringify({ v: CACHE_VERSION, type: part.type, props: part.props, brand, scale })).digest("hex").slice(0, 20);
+
+/** Kept parts not used for two weeks are cleared away. */
+const pruneCache = async (dir) => {
+  const old = Date.now() - 14 * 24 * 3600 * 1000;
+  for (const f of await fsp.readdir(dir).catch(() => [])) {
+    const p = path.join(dir, f);
+    const st = await fsp.stat(p).catch(() => null);
+    if (st && st.atimeMs < old && st.mtimeMs < old) await fsp.rm(p, { force: true });
+  }
+};
+
+/** A sidecar file beside the video, never over one already there. */
+const writeBeside = async (file, data) => {
+  try {
+    await fsp.writeFile(file, data, { flag: "wx" });
+    return file;
+  } catch (e) {
+    if (e.code === "EEXIST") return null;
+    throw e;
+  }
+};
+
+/**
+ * Makes the video. `project`: the saved project. `renderUrl`, `assetBase` and `brand`: as for any export. `ink`:
+ * the meter's colour (the graphic colour's ink, worked out on the page as the templates do). Calls `onProgress(share,
+ * step)` as it goes. Returns the saved files and anything to mention.
+ */
+export const buildPodcast = async ({ project: input, renderUrl, assetBase, brand, ink = "#FFFFFF", folder, name, cacheDir, signal = null, onProgress = () => {} }) => {
+  const check = () => {
+    if (signal?.aborted) throw cancelled();
+  };
+  const project = fullProject(input);
+  if (!project.audio?.path) throw new Error("Choose the episode's audio first.");
+  if (!fs.existsSync(project.audio.path)) throw new Error(`The episode's audio isn't there any more: ${project.audio.path}`);
+  const can = ffmpegCanAssemble();
+  if (!can.ok) throw new Error(can.reason);
+  await fsp.mkdir(cacheDir, { recursive: true });
+  void pruneCache(cacheDir);
+
+  const duration = await audioSeconds(project.audio.path);
+  const plan = planPodcast(project, { duration });
+  const fps = plan.fps;
+  const scale = 1;
+  const parts = plan.parts;
+  // Progress: the parts by frames drawn, then putting it together (which goes much faster a frame).
+  const drawFrames = parts.reduce((n, p) => n + p.frames, 0);
+  const weightDraw = drawFrames / (drawFrames + plan.total / 25);
+  let drawn = 0;
+  const say = (share, step) => onProgress(Math.min(0.99, share), step);
+
+  check();
+  say(0, "Reading the audio's levels");
+  const levels = project.meter === "off" ? null : await audioLevels(project.audio.path, fps, { signal });
+
+  const files = {};
+  const browser = await openRenderBrowser();
+  try {
+    let n = 0;
+    const cards = parts.filter((p) => p.item).length;
+    for (const part of parts) {
+      check();
+      const file = path.join(cacheDir, `${partKey(part, brand, scale)}.mov`);
+      files[part.key] = file;
+      const label =
+        part.item ? `Drawing card ${++n} of ${cards}` : { background: "Drawing the background", intro: "Drawing the intro", corner: "Drawing the corner picture", end: "Drawing the end card" }[part.role];
+      if (fs.existsSync(file)) {
+        drawn += part.frames;
+        say(weightDraw * (drawn / drawFrames), label);
+        continue;
+      }
+      const tmp = `${file}.${process.pid}.partial.mov`;
+      const before = drawn;
+      await renderVideo({
+        renderUrl,
+        type: part.type,
+        props: { ...part.props, assetBase, __brand: brand },
+        output: tmp,
+        scale,
+        overlay: part.overlay,
+        format: "prores",
+        signal,
+        browser,
+        onProgress: (p) => say(weightDraw * ((before + p * part.frames) / drawFrames), label),
+      });
+      await fsp.rename(tmp, file);
+      drawn += part.frames;
+    }
+
+    // The thumbnail: the intro with its picture and title in, on the background.
+    check();
+    const thumbTmp = path.join(os.tmpdir(), `mgm-podcast-thumb-${process.pid}-${Date.now()}.png`);
+    const intro = parts.find((p) => p.role === "intro");
+    await renderStillFrame({
+      renderUrl,
+      type: "podcastIntro",
+      props: { ...intro.props, backdrop: true, assetBase, __brand: brand },
+      frame: Math.min(intro.frames - 1, Math.round(2.5 * fps)),
+      output: thumbTmp,
+      browser,
+    });
+    files.thumbnail = thumbTmp;
+  } finally {
+    await browser.close();
+  }
+
+  // Putting it together.
+  check();
+  say(weightDraw, "Putting the video together");
+  const tmpVideo = path.join(os.tmpdir(), `mgm-podcast-${process.pid}-${Date.now()}.mp4`);
+  const ffmpegBin = findFfmpeg();
+  const h264 = detectH264Encoder(ffmpegBin);
+  const encoder = h264 === "h264_videotoolbox" ? ["-c:v", h264, "-profile:v", "high", "-b:v", "12M", "-allow_sw", "1"] : ["-c:v", h264, "-crf", "18", "-preset", "medium"];
+  const place = meterPlace();
+  const meter = levels ? { ...place, width: METER.width * scale, height: METER.height * scale } : null;
+  const { args } = buildAssembleArgs({ plan, files, audio: project.audio.path, meter, rate: ffmpegRate(fps), encoder, out: tmpVideo });
+  try {
+    await assemble(ffmpegBin, args, { plan, levels, ink, scale, signal, onProgress: (p) => say(weightDraw + (1 - weightDraw) * p, "Putting the video together") });
+
+    const base = exportBase(PODCAST_LABEL, name || project.name || "episode");
+    const video = await saveVersion(tmpVideo, folder, base, ".mp4");
+    const stem = video.replace(/\.mp4$/i, "");
+    const notes = [...plan.warnings];
+    const saved = { video };
+    if (project.cues.length) saved.captions = await writeBeside(`${stem}.srt`, writeSrt(project.cues, project.offset));
+    const chapters = youtubeChapters(project, plan);
+    if (chapters.text) saved.chapters = await writeBeside(`${stem}_chapters.txt`, chapters.text);
+    notes.push(...chapters.problems);
+    saved.thumbnail = await writeBeside(`${stem}_thumbnail.png`, await fsp.readFile(files.thumbnail));
+    for (const [what, file] of Object.entries(saved)) if (file === null) notes.push(`The ${what} file wasn't saved: one with its name is already in the folder.`);
+    onProgress(1, "Done");
+    return { ...saved, duration: plan.total / fps, notes };
+  } finally {
+    await fsp.rm(tmpVideo, { force: true });
+    if (files.thumbnail) await fsp.rm(files.thumbnail, { force: true });
+  }
+};
+
+/** Runs the assembly, feeding it the meter's frames, and reporting how far through the video it is. */
+const assemble = (bin, args, { plan, levels, ink, scale, signal, onProgress }) =>
+  new Promise((resolve, reject) => {
+    const ff = spawn(bin, args, { stdio: [levels ? "pipe" : "ignore", "ignore", "pipe"] });
+    let err = "";
+    let failed = false;
+    ff.stderr.on("data", (d) => {
+      const s = String(d);
+      const m = s.match(/out_time_us=(\d+)/g);
+      if (m) onProgress(Math.min(1, Number(m.at(-1).split("=")[1]) / 1e6 / (plan.total / plan.fps)));
+      else err = (err + s).slice(-4000);
+    });
+    const abort = () => ff.kill("SIGKILL");
+    signal?.addEventListener("abort", abort, { once: true });
+    ff.once("error", (e) => {
+      failed = true;
+      reject(new Error(`ffmpeg failed to start (${e.message}).`));
+    });
+    ff.once("close", (code) => {
+      signal?.removeEventListener("abort", abort);
+      if (failed) return;
+      if (signal?.aborted) return reject(cancelled());
+      if (code === 0) resolve();
+      else reject(new Error(`ffmpeg exited ${code}: ${err.trim().slice(-600)}`));
+    });
+    if (!levels) return;
+    // The meter's frames, one a video frame, written as fast as ffmpeg takes them.
+    ff.stdin.on("error", () => {});
+    const rgba = rgbaOf(ink, 0.55);
+    const buf = Buffer.alloc(Math.round(METER.width * scale) * Math.round(METER.height * scale) * 4);
+    let frame = 0;
+    const pump = () => {
+      while (frame < plan.total) {
+        if (signal?.aborted) return;
+        const audioFrame = frame - plan.audioStart;
+        const bars = audioFrame < 0 ? meterBars([], 0) : meterBars(levels, audioFrame);
+        const ok = ff.stdin.write(Buffer.from(paintMeter(bars, rgba, scale, METER, buf)));
+        frame++;
+        if (!ok) return ff.stdin.once("drain", pump);
+      }
+      ff.stdin.end();
+    };
+    pump();
+  });

@@ -33,6 +33,19 @@ export const chooseFolder = async (startFolder, prompt = "Choose folder:") => {
   }
 };
 
+/** One file, of the given kinds (Uniform Type Identifiers such as "public.audio"), or null if none was chosen. */
+export const chooseFile = async (startFolder, prompt = "Choose a file:", types = []) => {
+  const start = startFolder && fs.existsSync(startFolder) ? startFolder : os.homedir();
+  const ofType = types.length ? ` of type {${types.map((t) => JSON.stringify(t)).join(", ")}}` : "";
+  const script = `POSIX path of (choose file with prompt ${JSON.stringify(prompt)}${ofType} default location (POSIX file ${JSON.stringify(start)}))`;
+  try {
+    const { stdout } = await run("osascript", ["-e", script]);
+    return stdout.trim();
+  } catch {
+    return null;
+  }
+};
+
 export const revealInFileManager = async (file) => {
   await run("open", ["-R", file]);
 };

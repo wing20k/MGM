@@ -8,6 +8,7 @@
 //  - one of this Mac's own templates mentions it, including replaced and deleted ones
 //    in .history: they use the picture here (only Team templates keep their own copies);
 //  - the work in progress (draft.json) mentions it, as it comes back when the app opens;
+//  - a podcast project (podcasts/*.json, removed ones too) mentions it: an episode's picture;
 //  - it belongs to a deck in Recent decks (deck-<hash>…, the same hash as the
 //    copy in decks/), so reopening one stays instant;
 //  - it was written in the last KEEP_DAYS days, which covers a graphic still
@@ -37,14 +38,14 @@ const jsonFiles = async (dir) => {
 };
 
 /** → { removed, bytes } (or what would go, with dryRun). */
-export const pruneUploads = async ({ uploads, library, made, templates, draft, recentDecks, now = Date.now(), dryRun = false }) => {
+export const pruneUploads = async ({ uploads, library, made, templates, draft, podcasts = null, recentDecks, now = Date.now(), dryRun = false }) => {
   // If the saved exports, templates or draft can't be read, nothing can be known to be unused: stop.
   const used = new Set();
   const noFile = (err) => {
     if (err.code === "ENOENT") return "";
     throw err;
   };
-  for (const f of [...(await jsonFiles(library)), ...(made ? await jsonFiles(made) : []), ...(await jsonFiles(templates)), draft]) {
+  for (const f of [...(await jsonFiles(library)), ...(made ? await jsonFiles(made) : []), ...(await jsonFiles(templates)), ...(podcasts ? await jsonFiles(podcasts) : []), draft]) {
     const text = await fsp.readFile(f, "utf8").catch(noFile);
     for (const m of text.matchAll(/\/uploads\/([\w.-]+)/g)) used.add(m[1]);
   }

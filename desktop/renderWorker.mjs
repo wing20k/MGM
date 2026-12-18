@@ -5,10 +5,10 @@
 export const createElectronRenderBackend = (BrowserWindow) => async () => {
   const openWindows = new Set();
 
-  const openWorker = async (renderUrl, { scale = 1, transparent = false } = {}) => {
+  const openWorker = async (renderUrl, { scale = 1, transparent = false, width = 1920, height = 1080 } = {}) => {
     const win = new BrowserWindow({
-      width: 1920,
-      height: 1080,
+      width,
+      height,
       show: false,
       frame: false,
       transparent,
@@ -46,8 +46,8 @@ export const createElectronRenderBackend = (BrowserWindow) => async () => {
       await dbg.sendCommand("Page.enable");
       await dbg.sendCommand("Runtime.enable");
       await dbg.sendCommand("Emulation.setDeviceMetricsOverride", {
-        width: 1920,
-        height: 1080,
+        width,
+        height,
         deviceScaleFactor: scale,
         mobile: false,
       });
@@ -92,8 +92,8 @@ export const createElectronRenderBackend = (BrowserWindow) => async () => {
 
       const captureFrame = async (type, props, frame) => {
         const expr = isPrepared
-          ? `window.__MGM_RENDER_FRAME__(${Number(frame)}, 1920, 1080)`
-          : `window.__MGM_RENDER__(${JSON.stringify(type)}, ${JSON.stringify(props)}, ${Number(frame)}, 1920, 1080)`;
+          ? `window.__MGM_RENDER_FRAME__(${Number(frame)}, ${Number(width)}, ${Number(height)})`
+          : `window.__MGM_RENDER__(${JSON.stringify(type)}, ${JSON.stringify(props)}, ${Number(frame)}, ${Number(width)}, ${Number(height)})`;
         const evalRes = await dbg.sendCommand("Runtime.evaluate", {
           expression: expr,
           awaitPromise: true,

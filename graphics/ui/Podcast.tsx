@@ -10,8 +10,9 @@ import { api, type Config, IMAGE_ACCEPT, newId, upload } from "./api";
 import { Slider } from "./controls";
 import { PodcastChatbot } from "./PodcastChatbot";
 import { addSuggestions } from "./podcastPrompt";
-import { PodcastStage } from "./PodcastStage";
-import { namesSaid, quoteText, sentencesOf, timeLabel, wordAt } from "./podcastTranscript";
+import { PodcastStage, ShortStage } from "./PodcastStage";
+import { namesSaid, quoteText, sentencesOf, shortAround, timeLabel, wordAt } from "./podcastTranscript";
+import { SHORT, shortBounds, shortProps, type PodcastShortItem } from "../src/mgm/podcastShort.mjs";
 
 type Listed = { id: string; name: string; updatedAt: string; audio: string; items: number };
 type Saved = "saved" | "saving" | "unsaved" | "failed";
@@ -271,6 +272,45 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
   const items = [...p.items].sort((a, b) => a.at - b.at);
   const patchItem = (itemId: string, patch: Partial<PodcastItem>) => set({ items: p.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) });
   const removeItem = (itemId: string) => set({ items: p.items.filter((i) => i.id !== itemId) });
+
+  // Shorts: vertical clips of a stretch of the episode, previewed in place of the video.
+  const [shortOpen, setShortOpen] = useState<string | null>(null);
+  const [folder, setFolder] = useState(config?.defaultExportFolder || config?.recentFolders?.[0] || "");
+  // The settings can come after the workspace opens: the folder last used, once they do.
+  useEffect(() => {
+    if (!folder && config) setFolder(config.defaultExportFolder || config.recentFolders?.[0] || "");
+  }, [config]); // eslint-disable-line react-hooks/exhaustive-deps
+  const addShort = (range: { from: number; to: number }, title = "") => {
+    const made: PodcastShortItem = { id: newId(), ...shortBounds(range.from, range.to, duration), title };
+    set({ shorts: [...p.shorts, made] });
+    setPick(null);
+    openShort(made);
+  };
+  const shortFromQuote = (q: PodcastItem) => {
+    const lo = Math.max(0, wordAt(words, q.at + 0.01));
+    const hi = Math.min(words.length - 1, lo + Math.max(1, String(q.text ?? "").split(/\s+/).length - 1));
+    addShort(shortAround(words, sentences, lo, hi));
+  };
+  const patchShort = (shortId: string, patch: Partial<PodcastShortItem>) =>
+    set({ shorts: p.shorts.map((x) => (x.id === shortId ? { ...x, ...patch, ...shortBounds(patch.from ?? x.from, patch.to ?? x.to, duration) } : x)) });
+  const removeShort = (shortId: string) => {
+    set({ shorts: p.shorts.filter((x) => x.id !== shortId) });
+    if (shortOpen === shortId) setShortOpen(null);
+  };
+  const short = p.shorts.find((x) => x.id === shortOpen) ?? null;
+  const shortLook = useMemo(() => (short ? shortProps(p, short, words, levels) : null), [p, short, words, levels]);
+  function openShort(x: PodcastShortItem) {
+    setPlaying(false);
+    setShortOpen(x.id);
+    seek(plan.audioStart + x.from * fps);
+  }
+  // Playing a short stops at its end, back at its start.
+  useEffect(() => {
+    if (short && playing && audioTime >= short.to) {
+      setPlaying(false);
+      seek(plan.audioStart + short.from * fps);
+    }
+  }, [short, playing, audioTime]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = new Set(plan.parts.filter((x) => x.item).map((x) => x.item));
 
   const chooseAudio = async () => {
@@ -340,6 +380,9 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
                 <button onClick={() => addFromPick("quote")}>Add as quote</button>
                 <button onClick={() => addFromPick("guest")}>Guest card here</button>
                 <button onClick={() => addFromPick("chapter")}>Chapter here</button>
+                <button title="A vertical short of the whole sentences around these words" onClick={() => addShort(shortAround(words, sentences, lo, hi))}>
+                  Make a short
+                </button>
                 <button className="link" onClick={() => setPick(null)}>
                   Clear
                 </button>
@@ -391,10 +434,29 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
       </section>
 
       <section className="podcast-col podcast-middle">
-        <PodcastStage plan={plan} frame={Math.floor(frame)} levels={levels} colour={p.colour} meter={p.meter !== "off"} />
+        {short && shortLook ? (
+          <div className="podcast-short-view">
+            <ShortStage props={shortLook} frame={Math.floor((audioTime - short.from) * fps)} />
+            <div className="hint">
+              Short: {timeLabel(short.from)} to {timeLabel(short.to)} ({Math.round(short.to - short.from)} s).{" "}
+              <button className="linkish" onClick={() => setShortOpen(null)}>
+                Back to the video
+              </button>
+            </div>
+          </div>
+        ) : (
+          <PodcastStage plan={plan} frame={Math.floor(frame)} levels={levels} colour={p.colour} meter={p.meter !== "off"} />
+        )}
         {p.audio && <audio ref={audio} src={`/api/podcasts/${id}/audio?v=${encodeURIComponent(p.audio.path)}`} preload="auto" />}
         <div className="podcast-transport">
-          <button onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button>
+          <button
+            onClick={() => {
+              if (!playing && short && (audioTime < short.from || audioTime >= short.to - 0.05)) seek(plan.audioStart + short.from * fps);
+              setPlaying(!playing);
+            }}
+          >
+            {playing ? "Pause" : "Play"}
+          </button>
           <span className="podcast-clock">
             {timeLabel(frame / fps)} / {timeLabel(plan.total / fps)}
           </span>
@@ -431,10 +493,21 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
             onPatch={(patch) => patchItem(it.id, patch)}
             onRemove={() => removeItem(it.id)}
             onPlay={() => playFrom(Math.max(0, it.at - 1))}
+            onShort={it.kind === "quote" ? () => shortFromQuote(it) : undefined}
           />
         ))}
+        <Shorts
+          id={id}
+          p={p}
+          open={shortOpen}
+          folder={folder}
+          onOpen={(x) => (shortOpen === x.id ? setShortOpen(null) : openShort(x))}
+          onPatch={patchShort}
+          onRemove={removeShort}
+          onQueued={onQueued}
+        />
         <Look p={p} set={set} onArtwork={chooseArtwork} />
-        <ExportBox id={id} p={p} config={config} saved={saved} onQueued={onQueued} />
+        <ExportBox id={id} p={p} folder={folder} setFolder={setFolder} saved={saved} onQueued={onQueued} />
       </section>
       {asking && (
         <PodcastChatbot
@@ -495,7 +568,8 @@ const ItemCard: React.FC<{
   onPatch: (patch: Partial<PodcastItem>) => void;
   onRemove: () => void;
   onPlay: () => void;
-}> = ({ item, open, shown, onToggle, onPatch, onRemove, onPlay }) => {
+  onShort?: () => void;
+}> = ({ item, open, shown, onToggle, onPatch, onRemove, onPlay, onShort }) => {
   const summary = item.kind === "quote" ? item.text : item.kind === "guest" ? `${item.name}${item.role ? `, ${item.role}` : ""}` : item.title;
   return (
     <div className={`podcast-item ${item.kind}${shown ? "" : " not-shown"}`}>
@@ -539,11 +613,89 @@ const ItemCard: React.FC<{
             <button className="filebtn small" onClick={onPlay}>
               Play
             </button>
+            {onShort && (
+              <button className="filebtn small" title="A vertical short of the whole sentences around this quote" onClick={onShort}>
+                Make a short
+              </button>
+            )}
             <Slider label="Shown for" value={itemSeconds(item)} min={3} max={20} step={0.5} fmt={(v) => `${v} s`} onChange={(v) => onPatch({ seconds: v })} />
           </div>
         </div>
       )}
     </div>
+  );
+};
+
+/** The project's shorts: each a stretch of the episode made into a vertical video, with its own Export. */
+const Shorts: React.FC<{
+  id: string;
+  p: PodcastProject;
+  open: string | null;
+  folder: string;
+  onOpen: (x: PodcastShortItem) => void;
+  onPatch: (shortId: string, patch: Partial<PodcastShortItem>) => void;
+  onRemove: (shortId: string) => void;
+  onQueued: () => void;
+}> = ({ id, p, open, folder, onOpen, onPatch, onRemove, onQueued }) => {
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const exportShort = async (x: PodcastShortItem) => {
+    setError("");
+    setNote("");
+    try {
+      await api("/api/podcasts", { ...p, id });
+      await api("/api/podcasts/export", { projectId: id, shortId: x.id, folder, name: p.name });
+      setNote("Exporting: it's in the Exports list.");
+      onQueued();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const nudge = (x: PodcastShortItem, end: "from" | "to", by: number) => onPatch(x.id, { [end]: Math.round((x[end] + by) * 10) / 10 });
+  return (
+    <details className="podcast-shorts" open>
+      <summary>Shorts ({p.shorts.length})</summary>
+      {!p.shorts.length && (
+        <p className="hint">
+          Vertical videos ({SHORT.width} × {SHORT.height}) for YouTube Shorts, Reels and TikTok, with the words on them: pick words in the transcript, or open a quote, and choose
+          Make a short.
+        </p>
+      )}
+      {p.shorts.map((x) => (
+        <div key={x.id} className={`podcast-short${open === x.id ? " on" : ""}`}>
+          <div className="podcast-item-head">
+            <button className="linkish" onClick={() => onOpen(x)} title={open === x.id ? "Back to the video" : "Preview it"}>
+              <strong>Short</strong> · {timeLabel(x.from)}–{timeLabel(x.to)} · {Math.round(x.to - x.from)} s
+            </button>
+            <button className="remove" title="Remove this short (an exported video is kept)" onClick={() => onRemove(x.id)}>
+              ×
+            </button>
+          </div>
+          <input placeholder="Title on the short (optional)" value={x.title ?? ""} onChange={(e) => onPatch(x.id, { title: e.target.value })} />
+          <div className="podcast-item-times">
+            <span className="hint">Start</span>
+            <button className="filebtn small" title="Start a second earlier" onClick={() => nudge(x, "from", -1)}>
+              −1 s
+            </button>
+            <button className="filebtn small" title="Start a second later" onClick={() => nudge(x, "from", 1)}>
+              +1 s
+            </button>
+            <span className="hint">End</span>
+            <button className="filebtn small" title="End a second earlier" onClick={() => nudge(x, "to", -1)}>
+              −1 s
+            </button>
+            <button className="filebtn small" title="End a second later" onClick={() => nudge(x, "to", 1)}>
+              +1 s
+            </button>
+            <button className="filebtn small" disabled={!p.audio || !folder} title={folder ? `Into ${folder}` : "Choose a folder under Export first"} onClick={() => void exportShort(x)}>
+              Export
+            </button>
+          </div>
+        </div>
+      ))}
+      {note && <p className="hint">{note}</p>}
+      {error && <p className="error">{error}</p>}
+    </details>
   );
 };
 
@@ -598,13 +750,19 @@ const Look: React.FC<{ p: PodcastProject; set: (patch: Partial<PodcastProject>) 
   </details>
 );
 
-const ExportBox: React.FC<{ id: string; p: PodcastProject; config: Config | null; saved: Saved; onQueued: () => void }> = ({ id, p, config, saved, onQueued }) => {
-  const [folder, setFolder] = useState(config?.defaultExportFolder ?? config?.recentFolders?.[0] ?? "");
+const ExportBox: React.FC<{ id: string; p: PodcastProject; folder: string; setFolder: (f: string) => void; saved: Saved; onQueued: () => void }> = ({
+  id,
+  p,
+  folder,
+  setFolder,
+  saved,
+  onQueued,
+}) => {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const choose = async () => {
-    const r = await api<{ folder: string | null }>("/api/choose-folder", { current: folder, prompt: "Save the podcast video in:" });
+    const r = await api<{ folder: string | null }>("/api/choose-folder", { current: folder, prompt: "Save the podcast videos in:" });
     if (r.folder) setFolder(r.folder);
   };
   const go = async () => {

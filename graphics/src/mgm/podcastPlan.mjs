@@ -21,6 +21,7 @@ export const PODCAST_DEFAULTS = {
   end: { seconds: 15, headline: "", url: "", qr: true },
   meter: "bars", // the audio meter, or "off"
   offset: 0, // seconds of video before the audio starts
+  shorts: [],
   items: [], // { id, kind: "quote" | "guest" | "chapter", at (seconds into the audio), seconds?, text, attribution, role, name, title }
 };
 
@@ -46,6 +47,7 @@ export const fullProject = (p = {}) => ({
   end: { ...PODCAST_DEFAULTS.end, ...(p.end ?? {}) },
   items: Array.isArray(p.items) ? p.items : [],
   cues: Array.isArray(p.cues) ? p.cues : [],
+  shorts: Array.isArray(p.shorts) ? p.shorts : [], // vertical clips (podcastShort.mjs): { id, from, to, title }
 });
 
 const wordCount = (s) => String(s ?? "").split(/\s+/).filter(Boolean).length;

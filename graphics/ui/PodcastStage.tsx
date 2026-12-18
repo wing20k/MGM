@@ -4,7 +4,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { FrameProvider } from "../src/engine";
 import { meterBars, meterPlace, METER } from "../src/mgm/meter.mjs";
-import { isPodcastPart, PODCAST_PARTS } from "../src/mgm/podcast";
+import { isPodcastPart, PODCAST_PARTS, PodcastShort } from "../src/mgm/podcast";
+import { SHORT, type ShortProps } from "../src/mgm/podcastShort.mjs";
 import type { PodcastPart, PodcastPlan } from "../src/mgm/podcastPlan.mjs";
 import { GRAPHICS, type GraphicType, upgradeProps } from "../src/mgm/registry";
 import { inkOf } from "../src/mgm/shared";
@@ -67,6 +68,29 @@ export const PodcastStage: React.FC<{ plan: PodcastPlan; frame: number; levels: 
             )}
           </React.Fragment>
         ))}
+      </div>
+    </div>
+  );
+};
+
+/** A short (1080 × 1920) at one frame, fitted to the height there is. */
+export const ShortStage: React.FC<{ props: ShortProps; frame: number }> = ({ props, frame }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.3);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setScale(el.clientWidth / SHORT.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const frames = Math.max(1, Math.round(props.durationInSeconds * props.fps));
+  return (
+    <div ref={box} className="podcast-stage podcast-short-stage" style={{ aspectRatio: "9 / 16" }}>
+      <div style={{ position: "absolute", left: 0, top: 0, width: SHORT.width, height: SHORT.height, transform: `scale(${scale})`, transformOrigin: "0 0", overflow: "hidden" }}>
+        <FrameProvider value={{ frame: Math.max(0, Math.min(frames - 1, frame)), fps: props.fps, durationInFrames: frames, width: SHORT.width, height: SHORT.height }}>
+          <PodcastShort {...PODCAST_PARTS.podcastShort.defaults} assetBase="" {...props} />
+        </FrameProvider>
       </div>
     </div>
   );

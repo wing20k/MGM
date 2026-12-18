@@ -72,3 +72,18 @@ export const timeLabel = (s: number, tenths = false) => {
   const ss = tenths ? sec.toFixed(1).padStart(4, "0") : String(Math.floor(sec)).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 };
+
+/**
+ * A short around the picked words (`lo` to `hi`): from the start of the sentence the first is in to the end of the
+ * sentence the last is in, then whole sentences after it until it's at least `aim` seconds (30), as long as it stays
+ * under `most` (60). Seconds into the audio.
+ */
+export const shortAround = (words: CueWord[], sentences: Sentence[], lo: number, hi: number, aim = 30, most = 60) => {
+  const a = sentences.findIndex((s) => s.from <= lo && lo <= s.to);
+  let b = sentences.findIndex((s) => s.from <= hi && hi <= s.to);
+  if (a < 0 || b < 0) return { from: words[lo]?.at ?? 0, to: (words[hi]?.end ?? 0) + 0.3 };
+  const from = sentences[a].at;
+  const endOf = (k: number) => words[sentences[k].to].end;
+  while (b + 1 < sentences.length && endOf(b) - from < aim && endOf(b + 1) - from <= most) b++;
+  return { from: Math.max(0, from - 0.15), to: endOf(b) + 0.4 };
+};

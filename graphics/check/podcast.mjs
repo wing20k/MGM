@@ -1,8 +1,8 @@
 // npm run check:podcast (18 Dec 2026): a podcast video made from start to finish, as the app makes one. A made-up
 // 20-second episode (a tone with gaps, written here as a WAV) and a short SRT, with two quotes, a guest card and three
 // chapters, through the real renderer and ffmpeg. Checks the video (H.264 and AAC, the right length), the files
-// beside it, that a second export is _v02 and leaves _v01 alone (and reuses the drawn parts), and that every
-// background motion loops without a seam. Needs Chrome and ffmpeg.
+// beside it, that a second export is _v02 and leaves _v01 alone (and reuses the drawn parts), a vertical short of
+// it, and that every background motion loops without a seam. Needs Chrome and ffmpeg.
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { findFfprobe, launchChrome, renderStillFrame } from "../lib/renderer.mjs";
-import { buildPodcast, ffmpegCanAssemble } from "../lib/podcast.mjs";
+import { audioLevels, buildPodcast, buildShort, ffmpegCanAssemble } from "../lib/podcast.mjs";
 import { parseSrt } from "../src/mgm/srt.mjs";
 import { LOOP_SECONDS, PODCAST_MOTIONS as MOTIONS } from "../src/mgm/podcastPlan.mjs";
 import { decodePng } from "./png.mjs";
@@ -91,6 +91,7 @@ try {
       { id: "c2", kind: "chapter", at: 10, title: "Asking for help", seconds: 3 },
       { id: "c3", kind: "chapter", at: 14, title: "Thanks", seconds: 3 },
     ],
+    shorts: [{ id: "sh", from: 2, to: 18, title: "Ask for help early" }],
   };
   const make = () => buildPodcast({ project, renderUrl, assetBase: origin, brand: null, ink: "#FFFFFF", folder: out, name: "check episode", cacheDir: path.join(work, "cache") });
 
@@ -120,6 +121,17 @@ try {
   assert.equal(fs.statSync(first.video).mtimeMs, before);
   assert.ok(secondSeconds < firstSeconds, "the second export reuses the drawn parts");
   ok(`a second export is _v02 and leaves _v01 alone (${secondSeconds.toFixed(0)} s, reusing the drawn parts)`);
+
+  // A short: drawn whole at 1080 × 1920, with its stretch of the audio.
+  const t2 = Date.now();
+  const short = await buildShort({ project, shortId: "sh", levels: await audioLevels(audio, 30), renderUrl, assetBase: origin, brand: null, folder: out, name: "check episode" });
+  assert.equal(path.basename(short.video), "PodcastShort_ask-for-help-early_v01.mp4");
+  const sp = JSON.parse(execFileSync(findFfprobe(), ["-v", "error", "-show_entries", "stream=codec_name,width,height:format=duration", "-of", "json", short.video], { encoding: "utf8" }));
+  const v = sp.streams.find((x) => x.codec_name === "h264");
+  assert.ok(v && v.width === 1080 && v.height === 1920, "1080 × 1920 H.264");
+  assert.ok(sp.streams.some((x) => x.codec_name === "aac"), "with its audio");
+  assert.ok(Math.abs(Number(sp.format.duration) - 16) < 0.15, `length ${sp.format.duration}, wanted 16`);
+  ok(`a short: 1080 × 1920, H.264 and AAC, 16 s (${((Date.now() - t2) / 1000).toFixed(0)} s to make)`);
 
   // The loop, for every background motion: from the last frame back to the first must be no bigger a step than one
   // frame to the next anywhere else, while a third of the way through it has moved away. MGM_PODCAST_STILLS=<folder>

@@ -80,9 +80,10 @@ export const audioLevels = async (file, fps, { signal } = {}) => {
   return levelsFromSamples(samples, LEVEL_RATE, fps);
 };
 
-/** A kept part's file name: from everything that changes how it looks. */
-export const partKey = (part, brand, scale) =>
-  crypto.createHash("sha1").update(JSON.stringify({ v: CACHE_VERSION, type: part.type, props: part.props, brand, scale })).digest("hex").slice(0, 20);
+/** A kept part's file name: from everything that changes how it looks, the app's version included (a new version may
+ * draw a quote differently). */
+export const partKey = (part, brand, scale, appVersion = "") =>
+  crypto.createHash("sha1").update(JSON.stringify({ v: CACHE_VERSION, app: appVersion, type: part.type, props: part.props, brand, scale })).digest("hex").slice(0, 20);
 
 /** Kept parts not used for two weeks are cleared away. */
 const pruneCache = async (dir) => {
@@ -110,7 +111,7 @@ const writeBeside = async (file, data) => {
  * the meter's colour (the graphic colour's ink, worked out on the page as the templates do). Calls `onProgress(share,
  * step)` as it goes. Returns the saved files and anything to mention.
  */
-export const buildPodcast = async ({ project: input, renderUrl, assetBase, brand, ink = "#FFFFFF", folder, name, cacheDir, signal = null, onProgress = () => {} }) => {
+export const buildPodcast = async ({ project: input, renderUrl, assetBase, brand, ink = "#FFFFFF", folder, name, cacheDir, appVersion = "", signal = null, onProgress = () => {} }) => {
   const check = () => {
     if (signal?.aborted) throw cancelled();
   };
@@ -144,7 +145,7 @@ export const buildPodcast = async ({ project: input, renderUrl, assetBase, brand
     const cards = parts.filter((p) => p.item).length;
     for (const part of parts) {
       check();
-      const file = path.join(cacheDir, `${partKey(part, brand, scale)}.mov`);
+      const file = path.join(cacheDir, `${partKey(part, brand, scale, appVersion)}.mov`);
       files[part.key] = file;
       const label =
         part.item ? `Drawing card ${++n} of ${cards}` : { background: "Drawing the background", intro: "Drawing the intro", corner: "Drawing the corner picture", end: "Drawing the end card" }[part.role];

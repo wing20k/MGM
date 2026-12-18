@@ -555,6 +555,7 @@ const runPodcast = async (job, signal) => {
     folder: job.folder,
     name: job.name,
     cacheDir: PODCAST_CACHE,
+    appVersion: DEV ? `${VERSION}-${STARTED}` : VERSION, // a dev copy's drawing can change without a new version
     signal,
     onProgress: (p, step) => {
       job.progress = p;

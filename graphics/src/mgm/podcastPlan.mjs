@@ -159,21 +159,26 @@ export const planPodcast = (project, { duration }) => {
 };
 
 /**
- * The chapters for the video's YouTube description, and what YouTube will refuse. YouTube wants the first at 0:00,
- * three or more, each at least 10 seconds: so one at 0:00 is added (the episode's name, or "Introduction") if needed.
+ * The chapters for the video's YouTube description, and what YouTube will refuse. Each is where its topic starts in
+ * the episode (where it's said, in the video's time), whether or not its card had room to show. YouTube wants the
+ * first at 0:00, three or more, each at least 10 seconds: so one at 0:00 is added (the episode's name, or
+ * "Introduction") if the first starts later.
  */
 export const youtubeChapters = (project, plan) => {
   const p = fullProject(project);
   const fps = plan.fps;
-  const list = plan.parts
-    .filter((x) => x.role === "chapter")
-    .map((x) => ({ at: x.start / fps, title: p.items.find((i) => i.id === x.item)?.title ?? "" }));
+  const end = plan.total / fps;
+  const list = p.items
+    .filter((i) => i.kind === "chapter" && itemReady(i))
+    .map((i) => ({ at: Math.round(plan.audioStart + i.at * fps) / fps, title: String(i.title).trim() }))
+    .filter((c) => c.at < end)
+    .sort((a, b) => a.at - b.at);
   if (!list.length) return { text: "", problems: [] };
   if (list[0].at >= 1) list.unshift({ at: 0, title: p.intro.title || p.name || "Introduction" });
   else list[0].at = 0;
   const problems = [];
   if (list.length < 3) problems.push("YouTube shows chapters only when there are three or more.");
-  const ends = [...list.slice(1).map((c) => c.at), plan.total / fps];
+  const ends = [...list.slice(1).map((c) => c.at), end];
   list.forEach((c, k) => {
     if (ends[k] - c.at < 10) problems.push(`"${c.title}" is under 10 seconds long, so YouTube won't show the chapters.`);
   });

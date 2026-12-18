@@ -30,6 +30,7 @@ import { api, type Config, FeaturesContext, type Props, storage } from "./api";
 import { ContentForm } from "./ContentForm";
 import { ExportSection, ExportsList, type Item, useExportItems, useResolve } from "./Exports";
 import { TeamGraphics } from "./TeamGraphics";
+import { PodcastWorkspace } from "./Podcast";
 import { Header } from "./Header";
 import { Preview } from "./Preview";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
@@ -157,6 +158,8 @@ export const App: React.FC = () => {
   );
   const [names, setNames] = useState<Record<string, string>>({});
   const [teamOpen, setTeamOpen] = useState(false);
+  // The Podcast workspace (18 Dec 2026): open or not, and on which episode (null: the list of them).
+  const [podcast, setPodcast] = useState<{ id: string | null } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
   // The desktop app's About Motion Graphics Maker (2 Dec 2026) opens Settings at About.
@@ -364,6 +367,7 @@ export const App: React.FC = () => {
   const dragging = useWindowDrop(dropFiles);
 
   const loadEntry = (e: Item) => {
+    if ((e.type as string) === "podcast") return setPodcast({ id: typeof e.props?.projectId === "string" ? e.props.projectId : null });
     // A graphic of a type this version no longer has (the Logo, before 4.0).
     if (!(asText(e.type, {}).type in GRAPHICS)) return setError(`This version can't open a ${e.type} graphic.`);
     const { type: t, props: p } = asText(e.type, upgradeProps(e.type, e.props));
@@ -696,6 +700,7 @@ export const App: React.FC = () => {
             <button title="Shared graphics in your Team Folder" onClick={() => setTeamOpen(true)}>Team graphics…</button>
           )}
           <button onClick={openRecentDecks}>Recent decks…</button>
+          <button title="Turn a podcast episode's audio and transcript into a branded video" onClick={() => setPodcast({ id: null })}>Podcast video…</button>
         </div>
         <div className="header-status">
           {canPutBack && <button className="link" title="Puts back what was in the form before Show example" onClick={putBack}>Back to what you had</button>}
@@ -829,6 +834,18 @@ export const App: React.FC = () => {
         )}
       </div>
 
+      {podcast && (
+        <PodcastWorkspace
+          projectId={podcast.id}
+          config={config}
+          colour={props.colour}
+          onClose={() => setPodcast(null)}
+          onQueued={() => {
+            exports.refresh();
+            if (!exportsOpen) toggleExports();
+          }}
+        />
+      )}
       {teamOpen && (
         <TeamGraphics
           onOpen={(e) => {

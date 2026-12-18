@@ -13,6 +13,9 @@ import { FRAME_RATES, rateLabel } from "./frameRates";
 
 // One row of the exports list: a queued, running or failed export, or a
 // finished one from the saved library.
+/** A podcast video in the list, rather than a graphic. */
+const isPodcast = (it: Pick<Item, "type">) => (it.type as string) === "podcast";
+
 export type Item = {
   id: string;
   type: GraphicType;
@@ -26,6 +29,10 @@ export type Item = {
   renderSeconds?: number;
   size?: ExportSize; // missing on 1080p exports
   createdAt: string;
+  // A podcast video (18 Dec 2026): the step it's on, what to look at, and the files saved beside it.
+  step?: string;
+  notes?: string[];
+  files?: { captions?: string | null; chapters?: string | null; thumbnail?: string | null };
   // Added to (or not added to) a Resolve media pool after exporting.
   // On the timeline too, if asked: where it went (`placed`), or why it didn't (`placeReason`).
   // Sent to Premiere's panel (4 Dec 2026): waiting for it, or what it did.
@@ -574,11 +581,11 @@ export const ExportsList: React.FC<{
         return (
           <div key={it.id} className={`job ${it.wasCancelled ? "cancelled" : it.status}`}>
             <div className="job-main">
-              <strong>{GRAPHICS[it.type]?.label ?? it.type}</strong> · {it.name}
+              <strong>{isPodcast(it) ? "Podcast video" : GRAPHICS[it.type]?.label ?? it.type}</strong> · {it.name}
               {it.size === "4k" && <span className="tag">4K</span>}
               <span className="status">
                 {it.status === "rendering"
-                  ? `rendering ${Math.round((it.progress ?? 0) * 100)}%`
+                  ? `${it.step ? it.step.toLowerCase() : "rendering"} ${Math.round((it.progress ?? 0) * 100)}%`
                   : it.status === "adding"
                     ? "adding to Resolve"
                   : it.status === "done"
@@ -598,6 +605,15 @@ export const ExportsList: React.FC<{
               </div>
             )}
             {it.file && <div className="file">{it.file}</div>}
+            {isPodcast(it) && it.status === "done" && (
+              <div className="hint">
+                {[it.files?.captions && "captions (.srt) for YouTube", it.files?.chapters && "chapters for the description", it.files?.thumbnail && "a thumbnail"].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase())}
+                {it.files?.captions || it.files?.chapters || it.files?.thumbnail ? " beside it." : ""}
+              </div>
+            )}
+            {it.notes?.map((n) => (
+              <div key={n} className="hint warn">{n}</div>
+            ))}
             {it.resolve &&
               (it.resolve.added ? (
                 <>
@@ -638,8 +654,8 @@ export const ExportsList: React.FC<{
               <div className="actions">
                 {it.status === "failed" && <button onClick={() => itemAction("/api/items/retry", { id: it.id })}>Retry</button>}
                 <button onClick={() => onOpen(it)}>Open</button>
-                {it.status === "done" && <button onClick={() => onSaveTemplate(it)}>Save as template…</button>}
-                {resolveEnabled && it.status === "done" && it.file && (
+                {it.status === "done" && !isPodcast(it) && <button onClick={() => onSaveTemplate(it)}>Save as template…</button>}
+                {resolveEnabled && it.status === "done" && it.file && !isPodcast(it) && (
                   <button
                     disabled={!r?.ok || adding === it.id}
                     title={
@@ -687,7 +703,7 @@ const Usage: React.FC<{ done: number }> = ({ done }) => {
         <tbody>
           {rows.map(([t, r]) => (
             <tr key={t}>
-              <td>{GRAPHICS[t as GraphicType]?.label ?? t}</td>
+              <td>{GRAPHICS[t as GraphicType]?.label ?? (t === "podcast" ? "Podcast video" : t)}</td>
               <td>{r.exports}</td>
               <td className="hint">last {day(r.last)}</td>
             </tr>

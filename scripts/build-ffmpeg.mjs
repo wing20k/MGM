@@ -38,6 +38,8 @@ const verifyBinaries = () => {
     const filt = execFileSync(ffmpegOut, ["-hide_banner", "-filters"], { encoding: "utf8" });
     if (!ASSEMBLE_FILTERS.every((f) => new RegExp(`\\s${f}\\s`).test(filt))) return false;
     if (!/\baac\b/.test(enc) || !/\bmp3float\b/.test(dec) || !/\brawvideo\b/.test(dec)) return false;
+    const mux = execFileSync(ffmpegOut, ["-hide_banner", "-muxers"], { encoding: "utf8" });
+    if (!/\sf32le\s/.test(mux)) return false;
     const protos = execFileSync(ffmpegOut, ["-hide_banner", "-protocols"], { encoding: "utf8" });
     if (!/\bfd\b/.test(protos) || !/\bpipe\b/.test(protos)) return false;
     execFileSync(ffprobeOut, ["-version"], { encoding: "utf8" });
@@ -99,8 +101,8 @@ try {
     "--enable-protocol=file,pipe,fd",
     // Podcast videos (18 Dec 2026): the episode's audio in (mp3, wav, aiff, flac, m4a), its levels out as raw samples,
     // the audio meter in as raw frames, and the parts laid over the looped background (overlay), all still LGPL.
-    `--enable-demuxer=${["image2pipe", "mov", "png_pipe", "mp3", "wav", "aiff", "flac", "rawvideo", "f32le"].join(",")}`,
-    `--enable-muxer=${["mov", "mp4", "image2", "f32le", "null"].join(",")}`,
+    `--enable-demuxer=${["image2pipe", "mov", "png_pipe", "mp3", "wav", "aiff", "flac", "rawvideo"].join(",")}`,
+    `--enable-muxer=${["mov", "mp4", "image2", "pcm_f32le", "null"].join(",")}`,
     `--enable-decoder=${["png", "prores", "rawvideo", "mp3float", "mp3", "aac", "flac", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_s16be", "pcm_s24be", "pcm_s32be", "pcm_f32be"].join(",")}`,
     `--enable-encoder=${["prores_ks", "h264_videotoolbox", "png", "aac", "pcm_f32le", "wrapped_avframe"].join(",")}`,
     `--enable-parser=${["png", "mpegaudio", "aac", "flac"].join(",")}`,

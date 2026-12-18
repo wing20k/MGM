@@ -12,6 +12,7 @@ import "@fontsource/source-serif-4/700.css";
 import { FrameProvider, resetRenderGates, setRenderingMode, waitForRenderGates } from "./engine";
 import { BrandProvider, DEFAULT_BRAND, setActiveBrand, setActiveFontOverride, type BrandProfile } from "./brand";
 import { durationInFrames, GRAPHICS, type GraphicType, upgradeProps } from "./mgm/registry";
+import { isPodcastPart, PODCAST_PARTS } from "./mgm/podcast";
 
 setRenderingMode(true);
 
@@ -41,7 +42,11 @@ let onCommitted: (() => void) | null = null;
 let seq = 0;
 let prepared: { type: GraphicType; merged: Record<string, any>; brand: BrandProfile; fps: number; frames: number; renderedCount: number } | null = null;
 
+// A graphic, or one of the podcast video's own parts (podcast.tsx), which aren't graphics people pick.
+const partOf = (type: GraphicType) => (isPodcastPart(type) ? PODCAST_PARTS[type] : GRAPHICS[type]);
+
 const mergeProps = (type: GraphicType, props: Record<string, any>) => {
+  if (isPodcastPart(type)) return { ...PODCAST_PARTS[type].defaults, ...props } as Record<string, any>;
   const g = GRAPHICS[type];
   if (!g) throw new Error(`Unknown graphic type: ${type}`);
   return { ...g.defaults, ...upgradeProps(type, props) } as Record<string, any>;
@@ -60,8 +65,7 @@ const Harness: React.FC = () => {
   }, [job]);
 
   if (!job) return null;
-  const g = GRAPHICS[job.type];
-  const Comp = g.component;
+  const Comp = partOf(job.type).component;
 
   return (
     <BrandProvider brand={job.brand} assetBase={job.merged.assetBase ?? ""} fontOverride={job.merged.fontOverride ?? ""}>

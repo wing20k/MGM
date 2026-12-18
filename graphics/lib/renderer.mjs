@@ -351,6 +351,7 @@ export const renderVideo = async ({
   signal = null,
   onProgress = () => {},
   concurrency = Math.min(8, Math.max(2, os.cpus().length - 2)),
+  browser = null, // an open browser to use (a podcast video's parts share one), as for renderStillFrame
 }) => {
   const checkCancelled = () => {
     if (signal?.aborted) {
@@ -365,14 +366,14 @@ export const renderVideo = async ({
   const transparent = overlay && format === "prores";
 
   await fsp.mkdir(path.dirname(output), { recursive: true });
-  const host = await acquireBrowser(null);
+  const host = await acquireBrowser(browser);
   const firstWorker = await host.openWorker(renderUrl, { scale, transparent });
   let meta;
   try {
     meta = await firstWorker.prepare(type, props);
   } catch (err) {
     await firstWorker.close();
-    await host.close();
+    if (host.own) await host.close();
     throw err;
   }
   const fps = givenFps || meta.fps || 30;
@@ -588,6 +589,19 @@ export const renderVideo = async ({
   } finally {
     signal?.removeEventListener("abort", onAbort);
     await Promise.all(workers.map((w) => w.close()));
-    await host.close();
+    if (host.own) await host.close();
   }
+};
+
+/**
+ * An open browser for several renders in a row (a podcast video's parts): the desktop app's own, or Chrome.
+ * Pass it as `browser` to renderVideo and renderStillFrame; close it when done.
+ */
+export const openRenderBrowser = async () => {
+  if (customBackend) {
+    const b = await customBackend();
+    return { openWorker: b.openWorker, close: b.close };
+  }
+  const b = await launchChrome();
+  return { cdp: b.cdp, openWorker: b.openWorker, close: b.close };
 };

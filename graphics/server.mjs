@@ -21,7 +21,7 @@ import { CONVERT_IMAGE, convertToPng, gifIsAnimated, KEEP_IMAGE } from "./lib/co
 import { deckImages } from "./lib/deck-images.mjs";
 import { findMade, keepMade, madeIndex, readEditRequest, tidyMade } from "./lib/made.mjs";
 import { slideKeys } from "./lib/panelSlide.mjs";
-import { chooseFolder, DEFAULT_DATA_DIR, getOsVersion, listSystemFonts, openAppWindow, openFileOrUrl, revealInFileManager } from "./lib/platform/mac.mjs";
+import { chooseFile, chooseFolder, DEFAULT_DATA_DIR, getOsVersion, listSystemFonts, openAppWindow, openFileOrUrl, revealInFileManager } from "./lib/platform/mac.mjs";
 import { backUpOlderData } from "./lib/dataBackup.mjs";
 import { writeResolveScript } from "./lib/resolveScript.mjs";
 import { findOldVersion, oldInstallDir, oldVersionRunning, removeOldVersion } from "./lib/oldVersion.mjs";
@@ -50,6 +50,8 @@ import { slideScene } from "./lib/slide-scene.mjs";
 import { templateStore } from "./lib/templates.mjs";
 import { checkClips } from "./lib/timelineCheck.mjs";
 import { earlierVersions, exportBase, laterVersions, sameGraphic, saveVersion } from "./lib/versions.mjs";
+import { audioLevels, audioSeconds, buildPodcast, ffmpegCanAssemble } from "./lib/podcast.mjs";
+import { fullProject } from "./src/mgm/podcastPlan.mjs";
 import { GRAPHIC_KINDS, isOverlay, OLD_FILE_LABELS, panelOf } from "./src/mgm/graphicTypes.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -266,6 +268,7 @@ const tidied = await pruneUploads({
   made: MADE,
   templates: MY_TEMPLATES,
   draft: DRAFT,
+  podcasts: path.join(DATA, "podcasts"),
   recentDecks: cachedSettings.recentDecks ?? [],
   dryRun: !!process.env.MGM_PRUNE_DRY,
 }).catch((e) => (console.error(`Tidying uploads failed: ${e.message}`), null));
@@ -428,6 +431,10 @@ const pump = async () => {
   Object.defineProperty(job, "cancel", { value: () => controller.abort(), configurable: true });
   try {
     await checkWritable(job.folder);
+    if (job.kind === "podcast") {
+      await runPodcast(job, controller.signal);
+      return;
+    }
     const kind = TYPES[job.type];
     const overlay = isOverlay(job.type, job.props);
     const brand = await activeBrandForRender(job.props);
@@ -514,6 +521,95 @@ const pump = async () => {
     busy = false;
     pump();
   }
+};
+
+/* ---------------- podcast videos (18 Dec 2026) ---------------- */
+
+// A project is the episode's audio (by its place on this Mac: it's too big to copy), its transcript and what's
+// picked from it, saved as data/podcasts/<id>.json. The parts Chrome draws are kept in podcast-cache, so a change
+// redraws only what changed.
+const PODCASTS = path.join(DATA, "podcasts");
+const PODCAST_CACHE = path.join(DATA, "podcast-cache");
+const podcastId = (id) => (typeof id === "string" && /^[a-z0-9-]{6,40}$/.test(id) ? id : null);
+const podcastFile = (id) => path.join(PODCASTS, `${id}.json`);
+const readPodcast = async (id) => {
+  if (!podcastId(id)) return null;
+  try {
+    return fullProject(JSON.parse(await fsp.readFile(podcastFile(id), "utf8")));
+  } catch {
+    return null;
+  }
+};
+
+const runPodcast = async (job, signal) => {
+  const project = await readPodcast(job.projectId);
+  if (!project) throw new Error("That podcast project isn't saved any more.");
+  const brand = await activeBrandForRender(null);
+  const started = Date.now();
+  const r = await buildPodcast({
+    project,
+    renderUrl: renderUrl(),
+    assetBase: ORIGIN,
+    brand,
+    ink: job.ink,
+    folder: job.folder,
+    name: job.name,
+    cacheDir: PODCAST_CACHE,
+    signal,
+    onProgress: (p, step) => {
+      job.progress = p;
+      job.step = step;
+      desktopHooks.onExportProgress?.(p);
+    },
+  });
+  if (job.cancelled) throw new Error("cancelled");
+  job.renderSeconds = Math.round((Date.now() - started) / 100) / 10;
+  job.file = r.video;
+  job.notes = r.notes;
+  const entry = {
+    id: job.id,
+    type: "podcast",
+    name: job.name,
+    props: { projectId: job.projectId },
+    file: r.video,
+    files: { captions: r.captions ?? null, chapters: r.chapters ?? null, thumbnail: r.thumbnail ?? null },
+    notes: r.notes,
+    format: "mp4",
+    renderSeconds: job.renderSeconds,
+    createdAt: new Date().toISOString(),
+  };
+  await writeJson(path.join(LIBRARY, `${job.id}.json`), entry);
+  await countExport("podcast").catch((e) => console.error(`Counting the export failed: ${e.message}`));
+  job.status = "done";
+  console.log(`Exported ${r.video} (${job.renderSeconds}s)`);
+};
+
+const queuePodcast = async ({ projectId, folder, name, ink }) => {
+  const project = await readPodcast(projectId);
+  if (!project) throw new Error("Save the podcast project first.");
+  if (!project.audio?.path) throw new Error("Choose the episode's audio first.");
+  if (!folder) throw new Error("Choose an export folder first.");
+  const can = ffmpegCanAssemble();
+  if (!can.ok) throw new Error(can.reason);
+  await checkWritable(folder);
+  await rememberFolder(folder);
+  const job = {
+    id: `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`,
+    kind: "podcast",
+    type: "podcast",
+    projectId,
+    name: String(name || project.name || "episode").slice(0, 80),
+    folder,
+    format: "mp4",
+    ink: /^#[0-9a-f]{6}$/i.test(ink ?? "") ? ink : "#FFFFFF",
+    props: { projectId },
+    status: "queued",
+    progress: 0,
+    createdAt: new Date().toISOString(),
+  };
+  jobs.unshift(job);
+  pump();
+  return job;
 };
 
 /* ---------------- HTTP ---------------- */
@@ -1041,6 +1137,94 @@ app.post("/api/choose-folder", async (req, res) => {
   res.json({ folder });
 });
 
+/* ---------------- podcast projects ---------------- */
+
+app.get("/api/podcasts", async (_req, res) => {
+  const names = (await fsp.readdir(PODCASTS).catch(() => [])).filter((f) => f.endsWith(".json"));
+  const list = [];
+  for (const f of names) {
+    const p = await readPodcast(f.replace(/\.json$/, ""));
+    if (p) list.push({ id: p.id, name: p.name, updatedAt: p.updatedAt ?? "", audio: p.audio?.name ?? "", items: p.items.length });
+  }
+  list.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  res.json({ projects: list, ...ffmpegCanAssemble() });
+});
+
+app.get("/api/podcasts/:id", async (req, res) => {
+  const p = await readPodcast(req.params.id);
+  if (!p) return res.status(404).json({ error: "That podcast project isn't saved here." });
+  res.json(p);
+});
+
+app.post("/api/podcasts", async (req, res) => {
+  const body = req.body ?? {};
+  const id = podcastId(body.id) ?? `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
+  const project = { ...fullProject(body), id, updatedAt: new Date().toISOString() };
+  await fsp.mkdir(PODCASTS, { recursive: true });
+  await writeJson(podcastFile(id), project);
+  res.json({ id, updatedAt: project.updatedAt });
+});
+
+// Removed projects go to podcasts/removed, not away: they can be put back by hand.
+app.post("/api/podcasts/remove", async (req, res) => {
+  const id = podcastId(req.body?.id);
+  if (!id || !fs.existsSync(podcastFile(id))) return res.status(404).json({ error: "That podcast project isn't saved here." });
+  await fsp.mkdir(path.join(PODCASTS, "removed"), { recursive: true });
+  await fsp.rename(podcastFile(id), path.join(PODCASTS, "removed", `${id}.json`));
+  res.json({ ok: true });
+});
+
+const AUDIO_EXTS = ["mp3", "wav", "m4a", "aac", "aif", "aiff", "flac"];
+app.post("/api/podcasts/choose-audio", async (req, res) => {
+  const start = [req.body?.current && path.dirname(req.body.current), os.homedir()].find((f) => f && fs.existsSync(f));
+  const file = desktopHooks.chooseFile
+    ? await desktopHooks.chooseFile(start, "Choose the episode's audio", AUDIO_EXTS)
+    : await chooseFile(start, "Choose the episode's audio:", ["public.audio"]);
+  if (!file) return res.json({ audio: null });
+  try {
+    res.json({ audio: { path: file, name: path.basename(file), duration: await audioSeconds(file) } });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// The episode's audio, for listening in the workspace: only the file a saved project names.
+app.get("/api/podcasts/:id/audio", async (req, res) => {
+  const p = await readPodcast(req.params.id);
+  if (!p?.audio?.path || !fs.existsSync(p.audio.path)) return res.status(404).end();
+  res.sendFile(p.audio.path, { dotfiles: "allow" });
+});
+
+// The meter's levels for the preview, worked out once for each audio file (and kept beside the drawn parts).
+app.get("/api/podcasts/:id/levels", async (req, res) => {
+  const p = await readPodcast(req.params.id);
+  if (!p?.audio?.path || !fs.existsSync(p.audio.path)) return res.status(404).json({ error: "The episode's audio isn't there." });
+  const st = await fsp.stat(p.audio.path);
+  const key = crypto.createHash("sha1").update(JSON.stringify([p.audio.path, st.size, st.mtimeMs, p.fps])).digest("hex").slice(0, 20);
+  const file = path.join(PODCAST_CACHE, `levels-${key}.json`);
+  try {
+    return res.type("json").send(await fsp.readFile(file, "utf8"));
+  } catch {}
+  try {
+    const levels = await audioLevels(p.audio.path, p.fps);
+    await fsp.mkdir(PODCAST_CACHE, { recursive: true });
+    const out = JSON.stringify({ fps: p.fps, levels });
+    await fsp.writeFile(file, out);
+    res.type("json").send(out);
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+app.post("/api/podcasts/export", async (req, res) => {
+  try {
+    const job = await queuePodcast(req.body ?? {});
+    res.json({ id: job.id });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 /* ---------------- rendering & exports list ---------------- */
 
 const appLabels = () => [...new Set([...Object.values(TYPES).map((k) => k.fileLabel), ...Object.keys(OLD_FILE_LABELS)])];
@@ -1222,7 +1406,7 @@ app.post("/api/items/retry", async (req, res) => {
   const failed = jobs.find((j) => j.id === req.body?.id && j.status === "failed");
   if (!failed) return res.status(404).json({ error: "That export isn't in the failed list any more." });
   try {
-    await queueJob(failed);
+    await (failed.kind === "podcast" ? queuePodcast(failed) : queueJob(failed));
     jobs.splice(jobs.indexOf(failed), 1);
     res.json({ ok: true });
   } catch (err) {

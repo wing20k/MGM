@@ -22,6 +22,7 @@ export const PODCAST_DEFAULTS = {
   meter: "bars", // the audio meter, or "off"
   offset: 0, // seconds of video before the audio starts
   shorts: [],
+  exportFolder: "", // where this episode's videos go, once chosen (the folder last used until then)
   items: [], // { id, kind: "quote" | "guest" | "chapter", at (seconds into the audio), seconds?, text, attribution, role, name, title }
 };
 

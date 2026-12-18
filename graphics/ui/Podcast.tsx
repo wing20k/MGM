@@ -7,6 +7,7 @@ import { cuesToWords, parseSrt } from "../src/mgm/srt.mjs";
 import { fullProject, PODCAST_MOTIONS, itemReady, itemSeconds, planPodcast, type PodcastItem, type PodcastProject } from "../src/mgm/podcastPlan.mjs";
 import { activeColours, darkInk, inkOf } from "../src/mgm/shared";
 import { api, type Config, IMAGE_ACCEPT, newId, upload } from "./api";
+import type { Item } from "./Exports";
 import { Slider } from "./controls";
 import { PodcastChatbot } from "./PodcastChatbot";
 import { addSuggestions } from "./podcastPrompt";
@@ -25,10 +26,18 @@ const inkHex = (colour: string) => {
   return /^#[0-9a-f]{6}$/i.test(ink) ? ink : /^#[0-9a-f]{6}$/i.test(darkInk()) ? darkInk() : "#FFFFFF";
 };
 
-export const PodcastWorkspace: React.FC<{ projectId: string | null; config: Config | null; colour: string; onClose: () => void; onQueued: () => void }> = ({
+export const PodcastWorkspace: React.FC<{
+  projectId: string | null;
+  config: Config | null;
+  colour: string;
+  exports: Item[];
+  onClose: () => void;
+  onQueued: () => void;
+}> = ({
   projectId,
   config,
   colour,
+  exports,
   onClose,
   onQueued,
 }) => {
@@ -65,7 +74,7 @@ export const PodcastWorkspace: React.FC<{ projectId: string | null; config: Conf
       </div>
       {error && <p className="error">{error}</p>}
       {!id && <ProjectList onOpen={setId} onNew={() => void create().catch((e) => setError(e.message))} />}
-      {id && project && <Editor key={id} id={id} project={project} setProject={setProject} config={config} onQueued={onQueued} />}
+      {id && project && <Editor key={id} id={id} project={project} setProject={setProject} config={config} exports={exports} onQueued={onQueued} />}
     </div>
   );
 };
@@ -121,11 +130,19 @@ const ProjectList: React.FC<{ onOpen: (id: string) => void; onNew: () => void }>
   );
 };
 
-const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: PodcastProject) => void; config: Config | null; onQueued: () => void }> = ({
+const Editor: React.FC<{
+  id: string;
+  project: PodcastProject;
+  setProject: (p: PodcastProject) => void;
+  config: Config | null;
+  exports: Item[];
+  onQueued: () => void;
+}> = ({
   id,
   project,
   setProject,
   config,
+  exports,
   onQueued,
 }) => {
   const p = project;
@@ -275,11 +292,17 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
 
   // Shorts: vertical clips of a stretch of the episode, previewed in place of the video.
   const [shortOpen, setShortOpen] = useState<string | null>(null);
-  const [folder, setFolder] = useState(config?.defaultExportFolder || config?.recentFolders?.[0] || "");
-  // The settings can come after the workspace opens: the folder last used, once they do.
+  // Where the videos go: the folder chosen for this episode, kept with it; until one is, the folder last used
+  // anywhere, asked for afresh (the app's copy of the settings is from when it opened).
+  const [lastFolder, setLastFolder] = useState(config?.recentFolders?.[0] || config?.defaultExportFolder || "");
   useEffect(() => {
-    if (!folder && config) setFolder(config.defaultExportFolder || config.recentFolders?.[0] || "");
-  }, [config]); // eslint-disable-line react-hooks/exhaustive-deps
+    api<Config>("/api/config").then(
+      (c) => setLastFolder(c.recentFolders?.[0] || c.defaultExportFolder || ""),
+      () => {},
+    );
+  }, []);
+  const folder = p.exportFolder || lastFolder;
+  const setFolder = (f: string) => set({ exportFolder: f });
   const addShort = (range: { from: number; to: number }, title = "") => {
     const made: PodcastShortItem = { id: newId(), ...shortBounds(range.from, range.to, duration), title };
     set({ shorts: [...p.shorts, made] });
@@ -471,6 +494,11 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
             ))}
           </ul>
         )}
+        <div className="podcast-settings">
+          <Look p={p} set={set} onArtwork={chooseArtwork} />
+          <Titles p={p} set={set} />
+          <ExportBox id={id} p={p} folder={folder} setFolder={setFolder} saved={saved} exports={exports} onQueued={onQueued} />
+        </div>
       </section>
 
       <section className="podcast-col podcast-right panel">
@@ -497,17 +525,12 @@ const Editor: React.FC<{ id: string; project: PodcastProject; setProject: (p: Po
           />
         ))}
         <Shorts
-          id={id}
           p={p}
           open={shortOpen}
-          folder={folder}
           onOpen={(x) => (shortOpen === x.id ? setShortOpen(null) : openShort(x))}
           onPatch={patchShort}
           onRemove={removeShort}
-          onQueued={onQueued}
         />
-        <Look p={p} set={set} onArtwork={chooseArtwork} />
-        <ExportBox id={id} p={p} folder={folder} setFolder={setFolder} saved={saved} onQueued={onQueued} />
       </section>
       {asking && (
         <PodcastChatbot
@@ -628,29 +651,12 @@ const ItemCard: React.FC<{
 
 /** The project's shorts: each a stretch of the episode made into a vertical video, with its own Export. */
 const Shorts: React.FC<{
-  id: string;
   p: PodcastProject;
   open: string | null;
-  folder: string;
   onOpen: (x: PodcastShortItem) => void;
   onPatch: (shortId: string, patch: Partial<PodcastShortItem>) => void;
   onRemove: (shortId: string) => void;
-  onQueued: () => void;
-}> = ({ id, p, open, folder, onOpen, onPatch, onRemove, onQueued }) => {
-  const [note, setNote] = useState("");
-  const [error, setError] = useState("");
-  const exportShort = async (x: PodcastShortItem) => {
-    setError("");
-    setNote("");
-    try {
-      await api("/api/podcasts", { ...p, id });
-      await api("/api/podcasts/export", { projectId: id, shortId: x.id, folder, name: p.name });
-      setNote("Exporting: it's in the Exports list.");
-      onQueued();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
+}> = ({ p, open, onOpen, onPatch, onRemove }) => {
   const nudge = (x: PodcastShortItem, end: "from" | "to", by: number) => onPatch(x.id, { [end]: Math.round((x[end] + by) * 10) / 10 });
   return (
     <details className="podcast-shorts" open>
@@ -687,14 +693,10 @@ const Shorts: React.FC<{
             <button className="filebtn small" title="End a second later" onClick={() => nudge(x, "to", 1)}>
               +1 s
             </button>
-            <button className="filebtn small" disabled={!p.audio || !folder} title={folder ? `Into ${folder}` : "Choose a folder under Export first"} onClick={() => void exportShort(x)}>
-              Export
-            </button>
           </div>
         </div>
       ))}
-      {note && <p className="hint">{note}</p>}
-      {error && <p className="error">{error}</p>}
+      {p.shorts.length > 0 && <p className="hint">Exported with the video, under Export: untick any you don't want this time.</p>}
     </details>
   );
 };
@@ -737,7 +739,12 @@ const Look: React.FC<{ p: PodcastProject; set: (patch: Partial<PodcastProject>) 
         </button>
       )}
     </div>
-    <h4>Intro</h4>
+  </details>
+);
+
+const Titles: React.FC<{ p: PodcastProject; set: (patch: Partial<PodcastProject>) => void }> = ({ p, set }) => (
+  <details className="podcast-look" open>
+    <summary>Intro and end card</summary>
     <input placeholder="Title under the picture (the episode name if empty)" value={p.intro.title} onChange={(e) => set({ intro: { ...p.intro, title: e.target.value } })} />
     <Slider label="Intro" value={p.intro.seconds} min={3} max={12} step={0.5} fmt={(v) => `${v} s`} onChange={(v) => set({ intro: { ...p.intro, seconds: v } })} />
     <h4>End card</h4>
@@ -750,29 +757,42 @@ const Look: React.FC<{ p: PodcastProject; set: (patch: Partial<PodcastProject>) 
   </details>
 );
 
-const ExportBox: React.FC<{ id: string; p: PodcastProject; folder: string; setFolder: (f: string) => void; saved: Saved; onQueued: () => void }> = ({
-  id,
-  p,
-  folder,
-  setFolder,
-  saved,
-  onQueued,
-}) => {
+const ACTIVE = ["queued", "rendering", "copying", "adding"];
+
+/** Export: where to, what (the video and each short, ticked), and how this episode's exports are getting on. */
+const ExportBox: React.FC<{
+  id: string;
+  p: PodcastProject;
+  folder: string;
+  setFolder: (f: string) => void;
+  saved: Saved;
+  exports: Item[];
+  onQueued: () => void;
+}> = ({ id, p, folder, setFolder, saved, exports, onQueued }) => {
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
   const [error, setError] = useState("");
+  const [skip, setSkip] = useState<Set<string>>(new Set());
+  const [since] = useState(() => new Date(Date.now() - 60_000).toISOString());
+  const tick = (key: string, on: boolean) => {
+    const next = new Set(skip);
+    if (on) next.delete(key);
+    else next.add(key);
+    setSkip(next);
+  };
   const choose = async () => {
     const r = await api<{ folder: string | null }>("/api/choose-folder", { current: folder, prompt: "Save the podcast videos in:" });
     if (r.folder) setFolder(r.folder);
   };
+  const shorts = p.shorts.filter((x) => !skip.has(x.id));
+  const video = !skip.has("video");
+  const count = (video ? 1 : 0) + shorts.length;
   const go = async () => {
     setBusy(true);
     setError("");
-    setNote("");
     try {
       await api("/api/podcasts", { ...p, id });
-      await api("/api/podcasts/export", { projectId: id, folder, name: p.name, ink: inkHex(p.colour) });
-      setNote("Exporting: it's in the Exports list. The captions (.srt), chapters and thumbnail go beside the video.");
+      if (video) await api("/api/podcasts/export", { projectId: id, folder, name: p.name, ink: inkHex(p.colour) });
+      for (const x of shorts) await api("/api/podcasts/export", { projectId: id, shortId: x.id, folder, name: p.name });
       onQueued();
     } catch (e) {
       setError((e as Error).message);
@@ -780,21 +800,76 @@ const ExportBox: React.FC<{ id: string; p: PodcastProject; folder: string; setFo
       setBusy(false);
     }
   };
+  // This episode's exports: those going now, and those finished since the workspace opened.
+  const mine = exports.filter((it) => (it.type as string) === "podcast" && it.props?.projectId === id && (ACTIVE.includes(it.status) || it.createdAt >= since)).slice(0, 8);
+  const shortLabel = (x: PodcastShortItem) => (x.title?.trim() ? x.title.trim() : `Short ${timeLabel(x.from)}–${timeLabel(x.to)}`);
   return (
     <div className="podcast-export">
       <h3>Export</h3>
       <div className="podcast-folder">
-        <button onClick={() => void choose()}>Folder…</button> <span className="hint">{folder || "No folder chosen"}</span>
+        <button className="filebtn small" onClick={() => void choose()}>
+          Folder…
+        </button>
+        <span className="hint" title={folder}>
+          {folder ? folder.split("/").filter(Boolean).slice(-2).join("/") : "No folder chosen"}
+        </span>
       </div>
-      <button className="primary" disabled={busy || !p.audio || !folder} onClick={() => void go()}>
-        Export video (MP4, 1080p)
+      <label className="check">
+        <input type="checkbox" checked={video} onChange={(e) => tick("video", e.target.checked)} /> The video (MP4, 1080p)
+      </label>
+      {p.shorts.map((x) => (
+        <label key={x.id} className="check">
+          <input type="checkbox" checked={!skip.has(x.id)} onChange={(e) => tick(x.id, e.target.checked)} /> {shortLabel(x)} <span className="hint">(short)</span>
+        </label>
+      ))}
+      <button className="primary" disabled={busy || !p.audio || !folder || !count} title={folder ? `Into ${folder}` : "Choose a folder first"} onClick={() => void go()}>
+        {count > 1 ? `Export ${count} videos` : "Export"}
       </button>
       <p className="hint">
         {saved === "failed" ? "Couldn't save the project: check the app is still running." : saved === "saved" ? "Saved." : "Saving…"}
         {!p.audio && " Choose the episode's audio to export."}
+        {video && " The captions (.srt), chapters and thumbnail go beside the video."}
       </p>
-      {note && <p className="hint">{note}</p>}
       {error && <p className="error">{error}</p>}
+      {mine.length > 0 && (
+        <ul className="podcast-jobs">
+          {mine.map((it) => (
+            <li key={it.id}>
+              <div className="podcast-job-head">
+                <span>{it.props?.shortId ? "Short" : "Video"}</span>
+                <span className="hint">
+                  {it.status === "queued"
+                    ? "waiting"
+                    : ACTIVE.includes(it.status)
+                      ? `${it.step ? it.step.toLowerCase() : "exporting"} ${Math.round((it.progress ?? 0) * 100)}%`
+                      : it.status === "done"
+                        ? "done"
+                        : it.wasCancelled
+                          ? "cancelled"
+                          : "failed"}
+                </span>
+                {ACTIVE.includes(it.status) && (
+                  <button className="link" onClick={() => api("/api/items/cancel", { id: it.id }).catch(() => {})}>
+                    Cancel
+                  </button>
+                )}
+                {it.status === "done" && it.file && (
+                  <button className="link" onClick={() => api("/api/reveal", { file: it.file }).catch(() => {})}>
+                    Show in Finder
+                  </button>
+                )}
+              </div>
+              {ACTIVE.includes(it.status) && (
+                <div className="bar">
+                  <div style={{ width: `${(it.progress ?? 0) * 100}%` }} />
+                </div>
+              )}
+              {it.status === "done" && it.file && <div className="hint podcast-job-file">{it.file.split("/").pop()}</div>}
+              {it.status === "failed" && it.error && <div className="error">{it.error}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 };

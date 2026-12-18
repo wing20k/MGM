@@ -20,6 +20,7 @@ export type PodcastProject = {
   offset: number;
   items: PodcastItem[];
   shorts: { id: string; from: number; to: number; title?: string }[];
+  exportFolder: string;
 };
 export type PodcastPart = { key: string; role: "background" | "intro" | "corner" | "quote" | "guest" | "chapter" | "end"; item?: string; type: string; props: Record<string, any>; start: number; frames: number; overlay: boolean };
 export type PodcastPlan = { fps: number; total: number; introFrames: number; audioStart: number; endStart: number; parts: PodcastPart[]; warnings: string[] };

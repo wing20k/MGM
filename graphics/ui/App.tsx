@@ -840,11 +840,9 @@ export const App: React.FC = () => {
           projectId={podcast.id}
           config={config}
           colour={props.colour}
+          exports={exports.items}
           onClose={() => setPodcast(null)}
-          onQueued={() => {
-            exports.refresh();
-            if (!exportsOpen) toggleExports();
-          }}
+          onQueued={() => void exports.refresh()}
         />
       )}
       {teamOpen && (

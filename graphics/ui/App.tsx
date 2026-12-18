@@ -694,13 +694,14 @@ export const App: React.FC = () => {
         }
       >
         <div className="header-tools">
+          {/* First, so the buttons after it stay where they were before podcasts came in. */}
+          <button title="Turn a podcast episode's audio and transcript into a branded video" onClick={() => setPodcast({ id: null })}>Podcast video…</button>
           <button onClick={() => { setTemplateNote(""); setTemplates("pick"); }}>Templates…</button>
           <button onClick={() => { setTemplateNote(""); setTemplates("save"); }}>Save as template…</button>
           {teamConfigured && (
             <button title="Shared graphics in your Team Folder" onClick={() => setTeamOpen(true)}>Team graphics…</button>
           )}
           <button onClick={openRecentDecks}>Recent decks…</button>
-          <button title="Turn a podcast episode's audio and transcript into a branded video" onClick={() => setPodcast({ id: null })}>Podcast video…</button>
         </div>
         <div className="header-status">
           {canPutBack && <button className="link" title="Puts back what was in the form before Show example" onClick={putBack}>Back to what you had</button>}

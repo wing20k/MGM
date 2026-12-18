@@ -1,0 +1,42 @@
+// Types for podcastPlan.mjs (plain JavaScript, so the server can read it).
+import type { Cue } from "./srt.mjs";
+export type PodcastItem = { id: string; kind: "quote" | "guest" | "chapter"; at: number; seconds?: number; text?: string; attribution?: string; role?: string; name?: string; title?: string; eyebrow?: string };
+export type PodcastProject = {
+  version: number;
+  id?: string;
+  name: string;
+  fps: number;
+  audio: { path: string; name: string; duration: number } | null;
+  srtName: string;
+  cues: Cue[];
+  artwork: string;
+  colour: string;
+  backgroundStyle: string;
+  textScale: number;
+  intro: { seconds: number; title: string };
+  end: { seconds: number; headline: string; url: string; qr: boolean };
+  meter: "bars" | "off";
+  offset: number;
+  items: PodcastItem[];
+};
+export type PodcastPart = { key: string; role: "background" | "intro" | "corner" | "quote" | "guest" | "chapter" | "end"; item?: string; type: string; props: Record<string, any>; start: number; frames: number; overlay: boolean };
+export type PodcastPlan = { fps: number; total: number; introFrames: number; audioStart: number; endStart: number; parts: PodcastPart[]; warnings: string[] };
+export declare const PODCAST_DEFAULTS: PodcastProject;
+export declare const LOOP_SECONDS: number;
+export declare const GAP_SECONDS: number;
+export declare const fullProject: (p?: Partial<PodcastProject>) => PodcastProject;
+export declare const quoteSeconds: (text: string) => number;
+export declare const itemSeconds: (item: PodcastItem) => number;
+export declare const itemReady: (item: PodcastItem) => boolean;
+export declare const clock: (seconds: number) => string;
+export declare const planPodcast: (project: Partial<PodcastProject>, o: { duration: number }) => PodcastPlan;
+export declare const youtubeChapters: (project: Partial<PodcastProject>, plan: PodcastPlan) => { text: string; problems: string[] };
+export declare const buildAssembleArgs: (o: {
+  plan: PodcastPlan;
+  files: Record<string, string>;
+  audio: string;
+  meter?: { x: number; y: number; width: number; height: number } | null;
+  rate: string;
+  encoder: string[];
+  out: string;
+}) => { args: string[]; inputs: string[] };

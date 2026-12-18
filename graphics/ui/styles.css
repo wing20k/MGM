@@ -1070,7 +1070,7 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .podcast-item-body { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .podcast-item-body textarea, .podcast-item-body input, .podcast-look input:not([type]), .podcast-look select { width: 100%; }
 .podcast-item-times { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.podcast-look { margin-top: 14px; display: block; }
+.podcast-look { display: block; }
 .podcast-look > * + * { margin-top: 6px; }
 .podcast-look summary { cursor: pointer; font-weight: 600; }
 .podcast-colours { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1078,7 +1078,19 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .podcast-colours button.on { border-color: #fff; }
 .podcast-artwork { display: flex; align-items: center; gap: 8px; }
 .podcast-artwork img { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; }
-.podcast-export { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
+/* Under the preview: the look, the intro and end card, and Export, side by side where there's room. */
+.podcast-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; align-items: start; }
+.podcast-settings > * { margin: 0; padding: 10px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); }
+.podcast-settings h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.podcast-export { display: flex; flex-direction: column; gap: 6px; }
+.podcast-export .primary { margin-top: 4px; }
+.podcast-export p { margin: 0; }
+.podcast-folder { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.podcast-folder .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.podcast-jobs { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.podcast-job-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+.podcast-job-head .hint { flex: 1; }
+.podcast-job-file { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .podcast-field { display: flex; align-items: center; gap: 8px; }
 .podcast-field > span { flex: none; font-size: 12px; color: var(--muted); }
 .podcast-field > select { flex: 1; min-width: 0; }
@@ -1097,3 +1109,4 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .podcast-shorts > summary { font-weight: 650; cursor: pointer; }
 .podcast-short { border-left: 3px solid #4f9fd8; border-radius: 3px; padding: 4px 6px; display: flex; flex-direction: column; gap: 4px; }
 .podcast-short.on { background: var(--panel-2); }
+.podcast-settings .podcast-field { flex-direction: column; align-items: stretch; gap: 2px; }

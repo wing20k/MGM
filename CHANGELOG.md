@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.3.0
+
+### Added
+- **Podcast videos**: **Podcast** in the header makes an episode's audio and SRT transcript into a branded 1080p video for YouTube. It has pull quotes when they're said, a guest card, chapter cards, a moving background that loops without a seam, an intro over the opening and an end card with a QR code. The captions (`.srt`), YouTube chapters and a thumbnail go beside it. A 30-minute episode takes a few minutes, and exporting again only draws what changed
+- **Picking quotes**: drag across words in the transcript to add a quote, guest card or chapter, or use **+ card** beside a name someone says. Opening a card shows it in the preview
+- **Suggest with a chatbot**: your own chatbot suggests quotes, chapters and guest cards from the transcript, to tick and add. Nothing is sent from the app. Quotes not said word for word are left out, with a note to paste back
+- **Along the bottom**: an audio meter, captions of what's said, both, or nothing
+- **Background motion**: Soft light, Floating shapes, Drawing lines, Waves, Dot ripple or Still
+- **Shorts**: vertical videos (1080 × 1920, 15 to 90 seconds) of a stretch of the episode, with the words burned in, for YouTube Shorts, Reels and TikTok
+- **The quote reel**: the quotes alone, large, then the end card, with no sound and looping without a seam, for screens around the building
+- **Export** for an episode: its own folder, a tick for the video, each short and the reel (with **All**, **None** and **Only**), and each export's progress in the workspace
+
 ## 4.2.0
 
 ### Added

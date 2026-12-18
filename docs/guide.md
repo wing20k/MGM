@@ -859,6 +859,102 @@ or as many as you set), on one line along the bottom as subtitles: each run come
 it, breaking early at a comma, full stop or pause; starred words are bold, and over footage it starts with a soft
 shadow.
 
+### Podcast videos
+
+**Podcast** in the header (before Templates) turns an episode's audio and its SRT transcript into a branded video for
+YouTube, all from one episode project:
+- **the video:** 1080p, the whole episode, with pull quotes as they're said, a guest card, chapter cards and an end card with a QR code
+- **vertical shorts** for social media
+- **a silent quote reel** for screens with no sound
+
+Episodes are kept in the app: **Other episodes…** goes back to the list, and every change is saved as you go.
+
+**The audio and transcript.** **Choose the audio…** picks the episode's file (MP3, WAV, M4A, AAC, AIFF or FLAC). It's
+used where it is, not copied, so don't move it before exporting. **Add the transcript (SRT)…** reads the captions file
+your transcription tool makes. Speaker labels aren't needed, and tags and markers such as `[MUSIC]` are left out. The
+transcript shows as sentences on the left, with **Follow** keeping the one being said in view. Click a time to listen
+from there. Until the audio is chosen, the preview runs for the transcript's length.
+
+**Cards.** Drag across words in the transcript (shift-click to stretch the choice), then choose one of:
+- **Add as quote:** a pull quote of those words, shown when they're said
+- **Guest card here:** a name and role, where they start
+- **Chapter here:** a chapter card and a YouTube chapter
+- **Make a short:** see Shorts below
+
+**Names said** lists the people who introduce themselves ("I'm …"), each with **+ card** to make their guest card
+there. Type the name and role yourself: a name found this way can be wrong.
+
+Every card is listed under **Cards** on the right. Open one to:
+- edit its words
+- move it with **−0.5 s** and **+0.5 s**
+- change how long it's **Shown for**
+- **Play** it
+
+Opening a card also moves the preview to it. A quote uses what was said: if you change a word or two, the card shows
+your words, and it says so.
+
+Cards never cover each other. A card that comes while the one before (or the intro) is still showing waits for it, and
+the list under the preview says how late it is. YouTube only shows chapters when there are three or more, each at least
+10 seconds long, and the first at 0:00. If needed, the app adds a first chapter at 0:00, named after the episode.
+
+**Suggest with a chatbot** (above Cards) asks your own chatbot to pick quotes, chapters and guest cards. Nothing is
+sent from the app.
+1. **Copy these for the chatbot**, then paste into a new chat. **Save as a file…** is for chatbots that cut long pastes short.
+2. Paste the chatbot's whole answer back.
+3. Tick the suggestions you want, then add them. Play one to hear it first.
+
+Quotes the chatbot didn't take word for word from the transcript are listed with a note to paste back to it. The
+summary it writes can be copied for the YouTube description.
+
+**Look**, under the preview:
+- the colour and background
+- **Background motion:** Soft light, Floating shapes, Drawing lines, Waves, Dot ripple or Still. It loops without a seam behind the cards.
+- **Text size**
+- **Along the bottom:** the **Audio meter**, **Captions** (what's said, a line or two at a time, hidden while a quote or guest card shows), both, or **Nothing**
+- the episode picture. With no picture, the brand's logo is used.
+
+**Intro and end card:**
+- **The intro** shows the picture and a title over the start of the episode, then the picture moves to the corner. The audio starts at 0:00, so captions and chapters stay in time.
+- **The end card** comes after the audio, with what to do next, the web address and its QR code.
+
+**Shorts** are vertical videos (1080 × 1920), from 15 to 90 seconds long, for YouTube Shorts, Reels and TikTok. Each
+has the words burned in, a line at a time with the word being said lit, and the audio meter. To make one:
+- pick words and choose **Make a short**, or open a quote and choose it there. Either way it takes the whole sentences around them.
+- set its start and end under **Shorts** with **−1 s** and **+1 s**
+- give it a title if you like
+
+**Preview it** (or the tabs above the preview: **Full video**, each short, **Quote reel**) shows it. **Back to the
+video** returns.
+
+**The quote reel** is for screens with no sound: the quotes alone, larger, one after another, then the end card. It
+loops round without a seam. Under **Quote reel** on the right:
+- set how long **Each quote at least** shows. Longer quotes stay longer.
+- untick quotes to leave out of the reel. They stay on the video.
+
+It has its own Play in the preview, as it has no audio.
+
+**Export**, under the preview:
+1. Choose the **Folder**. It's kept for the episode.
+2. Tick what to export: the video, each short and the quote reel. **All**, **None** and **Only** Video, Shorts or Reel are quicker.
+3. Click **Export**.
+
+Each export shows its progress, with **Cancel**, then **Show in Finder** once it's done. They're in the main exports
+list too.
+
+| What | File |
+|---|---|
+| The video | `Podcast_<episode>_v01.mp4` |
+| Captions, for YouTube's own captions | `Podcast_<episode>_v01.srt`, beside it |
+| Chapters, to paste into the description | `Podcast_<episode>_v01_chapters.txt`, beside it |
+| A thumbnail | `Podcast_<episode>_v01_thumbnail.png`, beside it |
+| Each short | `PodcastShort_<title or start>_v01.mp4` |
+| The quote reel (no sound) | `PodcastReel_<episode>_v01.mp4` |
+
+Exports are never overwritten: the next export of the same name is `_v02`.
+
+A 30-minute episode takes a few minutes to export. The drawn parts are kept, so exporting again after changing one
+quote only draws that quote again. A short or the reel takes a minute or two.
+
 ### Templates
 
 A template is a graphic's settings saved under a name, as a starting point. The two

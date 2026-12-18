@@ -1110,3 +1110,7 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .podcast-short { border-left: 3px solid #4f9fd8; border-radius: 3px; padding: 4px 6px; display: flex; flex-direction: column; gap: 4px; }
 .podcast-short.on { background: var(--panel-2); }
 .podcast-settings .podcast-field { flex-direction: column; align-items: stretch; gap: 2px; }
+/* Above the preview: the full video or one of the shorts. */
+.podcast-views { display: flex; flex-wrap: wrap; gap: 4px; }
+.podcast-views button { font-size: 12px; padding: 4px 10px; border-radius: 14px; }
+.podcast-views button.on { background: var(--accent); color: #fff; border-color: var(--accent); }

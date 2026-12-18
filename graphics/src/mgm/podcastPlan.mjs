@@ -20,6 +20,7 @@ export const PODCAST_DEFAULTS = {
   intro: { seconds: 6, title: "" },
   end: { seconds: 15, headline: "", url: "", qr: true },
   meter: "bars", // the audio meter, or "off"
+  captions: false, // what's said along the bottom (podcastCaptions.mjs), with the meter or instead of it
   offset: 0, // seconds of video before the audio starts
   shorts: [],
   exportFolder: "", // where this episode's videos go, once chosen (the folder last used until then)
@@ -201,10 +202,11 @@ export const youtubeChapters = (project, plan) => {
 
 /**
  * ffmpeg's arguments to put the video together. `files`: the part files by key (background, intro, corner, end and
- * each card), `audio`, and `meter` ({ x, y, width, height } of the meter's raw RGBA frames on stdin) or null.
+ * each card), `audio`, `meter` ({ x, y, width, height } of the meter's raw RGBA frames on stdin) or null, and
+ * `captions` ({ x, y, width, height, fps } of the captions' raw RGBA frames on pipe 3) or null.
  * `rate`: the frame rate as ffmpeg writes it ("30", "30000/1001"). `encoder`: the H.264 encoder's arguments.
  */
-export const buildAssembleArgs = ({ plan, files, audio, meter = null, rate, encoder, out }) => {
+export const buildAssembleArgs = ({ plan, files, audio, meter = null, captions = null, rate, encoder, out }) => {
   const args = ["-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:2", "-nostats"];
   const inputs = [];
   const add = (opts, file) => {
@@ -214,6 +216,8 @@ export const buildAssembleArgs = ({ plan, files, audio, meter = null, rate, enco
   const bg = add(["-stream_loop", "-1"], files.background);
   const au = add([], audio);
   const mt = meter ? add(["-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${meter.width}x${meter.height}`, "-framerate", rate], "-") : -1;
+  // The captions' strip: raw RGBA frames on the fourth pipe, a few a second (they change no faster).
+  const cp = captions ? add(["-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${captions.width}x${captions.height}`, "-framerate", String(captions.fps)], "pipe:3") : -1;
 
   const at = (frame) => `${frame}/(${rate})`;
   const chain = [`[${bg}:v]setpts=PTS-STARTPTS,format=yuv444p10le[v0]`];
@@ -224,6 +228,7 @@ export const buildAssembleArgs = ({ plan, files, audio, meter = null, rate, enco
     v++;
   };
   if (meter) lay(mt, 0, ":eof_action=pass", `x=${meter.x}:y=${meter.y}`);
+  if (captions) lay(cp, 0, ":eof_action=pass", `x=${captions.x}:y=${captions.y}`);
   // Cards over the meter, the corner picture and intro over those, the end card over everything.
   const order = ["quote", "guest", "chapter", "corner", "intro", "end"];
   const parts = plan.parts.filter((x) => x.role !== "background" && files[x.key]).sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role) || a.start - b.start);

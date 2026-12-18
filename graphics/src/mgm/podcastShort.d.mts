@@ -19,7 +19,7 @@ export type ShortProps = {
   levels: number[] | null;
 };
 export declare const SHORT: { width: number; height: number; min: number; max: number };
-export declare const captionChunks: (words: CueWord[], from: number, to: number, o?: { chars?: number; most?: number; pause?: number }) => CaptionChunk[];
+export declare const captionChunks: (words: CueWord[], from: number, to: number, o?: { chars?: number; most?: number; pause?: number; comma?: number }) => CaptionChunk[];
 export declare const shortBounds: (from: number, to: number, duration?: number) => { from: number; to: number };
 export declare const shortProblem: (short: PodcastShortItem | null | undefined) => string;
 export declare const shortProps: (project: Partial<PodcastProject>, short: PodcastShortItem, words: CueWord[], levels: number[] | null) => ShortProps;

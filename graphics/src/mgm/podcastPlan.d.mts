@@ -17,6 +17,7 @@ export type PodcastProject = {
   intro: { seconds: number; title: string };
   end: { seconds: number; headline: string; url: string; qr: boolean };
   meter: "bars" | "off";
+  captions: boolean;
   offset: number;
   items: PodcastItem[];
   shorts: { id: string; from: number; to: number; title?: string }[];
@@ -40,6 +41,7 @@ export declare const buildAssembleArgs: (o: {
   files: Record<string, string>;
   audio: string;
   meter?: { x: number; y: number; width: number; height: number } | null;
+  captions?: { x: number; y: number; width: number; height: number; fps: number } | null;
   rate: string;
   encoder: string[];
   out: string;

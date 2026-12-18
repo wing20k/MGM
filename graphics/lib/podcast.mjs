@@ -2,7 +2,8 @@
 // (the background loop, the intro, the corner picture, each card, the end card), each once and kept, so changing
 // one quote redraws only that quote. ffmpeg then loops the background, lays the parts over it where they start,
 // adds the audio meter (painted here from the audio's levels) and the episode's audio, and writes an H.264 MP4.
-// Beside it go the captions (.srt) for YouTube, the chapters for its description, and a thumbnail.
+// Captions, if wanted, are drawn once each into a strip and fed in as they come and go. Beside it go the captions
+// (.srt) for YouTube, the chapters for its description, and a thumbnail.
 import { execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -11,10 +12,12 @@ import os from "node:os";
 import path from "node:path";
 import { detectH264Encoder, ffmpegRate, findFfmpeg, findFfprobe, openRenderBrowser, renderStillFrame, renderVideo } from "./renderer.mjs";
 import { exportBase, saveVersion } from "./versions.mjs";
+import { decodePng } from "./png.mjs";
 import { buildAssembleArgs, clock, fullProject, planPodcast, youtubeChapters } from "../src/mgm/podcastPlan.mjs";
 import { levelsFromSamples, METER, meterBars, meterPlace, paintMeter, rgbaOf } from "../src/mgm/meter.mjs";
 import { cuesToWords, writeSrt } from "../src/mgm/srt.mjs";
 import { SHORT, shortProblem, shortProps } from "../src/mgm/podcastShort.mjs";
+import { CAPTIONS, captionAt, captionPlace, podcastCaptions } from "../src/mgm/podcastCaptions.mjs";
 
 export const PODCAST_LABEL = "Podcast";
 const CACHE_VERSION = 1; // bump when the parts draw differently, so kept parts are drawn again
@@ -92,7 +95,7 @@ const pruneCache = async (dir) => {
   for (const f of await fsp.readdir(dir).catch(() => [])) {
     const p = path.join(dir, f);
     const st = await fsp.stat(p).catch(() => null);
-    if (st && st.atimeMs < old && st.mtimeMs < old) await fsp.rm(p, { force: true });
+    if (st && st.atimeMs < old && st.mtimeMs < old) await fsp.rm(p, { force: true, recursive: true }); // a captions folder too
   }
 };
 
@@ -129,8 +132,9 @@ export const buildPodcast = async ({ project: input, renderUrl, assetBase, brand
   const fps = plan.fps;
   const scale = 1;
   const parts = plan.parts;
+  const captions = project.captions && project.cues.length ? podcastCaptions(plan, cuesToWords(project.cues)) : [];
   // Progress: the parts by frames drawn, then putting it together (which goes much faster a frame).
-  const drawFrames = parts.reduce((n, p) => n + p.frames, 0);
+  const drawFrames = parts.reduce((n, p) => n + p.frames, 0) + captions.length;
   const weightDraw = drawFrames / (drawFrames + plan.total / 25);
   let drawn = 0;
   const say = (share, step) => onProgress(Math.min(0.99, share), step);
@@ -173,6 +177,37 @@ export const buildPodcast = async ({ project: input, renderUrl, assetBase, brand
       drawn += part.frames;
     }
 
+    // The captions: one a frame, in a clear strip.
+    if (captions.length) {
+      check();
+      const props = { colour: project.colour, textScale: project.textScale, lines: captions.map((c) => c.text), fps: 30, durationInSeconds: captions.length / 30 };
+      // A folder of PNGs, caption k as k.png: read back here at assembly (this ffmpeg can't write raw frames).
+      const file = path.join(cacheDir, `${partKey({ type: "podcastCaptions", props }, brand, scale, appVersion)}-captions`);
+      files.captions = file;
+      const before = drawn;
+      if (!fs.existsSync(file)) {
+        const tmp = `${file}.${process.pid}.partial`;
+        await renderVideo({
+          renderUrl,
+          type: "podcastCaptions",
+          props: { ...props, assetBase, __brand: brand },
+          fps: 30,
+          durationInFrames: captions.length,
+          output: tmp,
+          scale,
+          overlay: true,
+          format: "frames",
+          width: CAPTIONS.width,
+          height: CAPTIONS.height,
+          signal,
+          browser,
+          onProgress: (p) => say(weightDraw * ((before + p * captions.length) / drawFrames), "Drawing the captions"),
+        });
+        await fsp.rename(tmp, file);
+      }
+      drawn += captions.length;
+    }
+
     // The thumbnail: the intro with its picture and title in, on the background.
     check();
     const thumbTmp = path.join(os.tmpdir(), `mgm-podcast-thumb-${process.pid}-${Date.now()}.png`);
@@ -199,9 +234,10 @@ export const buildPodcast = async ({ project: input, renderUrl, assetBase, brand
   const encoder = h264 === "h264_videotoolbox" ? ["-c:v", h264, "-profile:v", "high", "-b:v", "12M", "-allow_sw", "1"] : ["-c:v", h264, "-crf", "18", "-preset", "medium"];
   const place = meterPlace();
   const meter = levels ? { ...place, width: METER.width * scale, height: METER.height * scale } : null;
-  const { args } = buildAssembleArgs({ plan, files, audio: project.audio.path, meter, rate: ffmpegRate(fps), encoder, out: tmpVideo });
+  const strip = files.captions ? { ...captionPlace(!!levels), fps: CAPTIONS.fps } : null;
+  const { args } = buildAssembleArgs({ plan, files, audio: project.audio.path, meter, captions: strip, rate: ffmpegRate(fps), encoder, out: tmpVideo });
   try {
-    await assemble(ffmpegBin, args, { plan, levels, ink, scale, signal, onProgress: (p) => say(weightDraw + (1 - weightDraw) * p, "Putting the video together") });
+    await assemble(ffmpegBin, args, { plan, levels, ink, scale, signal, captions: strip && { list: captions, file: files.captions, ...strip }, onProgress: (p) => say(weightDraw + (1 - weightDraw) * p, "Putting the video together") });
 
     const base = exportBase(PODCAST_LABEL, name || project.name || "episode");
     const video = await saveVersion(tmpVideo, folder, base, ".mp4");
@@ -222,10 +258,14 @@ export const buildPodcast = async ({ project: input, renderUrl, assetBase, brand
   }
 };
 
-/** Runs the assembly, feeding it the meter's frames, and reporting how far through the video it is. */
-const assemble = (bin, args, { plan, levels, ink, scale, signal, onProgress }) =>
+/** Runs the assembly, feeding it the meter's frames and the captions', and reporting how far through the video it is. */
+const assemble = (bin, args, { plan, levels, ink, scale, signal, captions = null, onProgress }) =>
   new Promise((resolve, reject) => {
-    const ff = spawn(bin, args, { stdio: [levels ? "pipe" : "ignore", "ignore", "pipe"] });
+    const ff = spawn(bin, args, { stdio: [levels ? "pipe" : "ignore", "ignore", "pipe", ...(captions ? ["pipe"] : [])] });
+    if (captions) feedCaptions(ff.stdio[3], captions, plan, signal).catch((e) => {
+      if (!signal?.aborted) ff.kill("SIGKILL");
+      reject(e);
+    });
     let err = "";
     let failed = false;
     ff.stderr.on("data", (d) => {
@@ -266,6 +306,31 @@ const assemble = (bin, args, { plan, levels, ink, scale, signal, onProgress }) =
     };
     pump();
   });
+
+/**
+ * The captions' frames for ffmpeg, `fps` a second for the whole video: each caption's picture (`dir`/k.png, drawn by
+ * Chrome) while it shows, and clear between.
+ */
+const feedCaptions = async (out, { list, file: dir, width, height, fps }, plan, signal) => {
+  const size = width * height * 4;
+  out.on("error", () => {});
+  const clear = Buffer.alloc(size);
+  let have = -1;
+  let picture = clear;
+  const frames = Math.ceil((plan.total / plan.fps) * fps);
+  for (let j = 0; j < frames; j++) {
+    if (signal?.aborted || out.destroyed) return;
+    const k = captionAt(list, (j + 0.5) / fps);
+    if (k >= 0 && k !== have) {
+      const png = decodePng(await fsp.readFile(path.join(dir, `${String(k).padStart(5, "0")}.png`)));
+      if (png.width !== width || png.height !== height) throw new Error(`A caption's picture is ${png.width} × ${png.height}, not ${width} × ${height}.`);
+      picture = Buffer.from(png.data.buffer, png.data.byteOffset, png.data.length);
+      have = k;
+    }
+    if (!out.write(k >= 0 ? picture : clear)) await new Promise((r) => out.once("drain", r));
+  }
+  out.end();
+};
 
 /**
  * Makes a short (podcastShort.mjs): a stretch of the episode as a vertical video with its words burned in. At most

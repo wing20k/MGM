@@ -2,7 +2,7 @@
 // 20-second episode (a tone with gaps, written here as a WAV) and a short SRT, with two quotes, a guest card and three
 // chapters, through the real renderer and ffmpeg. Checks the video (H.264 and AAC, the right length), the files
 // beside it, that a second export is _v02 and leaves _v01 alone (and reuses the drawn parts), a vertical short of
-// it, and that every background motion loops without a seam. Needs Chrome and ffmpeg.
+// it, captions along the bottom, and that every background motion loops without a seam. Needs Chrome and ffmpeg.
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -121,6 +121,30 @@ try {
   assert.equal(fs.statSync(first.video).mtimeMs, before);
   assert.ok(secondSeconds < firstSeconds, "the second export reuses the drawn parts");
   ok(`a second export is _v02 and leaves _v01 alone (${secondSeconds.toFixed(0)} s, reusing the drawn parts)`);
+
+  // Captions along the bottom: there while words are said, not while the quote (the same words) is showing.
+  const t3 = Date.now();
+  const captioned = await buildPodcast({ project: { ...project, captions: true }, renderUrl, assetBase: origin, brand: null, ink: "#FFFFFF", folder: out, name: "check episode", cacheDir: path.join(work, "cache") });
+  assert.equal(path.basename(captioned.video), "Podcast_check-episode_v03.mp4");
+  // Reading frames back needs an ffmpeg that decodes H.264: the bundled one doesn't (the app never needs it to).
+  const reader = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((f) => fs.existsSync(f));
+  if (!reader) ok("captions: made (no ffmpeg here that reads H.264 back, to look at them)");
+  else {
+    const strip = (video, at) =>
+      execFileSync(reader, ["-loglevel", "error", "-ss", String(at), "-i", video, "-frames:v", "1", "-vf", "crop=1600:240:160:734", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { maxBuffer: 1 << 24 });
+    const bottom = (at) => {
+      const a = strip(second.video, at);
+      const b = strip(captioned.video, at);
+      let d = 0;
+      for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]);
+      return d / (a.length / 4);
+    };
+    const saying = bottom(7.5);
+    const quoting = bottom(17.5);
+    assert.ok(saying > 2, `a caption at 7.5 s (${saying.toFixed(2)} levels a pixel)`);
+    assert.ok(quoting < 0.5, `no caption while the quote shows (${quoting.toFixed(2)} levels a pixel)`);
+    ok(`captions: on while words are said, off under the quote (${((Date.now() - t3) / 1000).toFixed(0)} s to make)`);
+  }
 
   // A short: drawn whole at 1080 × 1920, with its stretch of the audio.
   const t2 = Date.now();

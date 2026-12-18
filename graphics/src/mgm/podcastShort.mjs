@@ -13,10 +13,10 @@ const isNote = (t) => /^[[(].*[\])]$/.test(String(t).trim());
 /**
  * The words from `from` to `to` seconds as captions: a few words at a time (at most `chars` letters, `most` words,
  * stretched a little so a sentence's last word or two aren't left on their own), breaking where a sentence ends,
- * after a comma once there are three words, or at a pause. Times are from the
+ * after a comma once there are `comma` words, or at a pause. Times are from the
  * short's start. Fillers and sound notes ("[MUSIC]") are left out.
  */
-export const captionChunks = (words, from, to, { chars = 30, most = 6, pause = 0.5 } = {}) => {
+export const captionChunks = (words, from, to, { chars = 30, most = 6, pause = 0.5, comma = 3 } = {}) => {
   const said = words.filter((w) => w.at >= from - 0.05 && w.at < to && !isNote(w.text) && !FILLERS.has(bare(w.text)));
   const chunks = [];
   let cur = null;
@@ -40,7 +40,7 @@ export const captionChunks = (words, from, to, { chars = 30, most = 6, pause = 0
     const breakHere =
       !cur ||
       /[.!?…]["”’)]*$/.test(prev.text) ||
-      (/[,;:]$/.test(prev.text) && cur.words.length >= 3) ||
+      (/[,;:]$/.test(prev.text) && cur.words.length >= comma) ||
       w.at - (prev.end ?? prev.at) >= pause ||
       ((len + 1 + text.length > chars || cur.words.length >= most) && !tail());
     if (breakHere) {

@@ -50,9 +50,10 @@ import { slideScene } from "./lib/slide-scene.mjs";
 import { templateStore } from "./lib/templates.mjs";
 import { checkClips } from "./lib/timelineCheck.mjs";
 import { earlierVersions, exportBase, laterVersions, sameGraphic, saveVersion } from "./lib/versions.mjs";
-import { audioLevels, audioSeconds, buildPodcast, buildShort, ffmpegCanAssemble } from "./lib/podcast.mjs";
+import { audioLevels, audioSeconds, buildPodcast, buildReel, buildShort, ffmpegCanAssemble } from "./lib/podcast.mjs";
 import { clock, fullProject } from "./src/mgm/podcastPlan.mjs";
 import { shortProblem } from "./src/mgm/podcastShort.mjs";
+import { reelProps } from "./src/mgm/podcastReel.mjs";
 import { GRAPHIC_KINDS, isOverlay, OLD_FILE_LABELS, panelOf } from "./src/mgm/graphicTypes.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -557,12 +558,16 @@ const podcastLevels = async (p, signal = null) => {
 };
 
 /** A short (one of the project's vertical clips): drawn whole, with its stretch of the audio. */
+// A short or the quote reel: drawn whole by Chrome.
 const runPodcastShort = async (job, project, signal) => {
   const brand = await activeBrandForRender(null);
   const started = Date.now();
-  job.step = "Reading the audio's levels";
-  const levels = project.meter === "off" ? null : await podcastLevels(project, signal);
-  const r = await buildShort({
+  let levels = null;
+  if (!job.reel) {
+    job.step = "Reading the audio's levels";
+    levels = project.meter === "off" ? null : await podcastLevels(project, signal);
+  }
+  const r = await (job.reel ? buildReel : buildShort)({
     project,
     shortId: job.shortId,
     levels,
@@ -586,14 +591,14 @@ const runPodcastShort = async (job, project, signal) => {
     id: job.id,
     type: "podcast",
     name: job.name,
-    props: { projectId: job.projectId, shortId: job.shortId },
+    props: job.props,
     file: r.video,
     notes: r.notes,
     format: "mp4",
     renderSeconds: job.renderSeconds,
     createdAt: new Date().toISOString(),
   });
-  await countExport("podcastShort").catch((e) => console.error(`Counting the export failed: ${e.message}`));
+  await countExport(job.reel ? "podcastReel" : "podcastShort").catch((e) => console.error(`Counting the export failed: ${e.message}`));
   job.status = "done";
   console.log(`Exported ${r.video} (${job.renderSeconds}s)`);
 };
@@ -601,7 +606,7 @@ const runPodcastShort = async (job, project, signal) => {
 const runPodcast = async (job, signal) => {
   const project = await readPodcast(job.projectId);
   if (!project) throw new Error("That podcast project isn't saved any more.");
-  if (job.shortId) return runPodcastShort(job, project, signal);
+  if (job.shortId || job.reel) return runPodcastShort(job, project, signal);
   const brand = await activeBrandForRender(null);
   const started = Date.now();
   const r = await buildPodcast({
@@ -643,7 +648,7 @@ const runPodcast = async (job, signal) => {
   console.log(`Exported ${r.video} (${job.renderSeconds}s)`);
 };
 
-const queuePodcast = async ({ projectId, shortId, folder, name, ink }) => {
+const queuePodcast = async ({ projectId, shortId, reel, folder, name, ink }) => {
   const project = await readPodcast(projectId);
   if (!project) throw new Error("Save the podcast project first.");
   const short = shortId ? project.shorts.find((s) => s.id === shortId) : null;
@@ -651,7 +656,8 @@ const queuePodcast = async ({ projectId, shortId, folder, name, ink }) => {
     const problem = shortProblem(short);
     if (problem) throw new Error(problem);
   }
-  if (!project.audio?.path) throw new Error("Choose the episode's audio first.");
+  if (reel && !reelProps(project).quotes.length) throw new Error("The reel has no quotes: add quotes to the cards, or tick them in the reel.");
+  if (!reel && !project.audio?.path) throw new Error("Choose the episode's audio first.");
   if (!folder) throw new Error("Choose an export folder first.");
   const can = ffmpegCanAssemble();
   if (!can.ok) throw new Error(can.reason);
@@ -663,12 +669,13 @@ const queuePodcast = async ({ projectId, shortId, folder, name, ink }) => {
     type: "podcast",
     projectId,
     episode: String(name || project.name || "episode").slice(0, 80), // the name as given, for Retry
-    name: `${String(name || project.name || "episode").slice(0, 80)}${short ? ` · ${short.title?.trim() || `from ${clock(short.from)}`}` : ""}`,
+    name: `${String(name || project.name || "episode").slice(0, 80)}${short ? ` · ${short.title?.trim() || `from ${clock(short.from)}`}` : reel ? " · quote reel" : ""}`,
     ...(short ? { shortId: short.id } : {}),
+    ...(reel ? { reel: true } : {}),
     folder,
     format: "mp4",
     ink: /^#[0-9a-f]{6}$/i.test(ink ?? "") ? ink : "#FFFFFF",
-    props: short ? { projectId, shortId: short.id } : { projectId },
+    props: short ? { projectId, shortId: short.id } : reel ? { projectId, reel: true } : { projectId },
     status: "queued",
     progress: 0,
     createdAt: new Date().toISOString(),

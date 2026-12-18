@@ -11,10 +11,11 @@ import type { Item } from "./Exports";
 import { Slider } from "./controls";
 import { PodcastChatbot } from "./PodcastChatbot";
 import { addSuggestions } from "./podcastPrompt";
-import { PodcastStage, ShortStage } from "./PodcastStage";
+import { PodcastStage, ReelStage, ShortStage } from "./PodcastStage";
 import { namesSaid, quoteText, sentencesOf, shortAround, timeLabel, wordAt } from "./podcastTranscript";
 import { SHORT, shortBounds, shortProps, type PodcastShortItem } from "../src/mgm/podcastShort.mjs";
 import { podcastCaptions } from "../src/mgm/podcastCaptions.mjs";
+import { REEL, reelProps, reelQuotes, reelSeconds, type ReelProps } from "../src/mgm/podcastReel.mjs";
 
 type Listed = { id: string; name: string; updatedAt: string; audio: string; items: number };
 type Saved = "saved" | "saving" | "unsaved" | "failed";
@@ -324,6 +325,13 @@ const Editor: React.FC<{
   };
   const short = p.shorts.find((x) => x.id === shortOpen) ?? null;
   const shortLook = useMemo(() => (short ? shortProps(p, short, words, levels) : null), [p, short, words, levels]);
+  // The quote reel, previewed in place of the video (its own clock: it has no sound).
+  const reelOpen = shortOpen === REEL_VIEW;
+  const reelLook = useMemo(() => reelProps(p), [p]);
+  const openReel = () => {
+    setPlaying(false);
+    setShortOpen(REEL_VIEW);
+  };
   function openShort(x: PodcastShortItem) {
     setPlaying(false);
     setShortOpen(x.id);
@@ -459,9 +467,9 @@ const Editor: React.FC<{
       </section>
 
       <section className="podcast-col podcast-middle">
-        {p.shorts.length > 0 && (
+        {(p.shorts.length > 0 || reelLook.quotes.length > 0) && (
           <div className="podcast-views" role="tablist" aria-label="What the preview shows">
-            <button role="tab" aria-selected={!short} className={!short ? "on" : ""} onClick={() => setShortOpen(null)}>
+            <button role="tab" aria-selected={!shortOpen} className={!shortOpen ? "on" : ""} onClick={() => setShortOpen(null)}>
               Full video
             </button>
             {p.shorts.map((x, k) => (
@@ -469,9 +477,16 @@ const Editor: React.FC<{
                 Short {p.shorts.length > 1 ? k + 1 : ""} · {timeLabel(x.from)}
               </button>
             ))}
+            {reelLook.quotes.length > 0 && (
+              <button role="tab" aria-selected={reelOpen} className={reelOpen ? "on" : ""} onClick={openReel}>
+                Quote reel
+              </button>
+            )}
           </div>
         )}
-        {short && shortLook ? (
+        {reelOpen ? (
+          <ReelStage props={reelLook} />
+        ) : short && shortLook ? (
           <div className="podcast-short-view">
             <ShortStage props={shortLook} frame={Math.floor((audioTime - short.from) * fps)} />
             <div className="hint">
@@ -485,6 +500,7 @@ const Editor: React.FC<{
           <PodcastStage plan={plan} frame={Math.floor(frame)} levels={levels} colour={p.colour} meter={p.meter !== "off"} captions={captions} textScale={p.textScale} />
         )}
         {p.audio && <audio ref={audio} src={`/api/podcasts/${id}/audio?v=${encodeURIComponent(p.audio.path)}`} preload="auto" />}
+        {!reelOpen && (
         <div className="podcast-transport">
           <button
             onClick={() => {
@@ -499,7 +515,8 @@ const Editor: React.FC<{
           </span>
           <input type="range" min={0} max={plan.total - 1} value={Math.floor(frame)} onChange={(e) => seek(Number(e.target.value))} />
         </div>
-        <Strip plan={plan} frame={frame} onSeek={seek} items={p.items} onOpen={setOpenItem} />
+        )}
+        {!reelOpen && <Strip plan={plan} frame={frame} onSeek={seek} items={p.items} onOpen={setOpenItem} />}
         {!p.audio && <p className="hint">Choose the episode's audio to hear it here; until then the preview runs for the transcript's length.</p>}
         {plan.warnings.length > 0 && (
           <ul className="podcast-warnings">
@@ -553,6 +570,7 @@ const Editor: React.FC<{
           onPatch={patchShort}
           onRemove={removeShort}
         />
+        <Reel p={p} set={set} look={reelLook} open={reelOpen} onOpen={() => (reelOpen ? setShortOpen(null) : openReel())} />
       </section>
       {asking && (
         <PodcastChatbot
@@ -723,6 +741,38 @@ const Shorts: React.FC<{
   );
 };
 
+const REEL_VIEW = "reel"; // in place of a short's id: the preview shows the quote reel
+
+/** The quote reel: for screens with no sound, the quotes alone, large and held long, then the end card, looping. */
+const Reel: React.FC<{ p: PodcastProject; set: (patch: Partial<PodcastProject>) => void; look: ReelProps; open: boolean; onOpen: () => void }> = ({ p, set, look, open, onOpen }) => {
+  const quotes = p.items.filter((i) => i.kind === "quote" && itemReady(i)).sort((a, b) => a.at - b.at);
+  const skip = new Set(p.reel.skip);
+  const tick = (qid: string, on: boolean) => set({ reel: { ...p.reel, skip: on ? p.reel.skip.filter((x) => x !== qid) : [...p.reel.skip, qid] } });
+  return (
+    <details className="podcast-shorts" open>
+      <summary>Quote reel{look.quotes.length ? ` (${Math.round(look.durationInSeconds)} s)` : ""}</summary>
+      <p className="hint">For screens with no sound: the quotes alone, large and held long, then the end card, round and round.</p>
+      {!quotes.length ? (
+        <p className="hint">Add quotes to the cards to make one.</p>
+      ) : (
+        <>
+          <button className="linkish" onClick={onOpen}>
+            {open ? "Back to the video" : "Preview the reel"}
+          </button>
+          <Slider label="Each quote at least" value={p.reel.hold} min={REEL.min} max={REEL.max} step={1} fmt={(v) => `${v} s`} onChange={(v) => set({ reel: { ...p.reel, hold: v } })} />
+          {quotes.map((q) => (
+            <label key={q.id} className="check podcast-reel-quote" title={q.text}>
+              <input type="checkbox" checked={!skip.has(q.id)} onChange={(e) => tick(q.id, e.target.checked)} /> {String(q.text).slice(0, 60)}
+              {String(q.text).length > 60 ? "…" : ""} <span className="hint">({reelSeconds(String(q.text), p.reel.hold)} s)</span>
+            </label>
+          ))}
+          <p className="hint">Longer quotes stay longer. Exported with the video, under Export.</p>
+        </>
+      )}
+    </details>
+  );
+};
+
 const Look: React.FC<{ p: PodcastProject; set: (patch: Partial<PodcastProject>) => void; onArtwork: (f: File) => void }> = ({ p, set, onArtwork }) => (
   <details className="podcast-look" open>
     <summary>Look</summary>
@@ -819,7 +869,9 @@ const ExportBox: React.FC<{
   };
   const shorts = p.shorts.filter((x) => !skip.has(x.id));
   const video = !skip.has("video");
-  const count = (video ? 1 : 0) + shorts.length;
+  const reelQuoteCount = reelQuotes(p).length;
+  const reel = reelQuoteCount > 0 && !skip.has("reel");
+  const count = (video ? 1 : 0) + shorts.length + (reel ? 1 : 0);
   const go = async () => {
     setBusy(true);
     setError("");
@@ -827,6 +879,7 @@ const ExportBox: React.FC<{
       await api("/api/podcasts", { ...p, id });
       if (video) await api("/api/podcasts/export", { projectId: id, folder, name: p.name, ink: inkHex(p.colour) });
       for (const x of shorts) await api("/api/podcasts/export", { projectId: id, shortId: x.id, folder, name: p.name });
+      if (reel) await api("/api/podcasts/export", { projectId: id, reel: true, folder, name: p.name });
       onQueued();
     } catch (e) {
       setError((e as Error).message);
@@ -856,7 +909,12 @@ const ExportBox: React.FC<{
           <input type="checkbox" checked={!skip.has(x.id)} onChange={(e) => tick(x.id, e.target.checked)} /> {shortLabel(x)} <span className="hint">(short)</span>
         </label>
       ))}
-      <button className="primary" disabled={busy || !p.audio || !folder || !count} title={folder ? `Into ${folder}` : "Choose a folder first"} onClick={() => void go()}>
+      {reelQuoteCount > 0 && (
+        <label className="check">
+          <input type="checkbox" checked={reel} onChange={(e) => tick("reel", e.target.checked)} /> The quote reel <span className="hint">(no sound)</span>
+        </label>
+      )}
+      <button className="primary" disabled={busy || (!p.audio && (video || shorts.length > 0)) || !folder || !count} title={folder ? `Into ${folder}` : "Choose a folder first"} onClick={() => void go()}>
         {count > 1 ? `Export ${count} videos` : "Export"}
       </button>
       <p className="hint">
@@ -870,7 +928,7 @@ const ExportBox: React.FC<{
           {mine.map((it) => (
             <li key={it.id}>
               <div className="podcast-job-head">
-                <span>{it.props?.shortId ? "Short" : "Video"}</span>
+                <span>{it.props?.shortId ? "Short" : it.props?.reel ? "Quote reel" : "Video"}</span>
                 <span className="hint">
                   {it.status === "queued"
                     ? "waiting"

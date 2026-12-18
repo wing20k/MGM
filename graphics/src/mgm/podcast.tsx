@@ -10,6 +10,8 @@ import { brandLogoSrc, brandLogoView } from "./logos";
 import { BackgroundMotion } from "./podcastMotion";
 import type { CaptionChunk } from "./podcastShort.mjs";
 import { METER, meterBars } from "./meter.mjs";
+import type { ReelQuote } from "./podcastReel.mjs";
+import { GRAPHICS, upgradeProps } from "./registry";
 import { BrandFill, type CommonProps, cropView, EASE_IN_OUT, FONT_SANS, inkA, inkOf, onWhite, ramp } from "./shared";
 
 export type PodcastLook = CommonProps & { artwork?: string; motion?: string };
@@ -336,6 +338,70 @@ export const PodcastShort: React.FC<PodcastShortProps> = (p) => {
   );
 };
 
+export type PodcastReelProps = PodcastLook & { quotes?: ReelQuote[]; endStart?: number; loopFrames?: number; headline?: string; url?: string; qr?: boolean };
+
+/** One part of the reel at its own frame, as it's drawn alone. */
+const At: React.FC<{ frame: number; frames: number; children: React.ReactNode }> = ({ frame, frames, children }) => {
+  const { fps, width, height } = useVideoConfig();
+  return <FrameProvider value={{ frame, fps, durationInFrames: frames, width, height }}>{children}</FrameProvider>;
+};
+
+/**
+ * The quote reel (podcastReel.mjs): the episode's picture in the corner, its quotes one at a time, large (the app's
+ * Quote graphic, each fading in from the background and out to it), then the end card, faded in and out, so the
+ * last frame leads back to the first. The background goes round a whole number of times (`loopFrames` each).
+ */
+export const PodcastReel: React.FC<PodcastReelProps> = (p) => {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const loop = p.loopFrames || durationInFrames;
+  const quotes = p.quotes ?? [];
+  const endStart = p.endStart ?? durationInFrames;
+  const endFrames = Math.max(1, durationInFrames - endStart);
+  const quote = quotes.find((q) => frame >= q.start && frame < q.start + q.frames);
+  const fade = Math.round(0.7 * fps);
+  const endIn = interpolate(frame - endStart, [0, fade], [0, 1], { ...clamp, easing: EASE_IN_OUT });
+  const endOut = interpolate(frame, [durationInFrames - fade, durationInFrames - 1], [1, 0], { ...clamp, easing: EASE_IN_OUT });
+  const look = { colour: p.colour, backgroundStyle: p.backgroundStyle, assetBase: p.assetBase, fps };
+  return (
+    <AbsoluteFill>
+      <At frame={frame % loop} frames={loop}>
+        <PodcastBackground {...p} />
+      </At>
+      <At frame={0} frames={1}>
+        <PodcastIntro {...p} title="" cornerOnly durationInSeconds={1 / fps} />
+      </At>
+      {quote && (
+        <At frame={frame - quote.start} frames={quote.frames}>
+          <GRAPHICS.quote.component
+            {...GRAPHICS.quote.defaults}
+            {...upgradeProps("quote", {
+              ...look,
+              durationInSeconds: quote.frames / fps,
+              animation: "inOut",
+              quote: quote.text,
+              attribution: quote.attribution,
+              role: quote.role,
+              layout: "full",
+              backdrop: "footage",
+              textEdge: "none",
+              reveal: "whole",
+              textScale: p.textScale,
+            })}
+          />
+        </At>
+      )}
+      {frame >= endStart && (
+        <AbsoluteFill style={{ opacity: Math.min(endIn, endOut) }}>
+          <At frame={frame - endStart} frames={endFrames}>
+            <PodcastEnd {...p} durationInSeconds={endFrames / fps} />
+          </At>
+        </AbsoluteFill>
+      )}
+    </AbsoluteFill>
+  );
+};
+
 /** The parts the render page can draw that aren't graphics people pick, with their defaults. */
 export const PODCAST_PARTS: Record<string, { component: React.FC<any>; defaults: Record<string, any> }> = {
   podcastBackground: { component: PodcastBackground, defaults: { fps: 30, durationInSeconds: 20, colour: "midnight", backgroundStyle: "gradient", textScale: 1, assetBase: "" } },
@@ -343,6 +409,10 @@ export const PODCAST_PARTS: Record<string, { component: React.FC<any>; defaults:
   podcastShort: {
     component: PodcastShort,
     defaults: { fps: 30, durationInSeconds: 30, colour: "midnight", backgroundStyle: "gradient", motion: "glow", textScale: 1, assetBase: "", artwork: "", episode: "", title: "", url: "", chunks: [], levels: null },
+  },
+  podcastReel: {
+    component: PodcastReel,
+    defaults: { fps: 30, durationInSeconds: 10, colour: "midnight", backgroundStyle: "gradient", motion: "glow", textScale: 1.4, assetBase: "", artwork: "", quotes: [], endStart: 0, loopFrames: 0, headline: "", url: "", qr: true },
   },
   podcastCaptions: { component: PodcastCaptions, defaults: { fps: 30, durationInSeconds: 1, colour: "midnight", textScale: 1, lines: [] } },
   podcastEnd: { component: PodcastEnd, defaults: { fps: 30, durationInSeconds: 15, colour: "midnight", backgroundStyle: "gradient", textScale: 1, assetBase: "", artwork: "", headline: "", url: "", qr: true } },

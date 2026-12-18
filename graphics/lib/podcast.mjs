@@ -18,6 +18,7 @@ import { levelsFromSamples, METER, meterBars, meterPlace, paintMeter, rgbaOf } f
 import { cuesToWords, writeSrt } from "../src/mgm/srt.mjs";
 import { SHORT, shortProblem, shortProps } from "../src/mgm/podcastShort.mjs";
 import { CAPTIONS, captionAt, captionPlace, podcastCaptions } from "../src/mgm/podcastCaptions.mjs";
+import { reelProps } from "../src/mgm/podcastReel.mjs";
 
 export const PODCAST_LABEL = "Podcast";
 const CACHE_VERSION = 1; // bump when the parts draw differently, so kept parts are drawn again
@@ -330,6 +331,35 @@ const feedCaptions = async (out, { list, file: dir, width, height, fps }, plan, 
     if (!out.write(k >= 0 ? picture : clear)) await new Promise((r) => out.once("drain", r));
   }
   out.end();
+};
+
+/**
+ * Makes the quote reel (podcastReel.mjs): the quotes alone, large, then the end card, looping, with no sound. A
+ * minute or two, so Chrome draws it whole. Saved as PodcastReel_<episode>_vNN.mp4.
+ */
+export const buildReel = async ({ project: input, renderUrl, assetBase, brand, folder, name, signal = null, onProgress = () => {} }) => {
+  const project = fullProject(input);
+  const props = reelProps(project);
+  if (!props.quotes.length) throw new Error("The reel has no quotes: add quotes to the cards, or tick them in the reel.");
+  const tmp = path.join(os.tmpdir(), `mgm-reel-${process.pid}-${Date.now()}.mp4`);
+  try {
+    await renderVideo({
+      renderUrl,
+      type: "podcastReel",
+      props: { ...props, assetBase, __brand: brand },
+      fps: props.fps,
+      durationInFrames: props.durationInFrames,
+      output: tmp,
+      format: "mp4",
+      signal,
+      onProgress: (p) => onProgress(Math.min(0.99, p), "Drawing the reel"),
+    });
+    const video = await saveVersion(tmp, folder, exportBase(`${PODCAST_LABEL}Reel`, name || project.name || "episode"), ".mp4");
+    onProgress(1, "Done");
+    return { video, duration: props.durationInSeconds, notes: [] };
+  } finally {
+    await fsp.rm(tmp, { force: true });
+  }
 };
 
 /**

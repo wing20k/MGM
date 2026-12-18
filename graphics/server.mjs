@@ -50,8 +50,9 @@ import { slideScene } from "./lib/slide-scene.mjs";
 import { templateStore } from "./lib/templates.mjs";
 import { checkClips } from "./lib/timelineCheck.mjs";
 import { earlierVersions, exportBase, laterVersions, sameGraphic, saveVersion } from "./lib/versions.mjs";
-import { audioLevels, audioSeconds, buildPodcast, ffmpegCanAssemble } from "./lib/podcast.mjs";
-import { fullProject } from "./src/mgm/podcastPlan.mjs";
+import { audioLevels, audioSeconds, buildPodcast, buildShort, ffmpegCanAssemble } from "./lib/podcast.mjs";
+import { clock, fullProject } from "./src/mgm/podcastPlan.mjs";
+import { shortProblem } from "./src/mgm/podcastShort.mjs";
 import { GRAPHIC_KINDS, isOverlay, OLD_FILE_LABELS, panelOf } from "./src/mgm/graphicTypes.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -541,9 +542,66 @@ const readPodcast = async (id) => {
   }
 };
 
+/** The audio's levels for the meter, a level a frame, worked out once for each audio file. */
+const podcastLevels = async (p, signal = null) => {
+  const st = await fsp.stat(p.audio.path);
+  const key = crypto.createHash("sha1").update(JSON.stringify([p.audio.path, st.size, st.mtimeMs, p.fps])).digest("hex").slice(0, 20);
+  const file = path.join(PODCAST_CACHE, `levels-${key}.json`);
+  try {
+    return JSON.parse(await fsp.readFile(file, "utf8")).levels;
+  } catch {}
+  const levels = await audioLevels(p.audio.path, p.fps, { signal });
+  await fsp.mkdir(PODCAST_CACHE, { recursive: true });
+  await fsp.writeFile(file, JSON.stringify({ fps: p.fps, levels }));
+  return levels;
+};
+
+/** A short (one of the project's vertical clips): drawn whole, with its stretch of the audio. */
+const runPodcastShort = async (job, project, signal) => {
+  const brand = await activeBrandForRender(null);
+  const started = Date.now();
+  job.step = "Reading the audio's levels";
+  const levels = project.meter === "off" ? null : await podcastLevels(project, signal);
+  const r = await buildShort({
+    project,
+    shortId: job.shortId,
+    levels,
+    renderUrl: renderUrl(),
+    assetBase: ORIGIN,
+    brand,
+    folder: job.folder,
+    name: project.name,
+    signal,
+    onProgress: (p, step) => {
+      job.progress = p;
+      job.step = step;
+      desktopHooks.onExportProgress?.(p);
+    },
+  });
+  if (job.cancelled) throw new Error("cancelled");
+  job.renderSeconds = Math.round((Date.now() - started) / 100) / 10;
+  job.file = r.video;
+  job.notes = r.notes;
+  await writeJson(path.join(LIBRARY, `${job.id}.json`), {
+    id: job.id,
+    type: "podcast",
+    name: job.name,
+    props: { projectId: job.projectId, shortId: job.shortId },
+    file: r.video,
+    notes: r.notes,
+    format: "mp4",
+    renderSeconds: job.renderSeconds,
+    createdAt: new Date().toISOString(),
+  });
+  await countExport("podcastShort").catch((e) => console.error(`Counting the export failed: ${e.message}`));
+  job.status = "done";
+  console.log(`Exported ${r.video} (${job.renderSeconds}s)`);
+};
+
 const runPodcast = async (job, signal) => {
   const project = await readPodcast(job.projectId);
   if (!project) throw new Error("That podcast project isn't saved any more.");
+  if (job.shortId) return runPodcastShort(job, project, signal);
   const brand = await activeBrandForRender(null);
   const started = Date.now();
   const r = await buildPodcast({
@@ -585,9 +643,14 @@ const runPodcast = async (job, signal) => {
   console.log(`Exported ${r.video} (${job.renderSeconds}s)`);
 };
 
-const queuePodcast = async ({ projectId, folder, name, ink }) => {
+const queuePodcast = async ({ projectId, shortId, folder, name, ink }) => {
   const project = await readPodcast(projectId);
   if (!project) throw new Error("Save the podcast project first.");
+  const short = shortId ? project.shorts.find((s) => s.id === shortId) : null;
+  if (shortId) {
+    const problem = shortProblem(short);
+    if (problem) throw new Error(problem);
+  }
   if (!project.audio?.path) throw new Error("Choose the episode's audio first.");
   if (!folder) throw new Error("Choose an export folder first.");
   const can = ffmpegCanAssemble();
@@ -599,11 +662,13 @@ const queuePodcast = async ({ projectId, folder, name, ink }) => {
     kind: "podcast",
     type: "podcast",
     projectId,
-    name: String(name || project.name || "episode").slice(0, 80),
+    episode: String(name || project.name || "episode").slice(0, 80), // the name as given, for Retry
+    name: `${String(name || project.name || "episode").slice(0, 80)}${short ? ` · ${short.title?.trim() || `from ${clock(short.from)}`}` : ""}`,
+    ...(short ? { shortId: short.id } : {}),
     folder,
     format: "mp4",
     ink: /^#[0-9a-f]{6}$/i.test(ink ?? "") ? ink : "#FFFFFF",
-    props: { projectId },
+    props: short ? { projectId, shortId: short.id } : { projectId },
     status: "queued",
     progress: 0,
     createdAt: new Date().toISOString(),
@@ -1196,22 +1261,13 @@ app.get("/api/podcasts/:id/audio", async (req, res) => {
   res.sendFile(p.audio.path, { dotfiles: "allow" });
 });
 
-// The meter's levels for the preview, worked out once for each audio file (and kept beside the drawn parts).
+// The meter's levels for the preview (and a short's export), worked out once for each audio file and kept beside the
+// drawn parts.
 app.get("/api/podcasts/:id/levels", async (req, res) => {
   const p = await readPodcast(req.params.id);
   if (!p?.audio?.path || !fs.existsSync(p.audio.path)) return res.status(404).json({ error: "The episode's audio isn't there." });
-  const st = await fsp.stat(p.audio.path);
-  const key = crypto.createHash("sha1").update(JSON.stringify([p.audio.path, st.size, st.mtimeMs, p.fps])).digest("hex").slice(0, 20);
-  const file = path.join(PODCAST_CACHE, `levels-${key}.json`);
   try {
-    return res.type("json").send(await fsp.readFile(file, "utf8"));
-  } catch {}
-  try {
-    const levels = await audioLevels(p.audio.path, p.fps);
-    await fsp.mkdir(PODCAST_CACHE, { recursive: true });
-    const out = JSON.stringify({ fps: p.fps, levels });
-    await fsp.writeFile(file, out);
-    res.type("json").send(out);
+    res.json({ fps: p.fps, levels: await podcastLevels(p) });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
@@ -1407,7 +1463,7 @@ app.post("/api/items/retry", async (req, res) => {
   const failed = jobs.find((j) => j.id === req.body?.id && j.status === "failed");
   if (!failed) return res.status(404).json({ error: "That export isn't in the failed list any more." });
   try {
-    await (failed.kind === "podcast" ? queuePodcast(failed) : queueJob(failed));
+    await (failed.kind === "podcast" ? queuePodcast({ ...failed, name: failed.episode ?? failed.name }) : queueJob(failed));
     jobs.splice(jobs.indexOf(failed), 1);
     res.json({ ok: true });
   } catch (err) {

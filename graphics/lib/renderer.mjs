@@ -16,7 +16,7 @@ let customBackend = null;
 /**
  * Registers an embedded browser render backend (used by the Electron desktop shell so exports
  * run on Electron's built-in Chromium with zero external Chrome install required).
- * Factory signature: `async () => ({ openWorker(renderUrl, { scale, transparent }), close() })`
+ * Factory signature: `async () => ({ openWorker(renderUrl, { scale, transparent, width, height }), close() })`
  */
 export const setRenderBackend = (factory) => {
   customBackend = typeof factory === "function" ? factory : null;
@@ -202,8 +202,9 @@ export const launchChrome = async () => {
   return { cdp, openWorker: (renderUrl, opts) => openWorker(cdp, renderUrl, opts), close };
 };
 
-/** Opens one worker tab navigated to `/render.html`, sized to 1920x1080 at `scale` (1 = 1080p, 2 = 4K). */
-const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false }) => {
+/** Opens one worker tab navigated to `/render.html`, sized to `width` × `height` (1920 × 1080, or 1080 × 1920 for a
+ * podcast short) at `scale` (1 = 1080p, 2 = 4K). */
+const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false, width = 1920, height = 1080 }) => {
   // Give each worker its own headless window so Chrome's compositor ticks every worker in parallel.
   const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", newWindow: true });
   const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
@@ -211,7 +212,7 @@ const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false }) =>
   await cdp.send("Runtime.enable", {}, sessionId);
   await cdp.send(
     "Emulation.setDeviceMetricsOverride",
-    { width: 1920, height: 1080, deviceScaleFactor: scale, mobile: false },
+    { width, height, deviceScaleFactor: scale, mobile: false },
     sessionId,
   );
   if (transparent) {
@@ -253,8 +254,8 @@ const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false }) =>
 
   const captureFrame = async (type, props, frame) => {
     const expr = isPrepared
-      ? `window.__MGM_RENDER_FRAME__(${Number(frame)}, 1920, 1080)`
-      : `window.__MGM_RENDER__(${JSON.stringify(type)}, ${JSON.stringify(props)}, ${Number(frame)}, 1920, 1080)`;
+      ? `window.__MGM_RENDER_FRAME__(${Number(frame)}, ${Number(width)}, ${Number(height)})`
+      : `window.__MGM_RENDER__(${JSON.stringify(type)}, ${JSON.stringify(props)}, ${Number(frame)}, ${Number(width)}, ${Number(height)})`;
     const evalRes = await cdp.send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }, sessionId);
     if (evalRes?.exceptionDetails) {
       const desc = evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || "Frame render failed";
@@ -304,10 +305,12 @@ export const renderStillFrame = async ({
   scale = 1,
   transparent = false,
   browser = null,
+  width = 1920,
+  height = 1080,
 }) => {
   const host = await acquireBrowser(browser);
   try {
-    const worker = await host.openWorker(renderUrl, { scale, transparent });
+    const worker = await host.openWorker(renderUrl, { scale, transparent, width, height });
     try {
       const meta = await worker.prepare(type, props);
       const clampedFrame = Math.min(Math.max(0, meta.durationInFrames - 1), Math.max(0, Math.round(frame)));
@@ -352,6 +355,8 @@ export const renderVideo = async ({
   onProgress = () => {},
   concurrency = Math.min(8, Math.max(2, os.cpus().length - 2)),
   browser = null, // an open browser to use (a podcast video's parts share one), as for renderStillFrame
+  width = 1920, // the frame's size: 1080 × 1920 for a podcast short
+  height = 1080,
 }) => {
   const checkCancelled = () => {
     if (signal?.aborted) {
@@ -367,7 +372,7 @@ export const renderVideo = async ({
 
   await fsp.mkdir(path.dirname(output), { recursive: true });
   const host = await acquireBrowser(browser);
-  const firstWorker = await host.openWorker(renderUrl, { scale, transparent });
+  const firstWorker = await host.openWorker(renderUrl, { scale, transparent, width, height });
   let meta;
   try {
     meta = await firstWorker.prepare(type, props);
@@ -512,7 +517,7 @@ export const renderVideo = async ({
     if (workerCount > 1) {
       const extra = await Promise.all(
         Array.from({ length: workerCount - 1 }, async () => {
-          const w = await host.openWorker(renderUrl, { scale, transparent });
+          const w = await host.openWorker(renderUrl, { scale, transparent, width, height });
           await w.prepare(type, props);
           return w;
         }),

@@ -5,9 +5,11 @@
 import React from "react";
 import qrcode from "qrcode-generator";
 import { useBrand } from "../brand";
-import { AbsoluteFill, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
+import { AbsoluteFill, FrameProvider, Img, interpolate, useCurrentFrame, useVideoConfig } from "../engine/index";
 import { brandLogoSrc, brandLogoView } from "./logos";
 import { BackgroundMotion } from "./podcastMotion";
+import type { CaptionChunk } from "./podcastShort.mjs";
+import { METER, meterBars } from "./meter.mjs";
 import { BrandFill, type CommonProps, cropView, EASE_IN_OUT, FONT_SANS, inkA, inkOf, onWhite, ramp } from "./shared";
 
 export type PodcastLook = CommonProps & { artwork?: string; motion?: string };
@@ -28,7 +30,7 @@ export const PodcastBackground: React.FC<PodcastLook> = (p) => {
   return (
     <AbsoluteFill>
       <BrandFill colour={p.colour} style={p.backgroundStyle} assetBase={p.assetBase} frameWidth={width} frameHeight={height} showWatermark={false} />
-      <BackgroundMotion motion={p.motion} colour={p.colour} t={frame / durationInFrames} width={width} height={height} u={width / 1920} />
+      <BackgroundMotion motion={p.motion} colour={p.colour} t={frame / durationInFrames} width={width} height={height} u={Math.max(width, height) / 1920} />
     </AbsoluteFill>
   );
 };
@@ -213,10 +215,104 @@ export const PodcastEnd: React.FC<PodcastEndProps> = (p) => {
   );
 };
 
+export type PodcastShortProps = PodcastLook & { episode?: string; title?: string; url?: string; chunks?: CaptionChunk[]; levels?: number[] | null };
+
+/** Where things sit on a short, at 1080 × 1920: all inside what Shorts, Reels and TikTok leave clear of their own
+ * buttons and captions (about 220 at the top and 400 at the bottom). */
+export const SHORT_LAYOUT = { picture: { top: 230, size: 240 }, episode: 500, title: 640, captions: 1070, meter: 1330, footer: 1450 };
+const SHORT_METER = { ...METER, width: 520, height: 96, bars: 25, gap: 10 };
+
+/**
+ * A short (podcastShort.mjs): the episode's picture and name at the top, the short's title, then the words as
+ * they're said, a few at a time with the word being said marked, the audio meter, and where the full episode is.
+ * On the moving background, the whole thing drawn by Chrome (it's at most 90 seconds).
+ */
+export const PodcastShort: React.FC<PodcastShortProps> = (p) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const k = width / 1080;
+  const ts = p.textScale ?? 1;
+  const ink = inkOf(p.colour);
+  const pic = usePicture(p);
+  const t = frame / fps;
+  const L = SHORT_LAYOUT;
+  const chunks = p.chunks ?? [];
+  const chunk = chunks.find((c) => t >= c.at && t < c.end);
+  const since = chunk ? t - chunk.at : 0;
+  const pop = chunk ? interpolate(since, [0, 0.15], [0, 1], { ...clamp, easing: EASE_IN_OUT }) : 0;
+  const picH = L.picture.size * k;
+  const bars = p.levels ? meterBars(p.levels, frame, SHORT_METER) : null;
+  const url = (p.url ?? "").trim();
+  const centred: React.CSSProperties = { position: "absolute", left: 90 * k, right: 90 * k, textAlign: "center", fontFamily: FONT_SANS, color: ink };
+  const clampLines = (n: number): React.CSSProperties => ({ display: "-webkit-box", WebkitLineClamp: n, WebkitBoxOrient: "vertical", overflow: "hidden" });
+  // The background moves as on the long video: its own 20-second loop, whatever the short's length.
+  const loop = 20 * fps;
+  return (
+    <AbsoluteFill>
+      <FrameProvider value={{ frame: frame % loop, fps, durationInFrames: loop, width, height }}>
+        <PodcastBackground {...p} />
+      </FrameProvider>
+      {pic && <Picture pic={pic} w={picH * pic.aspect} h={picH} u={k} style={{ left: (width - picH * pic.aspect) / 2, top: L.picture.top * k }} />}
+      {p.episode && <div style={{ ...centred, top: L.episode * k, fontWeight: 600, fontSize: 40 * k * ts, lineHeight: 1.2, color: inkA(p.colour, 0.85), ...clampLines(2) }}>{p.episode}</div>}
+      {p.title && <div style={{ ...centred, top: L.title * k, fontWeight: 700, fontSize: 66 * k * ts, lineHeight: 1.12, ...clampLines(4) }}>{p.title}</div>}
+      {chunk && (
+        <div
+          style={{
+            ...centred,
+            top: L.captions * k,
+            transform: `translateY(-50%) scale(${0.94 + 0.06 * pop})`,
+            opacity: pop,
+            fontWeight: 800,
+            fontSize: 80 * k * ts,
+            lineHeight: 1.18,
+          }}
+        >
+          {chunk.words.map((w, i) => {
+            const now = t >= w.at && (t < w.end || i === chunk.words.length - 1);
+            const said = t >= w.at;
+            return (
+              <React.Fragment key={i}>
+                {i > 0 && " "}
+                <span
+                  style={{
+                    padding: "0 0.16em",
+                    margin: "0 -0.16em",
+                    borderRadius: "0.18em",
+                    background: now ? inkA(p.colour, 0.2) : "transparent",
+                    color: said ? ink : inkA(p.colour, 0.5),
+                    boxDecorationBreak: "clone",
+                    WebkitBoxDecorationBreak: "clone",
+                  }}
+                >
+                  {w.text}
+                </span>
+              </React.Fragment>
+            );
+          })}
+        </div>
+      )}
+      {bars && (
+        <div style={{ position: "absolute", left: (width - SHORT_METER.width * k) / 2, top: L.meter * k, width: SHORT_METER.width * k, height: SHORT_METER.height * k, opacity: 0.6 }}>
+          {bars.map((b, i) => (
+            <div key={i} style={{ position: "absolute", left: b.x * k, top: b.y * k, width: b.w * k, height: b.h * k, borderRadius: (b.w * k) / 2, background: ink }} />
+          ))}
+        </div>
+      )}
+      <div style={{ ...centred, top: L.footer * k, fontWeight: 600, fontSize: 34 * k * ts, color: inkA(p.colour, 0.75) }}>
+        {url ? `Full episode: ${shownUrl(url)}` : "Listen to the full episode"}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 /** The parts the render page can draw that aren't graphics people pick, with their defaults. */
 export const PODCAST_PARTS: Record<string, { component: React.FC<any>; defaults: Record<string, any> }> = {
   podcastBackground: { component: PodcastBackground, defaults: { fps: 30, durationInSeconds: 20, colour: "midnight", backgroundStyle: "gradient", textScale: 1, assetBase: "" } },
   podcastIntro: { component: PodcastIntro, defaults: { fps: 30, durationInSeconds: 6, colour: "midnight", backgroundStyle: "gradient", textScale: 1, assetBase: "", artwork: "", title: "" } },
+  podcastShort: {
+    component: PodcastShort,
+    defaults: { fps: 30, durationInSeconds: 30, colour: "midnight", backgroundStyle: "gradient", motion: "glow", textScale: 1, assetBase: "", artwork: "", episode: "", title: "", url: "", chunks: [], levels: null },
+  },
   podcastEnd: { component: PodcastEnd, defaults: { fps: 30, durationInSeconds: 15, colour: "midnight", backgroundStyle: "gradient", textScale: 1, assetBase: "", artwork: "", headline: "", url: "", qr: true } },
 };
 

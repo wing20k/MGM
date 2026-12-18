@@ -11,9 +11,10 @@ import os from "node:os";
 import path from "node:path";
 import { detectH264Encoder, ffmpegRate, findFfmpeg, findFfprobe, openRenderBrowser, renderStillFrame, renderVideo } from "./renderer.mjs";
 import { exportBase, saveVersion } from "./versions.mjs";
-import { buildAssembleArgs, fullProject, planPodcast, youtubeChapters } from "../src/mgm/podcastPlan.mjs";
+import { buildAssembleArgs, clock, fullProject, planPodcast, youtubeChapters } from "../src/mgm/podcastPlan.mjs";
 import { levelsFromSamples, METER, meterBars, meterPlace, paintMeter, rgbaOf } from "../src/mgm/meter.mjs";
-import { writeSrt } from "../src/mgm/srt.mjs";
+import { cuesToWords, writeSrt } from "../src/mgm/srt.mjs";
+import { SHORT, shortProblem, shortProps } from "../src/mgm/podcastShort.mjs";
 
 export const PODCAST_LABEL = "Podcast";
 const CACHE_VERSION = 1; // bump when the parts draw differently, so kept parts are drawn again
@@ -265,3 +266,59 @@ const assemble = (bin, args, { plan, levels, ink, scale, signal, onProgress }) =
     };
     pump();
   });
+
+/**
+ * Makes a short (podcastShort.mjs): a stretch of the episode as a vertical video with its words burned in. At most
+ * 90 seconds, so Chrome draws it whole (meter and all, from `levels`: the episode's, a level a frame), then ffmpeg
+ * adds that stretch of the audio, faded in and out a little. Saved as PodcastShort_<title>_vNN.mp4.
+ */
+export const buildShort = async ({ project: input, shortId, levels = null, renderUrl, assetBase, brand, folder, name, signal = null, onProgress = () => {} }) => {
+  const project = fullProject(input);
+  const short = project.shorts.find((s) => s.id === shortId);
+  const problem = shortProblem(short);
+  if (problem) throw new Error(problem);
+  if (!project.audio?.path) throw new Error("Choose the episode's audio first.");
+  if (!fs.existsSync(project.audio.path)) throw new Error(`The episode's audio isn't there any more: ${project.audio.path}`);
+  const can = ffmpegCanAssemble();
+  if (!can.ok) throw new Error(can.reason);
+  const props = shortProps(project, short, cuesToWords(project.cues), levels);
+  const seconds = props.durationInSeconds;
+  const stamp = `${process.pid}-${Date.now()}`;
+  const silent = path.join(os.tmpdir(), `mgm-short-${stamp}-silent.mp4`);
+  const withAudio = path.join(os.tmpdir(), `mgm-short-${stamp}.mp4`);
+  try {
+    await renderVideo({
+      renderUrl,
+      type: "podcastShort",
+      props: { ...props, assetBase, __brand: brand },
+      output: silent,
+      format: "mp4",
+      width: SHORT.width,
+      height: SHORT.height,
+      signal,
+      onProgress: (p) => onProgress(Math.min(0.95, p * 0.95), "Drawing the short"),
+    });
+    onProgress(0.95, "Adding the audio");
+    const fade = Math.min(0.4, seconds / 4);
+    await runCapture(findFfmpeg(), [
+      "-y", "-hide_banner", "-loglevel", "error",
+      "-i", silent,
+      "-ss", String(short.from), "-t", String(seconds), "-i", project.audio.path,
+      "-map", "0:v:0", "-map", "1:a:0",
+      "-c:v", "copy",
+      "-af", `aresample=48000,afade=t=in:d=0.15,afade=t=out:st=${Math.max(0, seconds - fade).toFixed(3)}:d=${fade.toFixed(3)}`,
+      "-c:a", "aac", "-b:a", "192k",
+      "-t", String(seconds),
+      "-movflags", "+faststart",
+      withAudio,
+    ], { signal });
+    // Named by its title (the file name keeps 40 letters of it), or the episode and where it starts.
+    const label = short.title?.trim() || `${name || project.name || "episode"} ${clock(short.from)}`;
+    const video = await saveVersion(withAudio, folder, exportBase(`${PODCAST_LABEL}Short`, label), ".mp4");
+    onProgress(1, "Done");
+    return { video, duration: seconds, notes: props.chunks.length ? [] : ["Nothing is said in this stretch of the transcript, so the short has no words on it."] };
+  } finally {
+    await fsp.rm(silent, { force: true });
+    await fsp.rm(withAudio, { force: true });
+  }
+};

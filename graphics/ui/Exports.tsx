@@ -581,7 +581,7 @@ export const ExportsList: React.FC<{
         return (
           <div key={it.id} className={`job ${it.wasCancelled ? "cancelled" : it.status}`}>
             <div className="job-main">
-              <strong>{isPodcast(it) ? "Podcast video" : GRAPHICS[it.type]?.label ?? it.type}</strong> · {it.name}
+              <strong>{isPodcast(it) ? ((it.props as { shortId?: string })?.shortId ? "Podcast short" : "Podcast video") : GRAPHICS[it.type]?.label ?? it.type}</strong> · {it.name}
               {it.size === "4k" && <span className="tag">4K</span>}
               <span className="status">
                 {it.status === "rendering"
@@ -703,7 +703,7 @@ const Usage: React.FC<{ done: number }> = ({ done }) => {
         <tbody>
           {rows.map(([t, r]) => (
             <tr key={t}>
-              <td>{GRAPHICS[t as GraphicType]?.label ?? (t === "podcast" ? "Podcast video" : t)}</td>
+              <td>{GRAPHICS[t as GraphicType]?.label ?? (t === "podcast" ? "Podcast video" : t === "podcastShort" ? "Podcast short" : t)}</td>
               <td>{r.exports}</td>
               <td className="hint">last {day(r.last)}</td>
             </tr>

@@ -2,7 +2,7 @@
 // 20-second episode (a tone with gaps, written here as a WAV) and a short SRT, with two quotes, a guest card and three
 // chapters, through the real renderer and ffmpeg. Checks the video (H.264 and AAC, the right length), the files
 // beside it, that a second export is _v02 and leaves _v01 alone (and reuses the drawn parts), a vertical short of
-// it, captions along the bottom, and that every background motion loops without a seam. Needs Chrome and ffmpeg.
+// it, captions along the bottom, a quote reel that loops, and that every background motion loops without a seam. Needs Chrome and ffmpeg.
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,9 +12,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { findFfprobe, launchChrome, renderStillFrame } from "../lib/renderer.mjs";
-import { audioLevels, buildPodcast, buildShort, ffmpegCanAssemble } from "../lib/podcast.mjs";
+import { audioLevels, buildPodcast, buildReel, buildShort, ffmpegCanAssemble } from "../lib/podcast.mjs";
 import { parseSrt } from "../src/mgm/srt.mjs";
 import { LOOP_SECONDS, PODCAST_MOTIONS as MOTIONS } from "../src/mgm/podcastPlan.mjs";
+import { reelProps } from "../src/mgm/podcastReel.mjs";
 import { decodePng } from "./png.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -122,12 +123,13 @@ try {
   assert.ok(secondSeconds < firstSeconds, "the second export reuses the drawn parts");
   ok(`a second export is _v02 and leaves _v01 alone (${secondSeconds.toFixed(0)} s, reusing the drawn parts)`);
 
+  // Reading frames back needs an ffmpeg that decodes H.264: the bundled one doesn't (the app never needs it to).
+  const reader = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((f) => fs.existsSync(f));
+
   // Captions along the bottom: there while words are said, not while the quote (the same words) is showing.
   const t3 = Date.now();
   const captioned = await buildPodcast({ project: { ...project, captions: true }, renderUrl, assetBase: origin, brand: null, ink: "#FFFFFF", folder: out, name: "check episode", cacheDir: path.join(work, "cache") });
   assert.equal(path.basename(captioned.video), "Podcast_check-episode_v03.mp4");
-  // Reading frames back needs an ffmpeg that decodes H.264: the bundled one doesn't (the app never needs it to).
-  const reader = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].find((f) => fs.existsSync(f));
   if (!reader) ok("captions: made (no ffmpeg here that reads H.264 back, to look at them)");
   else {
     const strip = (video, at) =>
@@ -145,6 +147,16 @@ try {
     assert.ok(quoting < 0.5, `no caption while the quote shows (${quoting.toFixed(2)} levels a pixel)`);
     ok(`captions: on while words are said, off under the quote (${((Date.now() - t3) / 1000).toFixed(0)} s to make)`);
   }
+
+  // The quote reel: the quotes alone, no sound, and its last frame leads back to its first.
+  const t4 = Date.now();
+  const reel = await buildReel({ project, renderUrl, assetBase: origin, brand: null, folder: out, name: "check episode" });
+  assert.equal(path.basename(reel.video), "PodcastReel_check-episode_v01.mp4");
+  const rp = JSON.parse(execFileSync(findFfprobe(), ["-v", "error", "-show_entries", "stream=codec_type,width,height,nb_frames", "-of", "json", reel.video], { encoding: "utf8" }));
+  assert.deepEqual(rp.streams.map((x) => x.codec_type), ["video"], "no sound");
+  const frames = Number(rp.streams[0].nb_frames);
+  assert.equal(frames, Math.round(reel.duration * 30));
+  ok(`a quote reel: no sound, ${reel.duration} s (${((Date.now() - t4) / 1000).toFixed(0)} s to make)`);
 
   // A short: drawn whole at 1080 × 1920, with its stretch of the audio.
   const t2 = Date.now();
@@ -174,6 +186,19 @@ try {
       for (let i = 0; i < x.length; i += 4) d += Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]);
       return d / (x.length / 4);
     };
+    // The reel's seam, as Chrome draws it (H.264 makes its first frame, a keyframe, a little unlike the rest).
+    const rprops = reelProps(project);
+    const reelShot = async (frame) => {
+      const file = path.join(keep || work, `reel-${frame}.png`);
+      await renderStillFrame({ renderUrl, type: "podcastReel", props: { ...rprops, assetBase: origin }, frame, output: file, browser });
+      return decodePng(fs.readFileSync(file)).data;
+    };
+    const N = rprops.durationInFrames;
+    const reelSeam = diff(await reelShot(N - 1), await reelShot(0));
+    const reelStep = diff(await reelShot(N - 2), await reelShot(N - 1));
+    assert.ok(reelSeam <= reelStep * 1.5 + 0.05, `the reel's last frame to its first is ${reelSeam.toFixed(2)} levels a pixel, a frame's step ${reelStep.toFixed(2)}`);
+    ok(`the quote reel loops without a seam (last frame to first ${reelSeam.toFixed(2)}, a frame's step ${reelStep.toFixed(2)})`);
+
     const L = LOOP_SECONDS * 30;
     for (const { id } of MOTIONS) {
       const first = await shot(id, 0);

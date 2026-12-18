@@ -4,7 +4,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { FrameProvider } from "../src/engine";
 import { meterBars, meterPlace, METER } from "../src/mgm/meter.mjs";
-import { CaptionText, isPodcastPart, PODCAST_PARTS, PodcastShort } from "../src/mgm/podcast";
+import { CaptionText, isPodcastPart, PODCAST_PARTS, PodcastReel, PodcastShort } from "../src/mgm/podcast";
+import type { ReelProps } from "../src/mgm/podcastReel.mjs";
 import { captionAt, captionPlace, type PodcastCaption } from "../src/mgm/podcastCaptions.mjs";
 import { SHORT, type ShortProps } from "../src/mgm/podcastShort.mjs";
 import type { PodcastPart, PodcastPlan } from "../src/mgm/podcastPlan.mjs";
@@ -109,5 +110,53 @@ export const ShortStage: React.FC<{ props: ShortProps; frame: number }> = ({ pro
         </FrameProvider>
       </div>
     </div>
+  );
+};
+
+/** The quote reel (no sound), with its own Play and position, since it runs on its own clock. */
+export const ReelStage: React.FC<{ props: ReelProps }> = ({ props }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.4);
+  const [frame, setFrame] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setScale(el.clientWidth / 1920));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const total = Math.max(1, props.durationInFrames);
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      setFrame((f) => (f + ((now - last) / 1000) * props.fps) % total); // round and round, as on a screen
+      last = now;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, props.fps, total]);
+  const f = Math.min(total - 1, Math.floor(frame));
+  const clock = (n: number) => `${Math.floor(n / props.fps / 60)}:${String(Math.floor((n / props.fps) % 60)).padStart(2, "0")}`;
+  return (
+    <>
+      <div ref={box} className="podcast-stage" style={{ aspectRatio: "16 / 9" }}>
+        <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transform: `scale(${scale})`, transformOrigin: "0 0", overflow: "hidden" }}>
+          <FrameProvider value={{ frame: f, fps: props.fps, durationInFrames: total, width: 1920, height: 1080 }}>
+            <PodcastReel {...PODCAST_PARTS.podcastReel.defaults} assetBase="" {...props} />
+          </FrameProvider>
+        </div>
+      </div>
+      <div className="podcast-transport">
+        <button onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play"}</button>
+        <span className="podcast-clock">
+          {clock(f)} / {clock(total)}
+        </span>
+        <input type="range" min={0} max={total - 1} value={f} onChange={(e) => setFrame(Number(e.target.value))} />
+      </div>
+    </>
   );
 };

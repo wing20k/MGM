@@ -23,6 +23,7 @@ export const PODCAST_DEFAULTS = {
   captions: false, // what's said along the bottom (podcastCaptions.mjs), with the meter or instead of it
   offset: 0, // seconds of video before the audio starts
   shorts: [],
+  reel: { hold: 9, skip: [] }, // the quote reel (podcastReel.mjs): the least time a quote shows, and quotes left out
   exportFolder: "", // where this episode's videos go, once chosen (the folder last used until then)
   items: [], // { id, kind: "quote" | "guest" | "chapter", at (seconds into the audio), seconds?, text, attribution, role, name, title }
 };
@@ -47,6 +48,7 @@ export const fullProject = (p = {}) => ({
   ...p,
   intro: { ...PODCAST_DEFAULTS.intro, ...(p.intro ?? {}) },
   end: { ...PODCAST_DEFAULTS.end, ...(p.end ?? {}) },
+  reel: { ...PODCAST_DEFAULTS.reel, ...(p.reel ?? {}), skip: Array.isArray(p.reel?.skip) ? p.reel.skip : [] },
   items: Array.isArray(p.items) ? p.items : [],
   cues: Array.isArray(p.cues) ? p.cues : [],
   shorts: Array.isArray(p.shorts) ? p.shorts : [], // vertical clips (podcastShort.mjs): { id, from, to, title }

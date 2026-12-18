@@ -4,7 +4,7 @@
 // queues the video (and its captions, chapters and thumbnail) in the Exports list. Everything saves as you go.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cuesToWords, parseSrt } from "../src/mgm/srt.mjs";
-import { fullProject, itemReady, itemSeconds, planPodcast, type PodcastItem, type PodcastProject } from "../src/mgm/podcastPlan.mjs";
+import { fullProject, PODCAST_MOTIONS, itemReady, itemSeconds, planPodcast, type PodcastItem, type PodcastProject } from "../src/mgm/podcastPlan.mjs";
 import { activeColours, darkInk, inkOf } from "../src/mgm/shared";
 import { api, type Config, IMAGE_ACCEPT, newId, upload } from "./api";
 import { Slider } from "./controls";
@@ -538,6 +538,16 @@ const Look: React.FC<{ p: PodcastProject; set: (patch: Partial<PodcastProject>) 
       <option value="gradient">Subtle gradient</option>
       <option value="solid">Solid colour</option>
     </select>
+    <label className="podcast-field" title="Loops without a seam behind the cards">
+      <span>Background motion</span>
+      <select value={p.motion} onChange={(e) => set({ motion: e.target.value })}>
+        {PODCAST_MOTIONS.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </select>
+    </label>
     <Slider label="Text size" value={p.textScale} min={0.8} max={1.6} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => set({ textScale: v })} />
     <label className="check">
       <input type="checkbox" checked={p.meter !== "off"} onChange={(e) => set({ meter: e.target.checked ? "bars" : "off" })} /> Audio meter

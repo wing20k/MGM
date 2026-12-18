@@ -879,6 +879,8 @@ FIXTURES.push(
 // the brand's logo, and the end card with and without its QR code.
 FIXTURES.push(
   { name: "podcast-background", type: "podcastBackground", props: { colour: "midnight", durationInSeconds: 20 } },
+  // Each background motion (18 Dec 2026), on dark and light colours.
+  ...["shapes", "lines", "waves", "dots"].map((motion, i) => ({ name: `podcast-background-${motion}`, type: "podcastBackground", props: { colour: ["midnight", "sand", "ocean", "white"][i], motion, durationInSeconds: 20 } })),
   { name: "podcast-intro-picture", type: "podcastIntro", props: { colour: "ocean", durationInSeconds: 6, artwork: P("square"), title: "Episode one: getting started", textScale: 1.15 } },
   { name: "podcast-intro-logo", type: "podcastIntro", props: { __brand: LOGO_BRAND, colour: "white", durationInSeconds: 6, title: "Episode one" } },
   { name: "podcast-end-qr", type: "podcastEnd", props: { colour: "midnight", durationInSeconds: 10, artwork: P("square"), headline: "Book an appointment", url: "https://example.org/book", qr: true, textScale: 1.15 } },

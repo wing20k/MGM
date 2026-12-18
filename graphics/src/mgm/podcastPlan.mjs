@@ -15,6 +15,7 @@ export const PODCAST_DEFAULTS = {
   artwork: "", // the episode's or show's square picture, an upload's address
   colour: "midnight",
   backgroundStyle: "gradient",
+  motion: "glow", // what moves on the background: glow, shapes, lines, waves, dots or none (podcastMotion.tsx)
   textScale: 1.15, // bigger than the graphics' own: the video plays on silent screens too
   intro: { seconds: 6, title: "" },
   end: { seconds: 15, headline: "", url: "", qr: true },
@@ -22,6 +23,16 @@ export const PODCAST_DEFAULTS = {
   offset: 0, // seconds of video before the audio starts
   items: [], // { id, kind: "quote" | "guest" | "chapter", at (seconds into the audio), seconds?, text, attribution, role, name, title }
 };
+
+/** What can move on the background, for the workspace's menu (drawn by podcastMotion.tsx). */
+export const PODCAST_MOTIONS = [
+  { id: "glow", label: "Soft light" },
+  { id: "shapes", label: "Floating shapes" },
+  { id: "lines", label: "Drawing lines" },
+  { id: "waves", label: "Waves" },
+  { id: "dots", label: "Dot ripple" },
+  { id: "none", label: "Still" },
+];
 
 export const LOOP_SECONDS = 20; // the background's loop; its motions all repeat in this time
 export const GAP_SECONDS = 0.5; // the least time between one card going and the next coming
@@ -97,7 +108,7 @@ export const planPodcast = (project, { duration }) => {
   const endStart = audioStart + f(duration);
   const endFrames = Math.max(1, f(p.end.seconds));
   const total = endStart + endFrames;
-  const visual = { ...look(p), textScale: p.textScale };
+  const visual = { ...look(p), textScale: p.textScale, motion: p.motion };
 
   const parts = [
     { key: "background", role: "background", type: "podcastBackground", props: { ...visual, durationInSeconds: LOOP_SECONDS }, start: 0, frames: f(LOOP_SECONDS), overlay: false },

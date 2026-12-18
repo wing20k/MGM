@@ -15,6 +15,8 @@ const ffmpegOut = path.join(binDir, "ffmpeg");
 const ffprobeOut = path.join(binDir, "ffprobe");
 const FFMPEG_VERSION = process.env.MGM_FFMPEG_VERSION || "7.1.1";
 const FORCE = process.argv.includes("--force");
+// What putting a podcast video together needs (lib/podcast.mjs checks the same with ffmpegCanAssemble).
+const ASSEMBLE_FILTERS = ["scale", "setparams", "format", "null", "copy", "overlay", "setpts", "trim", "atrim", "adelay", "apad", "aresample", "aformat", "anull", "fade", "afade", "anullsink", "nullsink"];
 
 const run = (cmd, args, opts = {}) => {
   console.log(`> ${cmd} ${args.join(" ")}`);
@@ -34,7 +36,8 @@ const verifyBinaries = () => {
     const dec = execFileSync(ffmpegOut, ["-hide_banner", "-decoders"], { encoding: "utf8" });
     if (!/\bpng\b/.test(dec)) return false;
     const filt = execFileSync(ffmpegOut, ["-hide_banner", "-filters"], { encoding: "utf8" });
-    if (!/\bscale\b/.test(filt) || !/\bsetparams\b/.test(filt)) return false;
+    if (!ASSEMBLE_FILTERS.every((f) => new RegExp(`\\s${f}\\s`).test(filt))) return false;
+    if (!/\baac\b/.test(enc) || !/\bmp3float\b/.test(dec) || !/\brawvideo\b/.test(dec)) return false;
     const protos = execFileSync(ffmpegOut, ["-hide_banner", "-protocols"], { encoding: "utf8" });
     if (!/\bfd\b/.test(protos) || !/\bpipe\b/.test(protos)) return false;
     execFileSync(ffprobeOut, ["-version"], { encoding: "utf8" });
@@ -94,13 +97,15 @@ try {
     "--enable-ffmpeg",
     "--enable-ffprobe",
     "--enable-protocol=file,pipe,fd",
-    "--enable-demuxer=image2pipe,mov,png_pipe",
-    "--enable-muxer=mov,mp4,image2",
-    "--enable-decoder=png,prores",
-    "--enable-encoder=prores_ks,h264_videotoolbox,png",
-    "--enable-parser=png",
+    // Podcast videos (18 Dec 2026): the episode's audio in (mp3, wav, aiff, flac, m4a), its levels out as raw samples,
+    // the audio meter in as raw frames, and the parts laid over the looped background (overlay), all still LGPL.
+    `--enable-demuxer=${["image2pipe", "mov", "png_pipe", "mp3", "wav", "aiff", "flac", "rawvideo", "f32le"].join(",")}`,
+    `--enable-muxer=${["mov", "mp4", "image2", "f32le", "null"].join(",")}`,
+    `--enable-decoder=${["png", "prores", "rawvideo", "mp3float", "mp3", "aac", "flac", "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_f32le", "pcm_s16be", "pcm_s24be", "pcm_s32be", "pcm_f32be"].join(",")}`,
+    `--enable-encoder=${["prores_ks", "h264_videotoolbox", "png", "aac", "pcm_f32le", "wrapped_avframe"].join(",")}`,
+    `--enable-parser=${["png", "mpegaudio", "aac", "flac"].join(",")}`,
     "--enable-bsf=h264_mp4toannexb",
-    "--enable-filter=scale,setparams,format,null,copy",
+    `--enable-filter=${ASSEMBLE_FILTERS.join(",")}`,
     "--extra-cflags=-mmacosx-version-min=13.0",
     "--extra-ldflags=-mmacosx-version-min=13.0",
   ];

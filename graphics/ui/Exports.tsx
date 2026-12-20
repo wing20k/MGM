@@ -1,7 +1,8 @@
-// Exporting: the Export bar (name, folder, frame rate, Resolve), the exports list, and
-// Resolve's status, which both use.
+// Exporting: the settings every export is made with, the quick bar under the preview, the Export view (output,
+// Resolve and Premiere, and the exports list), and Resolve's status, which they use.
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Component, useCallback, useEffect, useRef, useState } from "react";
+import { FrameProvider } from "../src/engine";
 import { durationInFrames, GRAPHICS, type GraphicType, isOverlay } from "../src/mgm/registry";
 import { panelOf } from "../src/mgm/graphicTypes.mjs";
 import { api, newId, type Props, storage, useFeatures } from "./api";
@@ -155,13 +156,32 @@ export const useExportItems = () => {
 const slugPreview = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "graphic";
 
-/** The Export bar under the preview: file name, folder, frame rate, Resolve, and the button. */
-export const ExportSection: React.FC<{
+/** The last part or two of a folder, for the summary under the preview. */
+const shortFolder = (f: string) => f.split("/").filter(Boolean).slice(-2).join(" / ");
+
+/**
+ * Everything an export is made with (20 Dec 2026): the folder, format, size, Resolve and Premiere, and the actions.
+ * Kept in App so the quick bar under the preview and the Export view share it.
+ */
+export const useExportSettings = ({
+  type,
+  props,
+  name,
+  onFps,
+  onGraphicId,
+  recentFolders,
+  defaultFolder,
+  defaultFormat,
+  defaultSize,
+  blocked,
+  resolve,
+  onQueued,
+}: {
   type: GraphicType;
   props: Props;
   name: string;
-  onName: (name: string) => void;
   onFps: (fps: number) => void;
+  onGraphicId: (id: string) => void;
   recentFolders: string[] | undefined;
   defaultFolder?: string;
   defaultFormat?: ExportFormat;
@@ -170,11 +190,7 @@ export const ExportSection: React.FC<{
   blocked: string;
   resolve: Resolve;
   onQueued: () => void;
-  onGraphicId: (id: string) => void;
-  // Where the graphic open now came from, when it was opened (whose, from the shared graphics, and when it was made).
-  origin?: { by?: string; at?: string };
-  onNewGraphic: () => void;
-}> = ({ type, props, name, onName, onFps, onGraphicId, origin, onNewGraphic, recentFolders, defaultFolder, defaultFormat, defaultSize, blocked, resolve, onQueued }) => {
+}) => {
   const { resolveEnabled, premiereEnabled } = useFeatures();
   const premiere = usePremiere();
   const [wantPremiere, setWantPremiere] = useState(() => storage.get(PREMIERE_KEY) === "1");
@@ -232,6 +248,7 @@ export const ExportSection: React.FC<{
     if (r.folder) setFolder(r.folder);
   };
 
+  /** Queues the export; true when it went into the queue. */
   const exportIt = async () => {
     setError("");
     setBusy(true);
@@ -262,8 +279,10 @@ export const ExportSection: React.FC<{
       const c = await api<{ recentFolders: string[] }>("/api/config");
       setRecent(c.recentFolders);
       onQueued();
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -283,216 +302,162 @@ export const ExportSection: React.FC<{
     }
   };
 
-  const r = resolve.status;
+  const remember = (key: string, on: boolean, whenOn: string | null, whenOff: string | null) => storage.set(key, on ? whenOn : whenOff);
   const k4 = size === "4k";
   const overlay = isOverlay(type, props);
   const ext = format === "mp4" ? ".mp4" : ".mov";
-  const codecDesc = format === "mp4" ? "H.264 MP4" : overlay ? "ProRes 4444 with alpha" : "ProRes 422 HQ";
-  const savedAs = `${GRAPHICS[type].fileLabel}_${slugPreview(name)}${k4 ? "_4K" : ""}_v01${ext} · ${k4 ? "3840 × 2160" : "1920 × 1080"} · ${codecDesc}`;
+  const codec = format === "mp4" ? "H.264 MP4" : overlay ? "ProRes 4444 with alpha" : "ProRes 422 HQ";
+  return {
+    type,
+    props,
+    name,
+    blocked,
+    resolve,
+    premiere,
+    resolveEnabled,
+    premiereEnabled,
+    folder,
+    setFolder,
+    recent,
+    chooseFolder,
+    format,
+    setFormat,
+    size,
+    setSize,
+    onFps,
+    panel,
+    spot,
+    pSeq,
+    pSpot,
+    wantResolve,
+    setWantResolve: (on: boolean) => (setWantResolve(on), remember(RESOLVE_KEY, on, "1", null)),
+    wantTimeline,
+    setWantTimeline: (on: boolean) => (setWantTimeline(on), remember(TIMELINE_KEY, on, "1", null)),
+    wantReplace,
+    setWantReplace: (on: boolean) => (setWantReplace(on), remember(REPLACE_KEY, on, null, "0")),
+    wantSlide,
+    setWantSlide: (on: boolean) => (setWantSlide(on), remember(SLIDE_KEY, on, null, "0")),
+    wantMarkers,
+    setWantMarkers,
+    wantPremiere,
+    setWantPremiere: (on: boolean) => (setWantPremiere(on), remember(PREMIERE_KEY, on, "1", null)),
+    wantPremierePlace,
+    setWantPremierePlace: (on: boolean) => (setWantPremierePlace(on), remember(PREMIERE_PLACE_KEY, on, null, "0")),
+    addToResolve,
+    onTimeline,
+    addToPremiere,
+    busy,
+    error,
+    still,
+    exportIt,
+    saveStill,
+    overlay,
+    codec,
+    k4,
+    savedAs: `${GRAPHICS[type].fileLabel}_${slugPreview(name)}${k4 ? "_4K" : ""}_v01${ext}`,
+    canExport: !busy && !!folder && !blocked,
+  };
+};
+export type ExportSettings = ReturnType<typeof useExportSettings>;
+
+/** Where Resolve will put it, or why it can't, in a sentence. */
+const resolveNote = (x: ExportSettings) => {
+  const r = x.resolve.status;
+  if (!r) return "Checking Resolve…";
+  if (!r.ok) return r.reason;
+  const { spot } = x;
+  return `Into “${r.folder?.name}” in ${r.project?.name}${
+    !x.wantTimeline
+      ? "."
+      : spot
+        ? `, and on ${spot.timeline} at ${spot.at} (${spot.marked ? "where its markers start" : "the playhead"}).${
+            Math.round(spot.fps * 100) !== Math.round(x.props.fps * 100) ? ` The timeline is ${spot.fps} fps and this is ${x.props.fps}: Resolve will retime it.` : ""
+          }`
+        : ". No timeline is open, so it can't go on one."
+  }`;
+};
+
+/** Where Premiere will put it, or why it can't. */
+const premiereNote = (x: ExportSettings) => {
+  const p = x.premiere;
+  if (!p?.connected)
+    return "Premiere isn't connected: open Premiere, with the Motion Graphics Maker panel installed (Install the Premiere panel in Settings › Integrations, then reopen Premiere).";
+  if (!p.project) return "No project is open in Premiere: open one to add this to it.";
+  const { pSeq, pSpot } = x;
+  return `Into the Motion Graphics Maker bin in ${p.project?.name ?? "Premiere"}${
+    !x.wantPremierePlace
+      ? "."
+      : pSeq
+        ? `, and on ${pSeq.name} ${pSpot.marked ? "at its start marker" : "at the playhead"}.${
+            Math.abs(pSeq.fps - x.props.fps) > 0.1 ? ` The sequence is ${pSeq.fps} fps and this is ${x.props.fps}: Premiere will retime it.` : ""
+          }`
+        : ". No sequence is open, so it goes in the bin only."
+  }`;
+};
+
+/** The still just saved, with Show in Finder. */
+const StillNote: React.FC<{ still: ExportSettings["still"] }> = ({ still }) =>
+  still && still !== "saving" ? (
+    <span className="hint">
+      Saved {still.file.split("/").pop()} (at {still.at.toFixed(1)} s).{" "}
+      <button className="link" onClick={() => api("/api/reveal", { file: still.file }).catch(() => {})}>Show in Finder</button>
+      {still.at < 0.2 && " That's the very start, before most graphics have come in: pause the preview where it looks right and save again."}
+    </span>
+  ) : null;
+
+const StillButton: React.FC<{ x: ExportSettings }> = ({ x }) => (
+  <button
+    className="ef-still"
+    disabled={!x.folder || x.still === "saving" || !!x.blocked}
+    title="A full-size PNG of the frame the preview is on (pause it where you want). See-through where the graphic is an overlay."
+    onClick={x.saveStill}
+  >
+    {x.still === "saving" ? "Saving…" : "Save still"}
+  </button>
+);
+
+/**
+ * The quick export under the preview (20 Dec 2026): the name, a line saying where it goes and how, Save still and
+ * Export, with the last settings. Everything else is in the Export view.
+ */
+export const QuickExport: React.FC<{
+  x: ExportSettings;
+  onSettings: () => void;
+  // Where the graphic open now came from, when it was opened (whose, from the shared graphics, and when it was made).
+  origin?: { by?: string; at?: string };
+  onName: (name: string) => void;
+  onNewGraphic: () => void;
+}> = ({ x, onSettings, origin, onName, onNewGraphic }) => {
+  const r = x.resolve.status;
+  const resolveWarn = x.resolveEnabled && x.wantResolve && r && !r.ok;
+  const premiereWarn = x.premiereEnabled && x.wantPremiere && !(x.premiere?.connected && x.premiere.project);
   return (
     <section className="export-bar">
       <div className="export-fields">
-        <input className="ef-name" id="export-name" aria-label="File name" title="File name" placeholder="File name" value={name} onChange={(e) => onName(e.target.value)} />
-        <div className="folder">
-          <input id="export-folder" aria-label="Export folder" title={folder || "Export folder"} value={folder} placeholder="Choose a project folder…" onChange={(e) => setFolder(e.target.value)} />
-          {recent.length > 1 && (
-            <select className="recent" title="Recent folders" value="" onChange={(e) => e.target.value && setFolder(e.target.value)}>
-              <option value="">Recent</option>
-              {recent.map((f) => (
-                <option key={f} value={f}>{f}</option>
-              ))}
-            </select>
-          )}
-          <button onClick={chooseFolder}>Choose…</button>
-        </div>
-        <select className="ef-format" id="export-format" aria-label="Format" title="ProRes (.mov) supports transparency (4444 alpha) and works natively in Resolve, Premiere Pro, Final Cut Pro and Avid. H.264 (.mp4) makes small web/review files without alpha." value={format} onChange={(e) => setFormat(e.target.value as ExportFormat)}>
-          <option value="prores">ProRes</option>
-          <option value="mp4">MP4</option>
-        </select>
-        <select className="ef-fps" id="export-fps" aria-label="Frame rate" title="Frame rate" value={props.fps} onChange={(e) => onFps(Number(e.target.value))}>
-          {[...new Set([...FRAME_RATES, props.fps])].sort((a, b) => a - b).map((f) => (
-            <option key={f} value={f}>{rateLabel(f)}</option>
-          ))}
-        </select>
-        <select className="ef-size" id="export-size" aria-label="Size" title="Size: 4K is the same layout at twice the pixels. Pictures and slides keep the resolution they have." value={size} onChange={(e) => setSize(e.target.value as ExportSize)}>
-          <option value="4k">4K</option>
-          <option value="1080">1080p</option>
-        </select>
-        {resolveEnabled && (
-        <div className="export-resolve">
-        <label className="check" title={r?.ok ? `Adds the finished export to “${r.folder?.name}” in ${r.project?.name}, in Resolve's media pool` : r ? `${r.reason} Coming back to this window checks again.` : "Checking Resolve…"}>
-          <input
-            type="checkbox"
-            checked={addToResolve}
-            disabled={!r?.ok}
-            onChange={(e) => {
-              setWantResolve(e.target.checked);
-              storage.set(RESOLVE_KEY, e.target.checked ? "1" : null);
-            }}
-          />{" "}
-          Add to Resolve
-        </label>
-        {addToResolve && (
-          <label
-            className="check"
-            title={
-              spot
-                ? `Also puts it on ${spot.timeline} at ${spot.at} (${spot.marked ? "where its markers start" : "the playhead when you click Export"}), on the lowest free track from V2 up, or a new Graphics track`
-                : "No timeline is open in Resolve"
-            }
-          >
-            <input
-              type="checkbox"
-              checked={wantTimeline}
-              onChange={(e) => {
-                setWantTimeline(e.target.checked);
-                storage.set(TIMELINE_KEY, e.target.checked ? "1" : null);
-              }}
-            />{" "}
-            On the timeline
-          </label>
-        )}
-        {addToResolve && (
-          <label
-            className="check"
-            title="Puts a Lavender marker on the clip for each moment in the graphic (each bullet, slide, step and its way out), named as on the timeline under the preview, so cuts snap to them. Off again after each export. A new version of a clip with them gets its own."
-          >
-            <input type="checkbox" checked={wantMarkers} onChange={(e) => setWantMarkers(e.target.checked)} /> Markers on the clip
-          </label>
-        )}
-        {addToResolve && (
-          <label
-            className="check"
-            title="If an earlier version of this file (same name, lower _v number, same folder) is in the project's media pool, the new one replaces it there, so it changes wherever it's used, and isn't added again. Clips that ran to the end of the old one are fitted to the new length, up to the next clip on their track. Files are never deleted."
-          >
-            <input
-              type="checkbox"
-              checked={wantReplace}
-              onChange={(e) => {
-                setWantReplace(e.target.checked);
-                storage.set(REPLACE_KEY, e.target.checked ? null : "0");
-              }}
-            />{" "}
-            Replace earlier versions
-          </label>
-        )}
-        {onTimeline && panel && (
-          <label
-            className="check"
-            title="Moves the footage under the panel over by half the panel's width as it slides in, and back as it goes, as you'd do with position keyframes: a copy of just the covered footage on a track between them, with its grade and a Fusion move. Nothing in the edit is cut; delete the copy to undo it."
-          >
-            <input
-              type="checkbox"
-              checked={wantSlide}
-              onChange={(e) => {
-                setWantSlide(e.target.checked);
-                storage.set(SLIDE_KEY, e.target.checked ? null : "0");
-              }}
-            />{" "}
-            Slide the footage
-          </label>
-        )}
-        </div>
-        )}
-        {premiereEnabled && (
-          <div className="export-resolve">
-            <label
-              className="check"
-              title={
-                premiere?.connected
-                  ? "Adds the finished export to a Motion Graphics Maker bin in the project open in Premiere"
-                  : "Premiere's panel isn't connected: open Premiere (the panel is installed from Settings › Integrations)"
-              }
-            >
-              <input
-                type="checkbox"
-                checked={addToPremiere}
-                onChange={(e) => {
-                  setWantPremiere(e.target.checked);
-                  storage.set(PREMIERE_KEY, e.target.checked ? "1" : null);
-                }}
-              />{" "}
-              Add to Premiere
-            </label>
-            {addToPremiere && (
-              <label className="check" title={pSeq ? `Also puts it on ${pSeq.name}, on the lowest free track from V2 up` : "No sequence is open in Premiere"}>
-                <input
-                  type="checkbox"
-                  checked={wantPremierePlace}
-                  onChange={(e) => {
-                    setWantPremierePlace(e.target.checked);
-                    storage.set(PREMIERE_PLACE_KEY, e.target.checked ? null : "0");
-                  }}
-                />{" "}
-                On the sequence
-              </label>
-            )}
-          </div>
-        )}
-        <button
-          className="ef-still"
-          disabled={!folder || still === "saving" || !!blocked}
-          title="A full-size PNG of the frame the preview is on (pause it where you want). See-through where the graphic is an overlay."
-          onClick={saveStill}
-        >
-          {still === "saving" ? "Saving…" : "Save still"}
+        <input className="ef-name" id="export-name" aria-label="File name" title="File name" placeholder="File name" value={x.name} onChange={(e) => onName(e.target.value)} />
+        <button className="export-summary" title="Change where it goes and how: opens the Export settings" onClick={onSettings}>
+          <span className="es-folder">{x.folder ? `→ ${shortFolder(x.folder)}` : "Choose a folder…"}</span>
+          <span>{x.format === "mp4" ? "MP4" : x.overlay ? "ProRes 4444" : "ProRes 422 HQ"}</span>
+          <span>{x.k4 ? "4K" : "1080p"} · {rateLabel(x.props.fps)}</span>
+          {x.addToResolve && <span className="chip">{x.onTimeline ? "Resolve timeline" : "Resolve"}</span>}
+          {x.addToPremiere && <span className="chip">{x.wantPremierePlace ? "Premiere sequence" : "Premiere"}</span>}
+          {x.addToResolve && x.wantMarkers && <span className="chip warn">Markers, this export only</span>}
         </button>
-        <button className="primary" disabled={busy || !folder || !!blocked} title={blocked || undefined} onClick={exportIt}>
-          {busy ? "Queuing…" : "Export"}
+        <button onClick={onSettings}>Export settings…</button>
+        <StillButton x={x} />
+        <button className="primary" disabled={!x.canExport} title={x.blocked || undefined} onClick={() => void x.exportIt()}>
+          {x.busy ? "Queuing…" : "Export"}
         </button>
       </div>
       <div className="export-notes">
-        {format === "mp4" && overlay && (
-          <span className="hint warn">H.264 MP4 has no transparency — choose ProRes to keep the transparent background over footage.</span>
-        )}
-        {resolveEnabled && wantResolve && (
-          <span className={`hint${r && !r.ok ? " warn" : ""}`}>
-            {!r
-              ? "Checking Resolve…"
-              : r.ok
-                ? `Into “${r.folder?.name}” in ${r.project?.name}${
-                    !wantTimeline
-                      ? "."
-                      : spot
-                        ? `, and on ${spot.timeline} at ${spot.at} (${spot.marked ? "where its markers start" : "the playhead"}).${
-                            Math.round(spot.fps * 100) !== Math.round(props.fps * 100) ? ` The timeline is ${spot.fps} fps and this is ${props.fps}: Resolve will retime it.` : ""
-                          }`
-                        : ". No timeline is open, so it can't go on one."
-                  }${panel && wantSlide ? " The footage under it slides with the panel." : ""}${wantReplace ? " A new version replaces the one before." : ""}`
-                : r.reason}{" "}
-            <button className="link" disabled={resolve.checking} onClick={() => resolve.check()}>
-              {resolve.checking ? "Checking…" : "Check again"}
-            </button>
-          </span>
-        )}
-        {premiereEnabled && premiere?.outOfDate && <span className="hint warn">{OUT_OF_DATE}</span>}
-        {premiereEnabled && wantPremiere && (
-          <span className={`hint${premiere?.connected && premiere.project ? "" : " warn"}`}>
-            {!premiere?.connected
-              ? "Premiere isn't connected: open Premiere, with the Motion Graphics Maker panel installed (Install the Premiere panel in Settings › Integrations, then reopen Premiere)."
-              : !premiere.project
-                ? "No project is open in Premiere: open one to add this to it."
-                : `Into the Motion Graphics Maker bin in ${premiere.project?.name ?? "Premiere"}${
-                  !wantPremierePlace
-                    ? "."
-                    : pSeq
-                      ? `, and on ${pSeq.name} ${pSpot.marked ? "at its start marker" : "at the playhead"}.${
-                          Math.abs(pSeq.fps - props.fps) > 0.1 ? ` The sequence is ${pSeq.fps} fps and this is ${props.fps}: Premiere will retime it.` : ""
-                        }`
-                      : ". No sequence is open, so it goes in the bin only."
-                }`}
-          </span>
-        )}
-        {still && still !== "saving" && (
-          <span className="hint">
-            Saved {still.file.split("/").pop()} (at {still.at.toFixed(1)} s).{" "}
-            <button className="link" onClick={() => api("/api/reveal", { file: still.file }).catch(() => {})}>Show in Finder</button>
-            {still.at < 0.2 && " That's the very start, before most graphics have come in: pause the preview where it looks right and save again."}
-          </span>
-        )}
+        {x.format === "mp4" && x.overlay && <span className="hint warn">MP4 has no transparency: choose ProRes in Export settings to keep it see-through over footage.</span>}
+        {resolveWarn && <span className="hint warn">Not going to Resolve: {r.reason}</span>}
+        {premiereWarn && <span className="hint warn">{premiereNote(x)}</span>}
+        {x.premiereEnabled && x.premiere?.outOfDate && <span className="hint warn">{OUT_OF_DATE}</span>}
+        <StillNote still={x.still} />
         {/* A graphic that's been exported (or opened) is that graphic: an export is a new version of it, and replaces it
             with Replace earlier versions. Make it a new graphic for a starting point that replaces nothing. */}
-        {props.graphicId && (
+        {x.props.graphicId && (
           <span className="hint">
             {origin?.by ? `${origin.by}'s graphic` : "This graphic"}
             {origin?.at ? ` (${new Date(origin.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })})` : ""}: an export is a new version of
@@ -502,17 +467,261 @@ export const ExportSection: React.FC<{
             </button>
           </span>
         )}
-        {blocked && <span className="hint">{blocked}</span>}
-        <span className="hint saved-as" title="The version goes up each time; nothing is overwritten.">
-          {savedAs}
-        </span>
+        {x.blocked && <span className="hint">{x.blocked}</span>}
       </div>
-      {error && <p className="error">{error}</p>}
+      {x.error && <p className="error">{x.error}</p>}
     </section>
   );
 };
 
-/** The column beside the preview: what's exporting and what's been exported. It scrolls on its own. */
+/** A tick box with its explanation written under it. */
+const Opt: React.FC<{ checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; label: string; children?: React.ReactNode }> = ({
+  checked,
+  disabled,
+  onChange,
+  label,
+  children,
+}) => (
+  <label className={`ev-opt${disabled ? " off" : ""}`}>
+    <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    <span>
+      {label}
+      {children && <small>{children}</small>}
+    </span>
+  </label>
+);
+
+/** Draws nothing if the graphic can't be drawn: the still is only a reminder of what's being exported. */
+class StillBoundary extends Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/**
+ * The graphic at one frame (20 Dec 2026), at the top of the Export view: half a second before its out animation,
+ * when everything has come in (as the timeline's check uses). Drawn once, not played; see-through where it's an overlay.
+ */
+const ExportStill: React.FC<{ type: GraphicType; props: Props }> = ({ type, props }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setScale(el.clientWidth / 1920);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fps = props.fps || 30;
+  const frames = Math.max(1, durationInFrames(props as never));
+  const outAt = previewBeats.main.find((b) => b.kind === "out")?.at;
+  const frame = Math.max(0, Math.min(frames - 1, Math.round(((outAt ?? frames / fps) - 0.5) * fps)));
+  const Graphic = GRAPHICS[type].component as React.ComponentType<Props>;
+  return (
+    <div ref={box} className={`ev-still stage ${isOverlay(type, props) ? "checker" : "frame"}`} aria-label="The graphic, fully in" role="img">
+      {scale > 0 && (
+        <div style={{ position: "absolute", top: 0, left: 0, width: 1920, height: 1080, transform: `scale(${scale})`, transformOrigin: "top left", pointerEvents: "none" }}>
+          <StillBoundary key={JSON.stringify(props).length}>
+            <FrameProvider value={{ frame, fps, durationInFrames: frames, width: 1920, height: 1080, rendering: false }}>
+              <Graphic {...props} />
+            </FrameProvider>
+          </StillBoundary>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
+ * The Export view (20 Dec 2026), as Resolve's Deliver page and Premiere's Export mode: the output settings, Resolve
+ * and Premiere with each option written out, and the queue and history (the exports list).
+ */
+export const ExportView: React.FC<{
+  x: ExportSettings;
+  onName: (name: string) => void;
+  onClose: () => void;
+  list: React.ReactNode;
+}> = ({ x, onName, onClose, list }) => {
+  const r = x.resolve.status;
+  const where = [x.addToResolve ? (x.onTimeline ? "Resolve's timeline" : "Resolve's media pool") : "", x.addToPremiere ? (x.wantPremierePlace ? "Premiere's sequence" : "Premiere") : ""]
+    .filter(Boolean)
+    .join(" and ");
+  const exportAndClose = async () => {
+    if (await x.exportIt()) onClose();
+  };
+  return (
+    <div className="modal" onClick={onClose}>
+      <div className="modal-body export-view" role="dialog" aria-label="Export" onClick={(e) => e.stopPropagation()}>
+        <header className="ev-head">
+          <h2>Export</h2>
+          <span className="hint">{GRAPHICS[x.type].label}{x.name ? ` · ${x.name}` : ""}</span>
+          <button className="remove" aria-label="Close" title="Close (Esc)" onClick={onClose}>×</button>
+        </header>
+        <div className="ev-body">
+          <section className="ev-col ev-output">
+            <ExportStill type={x.type} props={x.props} />
+            <h3>Output</h3>
+            <label>
+              File name
+              <input value={x.name} placeholder="File name" onChange={(e) => onName(e.target.value)} />
+            </label>
+            <label>
+              Folder
+              <div className="folder">
+                <input id="export-folder" title={x.folder || "Export folder"} value={x.folder} placeholder="Choose a project folder…" onChange={(e) => x.setFolder(e.target.value)} />
+                <button onClick={x.chooseFolder}>Choose…</button>
+              </div>
+            </label>
+            {x.recent.length > 1 && (
+              <select className="recent" aria-label="Recent folders" value="" onChange={(e) => e.target.value && x.setFolder(e.target.value)}>
+                <option value="">Recent folders…</option>
+                {x.recent.map((f) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </select>
+            )}
+            <div className="ev-field">
+              <span>Format</span>
+              <div className="seg">
+                <button className={x.format === "prores" ? "on" : ""} onClick={() => x.setFormat("prores")}>ProRes</button>
+                <button className={x.format === "mp4" ? "on" : ""} onClick={() => x.setFormat("mp4")}>MP4</button>
+              </div>
+              <span className={`hint${x.format === "mp4" && x.overlay ? " warn" : ""}`}>
+                {x.format === "mp4"
+                  ? x.overlay
+                    ? "H.264 MP4 has no transparency: choose ProRes to keep the background see-through over footage."
+                    : "A small H.264 file for the web and review copies."
+                  : `${x.overlay ? "ProRes 4444 with alpha, as this graphic goes over footage" : "ProRes 422 HQ"}. Opens natively in Resolve, Premiere Pro, Final Cut Pro and Avid.`}
+              </span>
+            </div>
+            <div className="ev-pair">
+              <div className="ev-field">
+                <span>Size</span>
+                <div className="seg">
+                  <button className={x.k4 ? "on" : ""} onClick={() => x.setSize("4k")}>4K</button>
+                  <button className={x.k4 ? "" : "on"} onClick={() => x.setSize("1080")}>1080p</button>
+                </div>
+              </div>
+              <label className="ev-field">
+                <span>Frame rate</span>
+                <select id="export-fps" value={x.props.fps} onChange={(e) => x.onFps(Number(e.target.value))}>
+                  {[...new Set([...FRAME_RATES, x.props.fps])].sort((a, b) => a - b).map((f) => (
+                    <option key={f} value={f}>{rateLabel(f)}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="hint">4K is the same layout at twice the pixels. Pictures and slides keep the resolution they have.</p>
+            <div className="ev-saved" title="The version goes up each time; nothing is overwritten.">
+              <span className="hint">Saved as</span>
+              <code>{x.savedAs.replace(/_/g, "_\u200b")}</code>
+              <span className="hint">
+                {x.k4 ? "3840 × 2160" : "1920 × 1080"} · {x.codec} · the version number goes up if it's there already
+              </span>
+            </div>
+          </section>
+
+          {(x.resolveEnabled || x.premiereEnabled) && (
+            <section className="ev-col ev-dest">
+              <h3>Send it to</h3>
+              {x.resolveEnabled && (
+                <div className="ev-card">
+                  <div className="ev-card-head">
+                    <Opt checked={x.addToResolve} disabled={!r?.ok} onChange={x.setWantResolve} label="DaVinci Resolve" />
+                    <span className={`ev-status${r?.ok ? " ok" : ""}`}>
+                      {!r ? "Checking…" : r.ok ? `${r.project?.name} › ${r.folder?.name}` : "Not available"}
+                    </span>
+                    <button className="link" disabled={x.resolve.checking} onClick={() => x.resolve.check()}>
+                      {x.resolve.checking ? "Checking…" : "Check again"}
+                    </button>
+                  </div>
+                  {(x.wantResolve || !r?.ok) && <p className={`hint${r && !r.ok ? " warn" : ""}`}>{resolveNote(x)}</p>}
+                  {x.addToResolve && (
+                    <div className="ev-opts">
+                      <Opt checked={x.wantTimeline} onChange={x.setWantTimeline} label="On the timeline">
+                        {x.spot
+                          ? `Also puts it on ${x.spot.timeline} at ${x.spot.at} (${x.spot.marked ? "where its markers start" : "the playhead when you click Export"}), on the lowest free track from V2 up, or a new Graphics track.`
+                          : "No timeline is open in Resolve, so it goes in the media pool only."}
+                      </Opt>
+                      <Opt checked={x.wantMarkers} onChange={x.setWantMarkers} label="Markers on the clip">
+                        A Lavender marker on the clip for each moment in the graphic (each bullet, slide, step and its way out), named as on the timeline under the
+                        preview, so cuts snap to them. Turns itself off after each export.
+                      </Opt>
+                      <Opt checked={x.wantReplace} onChange={x.setWantReplace} label="Replace earlier versions">
+                        If an earlier version of this file (same name, lower _v number, same folder) is in the media pool, the new one takes its place wherever it's
+                        used, and clips that ran to its end are fitted to the new length. Files are never deleted.
+                      </Opt>
+                      {x.panel ? (
+                        <Opt checked={x.wantSlide} disabled={!x.onTimeline} onChange={x.setWantSlide} label="Slide the footage">
+                          {x.onTimeline
+                            ? "Moves the footage under the panel over by half the panel's width as it slides in, and back as it goes: a copy of just the covered footage on a track between them, with its grade and a Fusion move. Nothing in the edit is cut; delete the copy to undo it."
+                            : "Only when it goes on the timeline."}
+                        </Opt>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              )}
+              {x.premiereEnabled && (
+                <div className="ev-card">
+                  <div className="ev-card-head">
+                    <Opt checked={x.addToPremiere} onChange={x.setWantPremiere} label="Premiere Pro" />
+                    <span className={`ev-status${x.premiere?.connected ? " ok" : ""}`}>
+                      {x.premiere?.connected ? x.premiere.project?.name ?? "No project open" : "Panel not connected"}
+                    </span>
+                  </div>
+                  {x.premiere?.outOfDate && <p className="hint warn">{OUT_OF_DATE}</p>}
+                  {(x.wantPremiere || !x.premiere?.connected) && (
+                    <p className={`hint${x.premiere?.connected && x.premiere.project ? "" : " warn"}`}>{premiereNote(x)}</p>
+                  )}
+                  {x.addToPremiere && (
+                    <div className="ev-opts">
+                      <Opt checked={x.wantPremierePlace} onChange={x.setWantPremierePlace} label="On the sequence">
+                        {x.pSeq ? `Also puts it on ${x.pSeq.name}, on the lowest free track from V2 up.` : "No sequence is open in Premiere, so it goes in the bin only."}
+                      </Opt>
+                    </div>
+                  )}
+                </div>
+              )}
+              <p className="hint">With either ticked, Size and Frame rate follow the open timeline or sequence. Integrations are turned on in Settings.</p>
+            </section>
+          )}
+
+          <section className="ev-col ev-list">{list}</section>
+        </div>
+        <footer className="ev-foot">
+          <div className="ev-foot-notes">
+            {x.blocked ? (
+              <span className="hint">{x.blocked}</span>
+            ) : (
+              <span className="hint">
+                {x.folder ? `Goes to ${x.folder}` : "Choose a folder to export to."}
+                {x.folder && where ? `, then ${where}` : ""}
+                {x.folder ? "." : ""}
+                {x.addToResolve && x.wantMarkers ? " Markers are on for this export only." : ""}
+              </span>
+            )}
+            <StillNote still={x.still} />
+            {x.error && <span className="error">{x.error}</span>}
+          </div>
+          <StillButton x={x} />
+          <button disabled={!x.canExport} onClick={() => void exportAndClose()}>Export and close</button>
+          <button className="primary" disabled={!x.canExport} title={x.blocked || undefined} onClick={() => void x.exportIt()}>
+            {x.busy ? "Queuing…" : "Export"}
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+};
+
+/** What's exporting and what's been exported: the queue and history in the Export view. It scrolls on its own. */
 export const ExportsList: React.FC<{
   items: Item[];
   total: number;
@@ -520,9 +729,8 @@ export const ExportsList: React.FC<{
   refresh: () => Promise<void>;
   resolve: Resolve;
   onOpen: (it: Item) => void;
-  onClose: () => void;
   onSaveTemplate: (it: Item) => void;
-}> = ({ items, total, onShowAll, refresh, resolve, onOpen, onClose, onSaveTemplate }) => {
+}> = ({ items, total, onShowAll, refresh, resolve, onOpen, onSaveTemplate }) => {
   const { resolveEnabled } = useFeatures();
   const [listError, setListError] = useState("");
   const [adding, setAdding] = useState("");
@@ -558,9 +766,9 @@ export const ExportsList: React.FC<{
 
   const r = resolve.status;
   return (
-    <section className="panel exports-column">
+    <div className="exports-list">
       <div className="list-head">
-        <h2>Exports</h2>
+        <h3>Queue and history</h3>
         {resolveEnabled && (
           <button
             className="link"
@@ -571,7 +779,6 @@ export const ExportsList: React.FC<{
           </button>
         )}
         {items.length > 0 && <button className="link" onClick={clearList}>Clear list</button>}
-        <button className="remove" title="Close the list" onClick={onClose}>×</button>
       </div>
       {resolveEnabled && checking && <TimelineCheck onEdit={onOpen} onClose={() => setChecking(false)} />}
       <p className="hint">{items.length ? "Open one to tweak it and export a new version. Removing an item never deletes the file." : "Nothing exported yet. Exports show here as they run."}</p>
@@ -681,7 +888,7 @@ export const ExportsList: React.FC<{
         </p>
       )}
       <Usage done={items.filter((i) => i.status === "done").length} />
-    </section>
+    </div>
   );
 };
 

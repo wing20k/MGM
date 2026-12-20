@@ -28,7 +28,7 @@ import type { Crop } from "../src/mgm/templates";
 import { SaveTemplateDialog, type Template, TemplatesDialog } from "./Templates";
 import { api, type Config, FeaturesContext, type Props, storage } from "./api";
 import { ContentForm } from "./ContentForm";
-import { ExportSection, ExportsList, type Item, useExportItems, useResolve } from "./Exports";
+import { ExportView, ExportsList, type Item, QuickExport, useExportItems, useExportSettings, useResolve } from "./Exports";
 import { TeamGraphics } from "./TeamGraphics";
 import { PodcastWorkspace } from "./Podcast";
 import { Header } from "./Header";
@@ -143,8 +143,6 @@ const TAB_KINDS: Partial<Record<GraphicType, [GraphicType, string][]>> = {
 };
 const tabOf = (t: GraphicType) => (Object.entries(TAB_KINDS).find(([, kinds]) => kinds!.some(([k]) => k === t))?.[0] as GraphicType | undefined) ?? t;
 
-// Whether the exports column is open, remembered on this Mac.
-const EXPORTS_KEY = "mgm-exports-open";
 const NOTE_SECONDS = 8;
 
 const TAB_KEY = "mgm-form-tab";
@@ -187,7 +185,8 @@ export const App: React.FC = () => {
   // Saving a past export as a template, from the exports list.
   const [saveFrom, setSaveFrom] = useState<Item | null>(null);
   const [templateNote, setTemplateNote] = useState("");
-  const [exportsOpen, setExportsOpen] = useState(() => storage.get(EXPORTS_KEY) === "1");
+  // The Export view (20 Dec 2026): output settings, Resolve and Premiere, and the queue and history.
+  const [exportOpen, setExportOpen] = useState(false);
   // Large preview: the form makes way for it.
   const [large, setLarge] = useState(false);
   // The kind each shared tab was last on (Points or Eras, on the Timeline tab).
@@ -332,11 +331,7 @@ export const App: React.FC = () => {
     return () => clearTimeout(id);
   }, [templateNote]);
 
-  const toggleExports = () => {
-    storage.set(EXPORTS_KEY, exportsOpen ? null : "1");
-    setExportsOpen(!exportsOpen);
-  };
-  // The Exports button says what's happening, as the list may be closed.
+  // The Exports button says what's happening, as the Export view is usually closed.
   const running = exports.items.filter((i) => ["queued", "rendering", "copying", "adding"].includes(i.status));
   const rendering = running.find((i) => i.status === "rendering");
   const anyFailed = exports.items.some((i) => i.status === "failed");
@@ -481,6 +476,26 @@ export const App: React.FC = () => {
     : hasContent(type, props)
       ? ""
       : rules.empty;
+
+  const setName = (n: string) => setNames((all) => ({ ...all, [type]: n }));
+  const exportSettings = useExportSettings({
+    type,
+    props,
+    name,
+    onFps: (fps) => set({ fps }),
+    onGraphicId: (graphicId) => {
+      // A new id is a new graphic: whatever it was opened from no longer says whose it is.
+      set({ graphicId });
+      setOrigins((o) => ({ ...o, [type]: {} }));
+    },
+    recentFolders: config?.recentFolders,
+    defaultFolder: config?.defaultExportFolder,
+    defaultFormat: config?.defaultFormat,
+    defaultSize: config?.defaultSize,
+    blocked,
+    resolve,
+    onQueued: () => void exports.refresh(),
+  });
 
   const frames = durationInFrames(props as { durationInSeconds: number; fps: number });
   // The pictures the crop editor works on: the slides, or the carousel's, Pictures' or side panel's images.
@@ -724,7 +739,7 @@ export const App: React.FC = () => {
           </button>
           {/* Always here, so the buttons don't move from one graphic to the next; greyed out where there's no example. */}
           <ExampleMenu examples={examples} showing={exampleShowing} onPick={showExample} onClear={putBack} />
-          <button className={`exports-button${exportsOpen ? " on" : ""}${anyFailed && !running.length ? " failed" : ""}`} title={anyFailed ? "An export failed: open the list to see why" : "Show or hide the exports list"} onClick={toggleExports}>
+          <button className={`exports-button${anyFailed && !running.length ? " failed" : ""}`} title={anyFailed ? "An export failed: open Export to see why" : "Export settings, and what's exporting and been exported"} onClick={() => setExportOpen(true)}>
             {exportsLabel}
           </button>
           <button
@@ -766,7 +781,7 @@ export const App: React.FC = () => {
         ))}
       </nav>
 
-      <div className={`layout${exportsOpen ? " with-exports" : ""}${large ? " large" : ""}`}>
+      <div className={`layout${large ? " large" : ""}`}>
         {!large && (
         <aside>
           {type === "framed" && hasContent("kinetic", propsByType.kinetic) && (
@@ -795,46 +810,41 @@ export const App: React.FC = () => {
 
         <main>
           <Preview type={type} props={props} frames={frames} onPatch={set} large={large} onLarge={() => setLarge(!large)} extrasOn={formTab === "extras" && !large} />
-          <ExportSection
-            type={type}
-            props={props}
-            name={name}
-            onName={(n) => setNames((all) => ({ ...all, [type]: n }))}
-            onFps={(fps) => set({ fps })}
-            onGraphicId={(graphicId) => {
-              // A new id is a new graphic: whatever it was opened from no longer says whose it is.
-              set({ graphicId });
-              setOrigins((o) => ({ ...o, [type]: {} }));
-            }}
+          <QuickExport
+            x={exportSettings}
             origin={origins[type]}
+            onName={setName}
             onNewGraphic={newGraphic}
-            recentFolders={config?.recentFolders}
-            defaultFolder={config?.defaultExportFolder}
-            defaultFormat={config?.defaultFormat}
-            defaultSize={config?.defaultSize}
-            blocked={blocked}
-            resolve={resolve}
-            onQueued={exports.refresh}
+            onSettings={() => setExportOpen(true)}
           />
         </main>
 
-        {exportsOpen && (
-          <ExportsList
-            items={exports.items}
-            total={exports.total}
-            onShowAll={exports.showAll}
-            refresh={exports.refresh}
-            resolve={resolve}
-            onOpen={loadEntry}
-            onClose={toggleExports}
-            onSaveTemplate={(it) => {
-              setTemplateNote("");
-              setSaveFrom(it);
-            }}
-          />
-        )}
       </div>
 
+      {exportOpen && (
+        <ExportView
+          x={exportSettings}
+          onName={setName}
+          onClose={() => setExportOpen(false)}
+          list={
+            <ExportsList
+              items={exports.items}
+              total={exports.total}
+              onShowAll={exports.showAll}
+              refresh={exports.refresh}
+              resolve={resolve}
+              onOpen={(it) => {
+                setExportOpen(false);
+                loadEntry(it);
+              }}
+              onSaveTemplate={(it) => {
+                setTemplateNote("");
+                setSaveFrom(it);
+              }}
+            />
+          }
+        />
+      )}
       {podcast && (
         <PodcastWorkspace
           projectId={podcast.id}
@@ -850,7 +860,7 @@ export const App: React.FC = () => {
           onOpen={(e) => {
             loadEntry(e);
             setError("");
-            setTemplateNote(`Opened ${e.by ? `${e.by}'s graphic` : "a team graphic"}: ${e.name}. An export is a new version of it; Make it a new graphic (under the Export bar) to start your own from it.`);
+            setTemplateNote(`Opened ${e.by ? `${e.by}'s graphic` : "a team graphic"}: ${e.name}. An export is a new version of it; Make it a new graphic (under the preview, beside Export) to start your own from it.`);
           }}
           onClose={() => setTeamOpen(false)}
         />

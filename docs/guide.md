@@ -223,11 +223,11 @@ fading out; the background is always there.
 
 **You don't need a Team Folder to make graphics.** It's only needed for Team templates, Team graphics and brands shared with the team (see [Brand setup and team sharing](brand-setup.md)).
 
-**Frame rate**: new graphics start at the frame rate set in **Settings › Export** (30 fps to begin with). The Export bar has 23.976, 24, 25, 29.97, 30, 50, 59.94 and 60; the fractional ones are written as the exact rates (24000/1001 and so on), so editors take them as 23.976 and don't retime them. With **Add to Resolve** or **Add to Premiere** ticked, Frame rate and Size follow the open timeline or sequence. A graphic opened from the exports list keeps the frame rate it was made with.
+**Frame rate**: new graphics start at the frame rate set in **Settings › Export** (30 fps to begin with). **Export settings…** (beside Export, under the preview) has 23.976, 24, 25, 29.97, 30, 50, 59.94 and 60; the fractional ones are written as the exact rates (24000/1001 and so on), so editors take them as 23.976 and don't retime them. With **DaVinci Resolve** or **Premiere Pro** ticked there, Frame rate and Size follow the open timeline or sequence. A graphic opened from the exports list keeps the frame rate it was made with.
 
-**Size**: **4K** (3840 × 2160) or **1080p** (1920 × 1080), chosen in the Export bar for each export; new exports start at the size set in **Settings › Export**. 4K is the same layout at twice the pixels: words, shapes, charts and maps are sharp, and pictures and slides use the resolution they have (a 1080p slide looks as it would scaled up in your editor). Backgrounds and logos are as sharp as the files the brand was given. 4K files have `_4K` in their name, take longer to export and are about three times the size. Save still uses the same size.
+**Size**: **4K** (3840 × 2160) or **1080p** (1920 × 1080), chosen in Export settings for each export; new exports start at the size set in **Settings › Export**. 4K is the same layout at twice the pixels: words, shapes, charts and maps are sharp, and pictures and slides use the resolution they have (a 1080p slide looks as it would scaled up in your editor). Backgrounds and logos are as sharp as the files the brand was given. 4K files have `_4K` in their name, take longer to export and are about three times the size. Save still uses the same size.
 
-**Format**: **ProRes** or **MP4**, in the Export bar:
+**Format**: **ProRes** or **MP4**, in Export settings:
 
 | Format | What it makes | Best for |
 | --- | --- | --- |
@@ -299,10 +299,14 @@ which tab you leave open, for every graphic. Lists (slides, images, statements, 
 each item to one line, one open at a time: click it to edit it. Long runs of colours (Text,
 Flowchart) fold to one line saying what's set. **Edit in Slide Rebuilder…** sits between the
 Stage card and the tabs on the graphics that have it. The form scrolls on its own, and the preview fits
-whatever room is left, so it and the **Export** bar under it are always in view.
-**Exports** in the heading opens the list as a column beside the preview, which scrolls
-on its own and stays open if you leave it (the preview shrinks to make room; the button
-shows progress when it's closed). **Large preview** hides the form and the row of
+whatever room is left, so it and the **Export** bar under it are always in view. The bar has the file name, a line
+saying where the export goes and how (the folder, format, size and frame rate, and **Resolve** or **Premiere** when it
+goes there too; an amber **Markers, this export only** when Markers on the clip is on), **Export settings…**, **Save
+still** and **Export**, which exports with the settings as they are. **Export settings…**, the line itself or
+**Exports** in the heading opens the **Export** window: a still of the graphic fully in, the output settings (name,
+folder, format, size, frame rate, and the file name it will have), Resolve and Premiere with each option written out,
+and the exports list. **Export and close** exports and closes it; **Esc** closes it. The Exports button shows progress
+while something's exporting. **Large preview** hides the form and the row of
 graphics. Behind a graphic over footage, the preview shows a **Checkerboard**, **Black** or a **Video frame** (a still from your footage), and **Safe areas** shows the action and title safe lines. **Keys**, as in Resolve: **Space** plays or pauses the preview, **←** and **→** step a frame
 (with **Shift**, a second); not while you're typing in a box. The app's window opens the size of a 1080p screen, or the whole screen if
 that's smaller, and remembers it if you resize it.
@@ -476,10 +480,10 @@ window everything stacks and the page scrolls.
 3. Set the length (seconds, on the **Stage** card). Bullets are evenly spaced: set the gap with "Time between bullets",
    and freeze-frame in Resolve if you need a longer pause. Or time them to the video
    with **Timings from Resolve…** (see below).
-4. In the **Export** bar under the preview, set a file name, choose the project folder
-   (**Choose…** opens a normal Finder dialog; **Recent** lists folders used before)
-   the frame rate and the size, then click **Export**. **Save still** (in the
-   Export bar) saves the frame the preview is on as a full-size PNG in the same
+4. In the **Export** bar under the preview, set a file name; the first time, open **Export settings…** to choose the
+   project folder (**Choose…** opens a normal Finder dialog; **Recent folders** lists folders used before), the
+   format, the frame rate and the size. Then click **Export**: the bar says where it'll go, and later exports use the
+   same settings. **Save still** (in the Export bar, and in Export settings) saves the frame the preview is on as a full-size PNG in the same
    folder, named like the exports with its own versions (see-through where the
    graphic is an overlay): pause where it looks right first. It isn't added to the
    exports list; **Show in Finder** finds it.
@@ -578,7 +582,7 @@ to it.
 
 The Resolve features need **DaVinci Resolve Studio** on the same Mac, and are on when **Settings › Integrations** has **DaVinci Resolve** ticked (it starts on Auto: shown when Resolve is found). If you edit in Premiere Pro, Final Cut Pro or Avid, untick it and the Resolve buttons go: exports still drop straight into your editor (for Premiere, tick **Adobe Premiere Pro** too: see Timings from Premiere).
 
-Tick **Add to Resolve's media pool** under Export and the finished file goes into the
+In **Export settings…**, tick **DaVinci Resolve** and the finished file goes into the
 media pool folder that's selected in Resolve **when you click Export** (if you click
 into another folder or project while it renders, it still goes where you were). The
 file is always saved to the export folder first; Resolve links to it there. Your Mac
@@ -590,12 +594,12 @@ selected in Resolve now: for older exports, or one that couldn't be added. Each 
 says where it went ("Added to Resolve › Graphics (Project name)") or why it wasn't. The app's clips are coloured
 **Teal**, in the media pool and on the timeline, so they're easy to find.
 
-**On the timeline** (beside Add to Resolve, once that's ticked; your Mac remembers it) also
+**On the timeline** (under DaVinci Resolve in Export settings, once that's ticked; your Mac remembers it) also
 puts it on the timeline open in Resolve when you click Export: where its markers said it
 starts, if you timed it with **Timings from Resolve…** on that timeline, or
 otherwise at Resolve's playhead. It goes on the lowest track from V2 up that's free for its
 whole length (not locked or switched off), or on a new track named **Graphics** if none is,
-and Resolve's playhead is put back where it was. The line under Export says where it'll go
+and Resolve's playhead is put back where it was. Export settings says where it'll go
 ("on Timeline 1 at 01:00:12:05 (where its markers start)"), and warns if the timeline's frame
 rate isn't the graphic's. If a different timeline is open by the time it's finished, it goes
 into the media pool only, and the Exports list says why. The list says where each one went
@@ -657,7 +661,7 @@ time the folder is available), and the exported file carries a note of which gra
 here, by **Edit in Motion Graphics Maker** in Resolve or **Edit** in the timeline check, with its pictures: the app says
 whose it is. Exporting it makes a new version of it, so with **Replace earlier versions** on it takes the old clip's
 place, as if they'd exported it; their files and Exports list are left as they were. To use it as a starting point
-instead, choose **Make it a new graphic** under the Export bar: it keeps everything but becomes a graphic of its own, so
+instead, choose **Make it a new graphic** under the Export bar (under the preview): it keeps everything but becomes a graphic of its own, so
 its exports replace nothing of theirs. (The same line shows for your own graphics once exported, or opened from the
 Exports list.) It's found by the file itself
 (wherever it's been copied to) or, when the file isn't there (saved on their own Mac), by where it was saved. Graphics
@@ -767,10 +771,10 @@ last few graphics it added). Settings says whether it's connected; after an upda
 it and the Export bar say it's **out of date**: install it again. **Remove the Premiere panel**
 takes it out again (it goes when Premiere next opens).
 
-In the Export bar, tick **Add to Premiere**: the export goes into a **Motion Graphics Maker** bin in the open project.
+In **Export settings…**, tick **Premiere Pro**: the export goes into a **Motion Graphics Maker** bin in the open project.
 With **On the sequence** too (on to start), it also goes on the open sequence, on the lowest video track from V2 up
 that's free for its whole length, so nothing is covered or moved: at its start if it was timed from that
-sequence's markers (see Timings from Premiere), otherwise at the playhead. The line under the Export bar says
+sequence's markers (see Timings from Premiere), otherwise at the playhead. Export settings says
 where. While Add to Premiere is ticked, **Size** and **Frame rate** follow the sequence (1080p and 23.976 fps for a 1080,
 23.976 sequence), and a graphic that isn't the sequence's size is scaled to fit it.
 With no project open in Premiere, Export says so. The exports list says where each one went, or why it didn't.

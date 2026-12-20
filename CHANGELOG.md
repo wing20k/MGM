@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.4.0
+
+### Added
+- **The Export window**, as Resolve's Deliver page and Premiere's Export mode: **Export settings…** (beside Export) or **Exports** in the heading opens it. It has a still of the graphic fully in, the output settings with the file name it will have, DaVinci Resolve and Premiere Pro with each option written out under it (no more reading tooltips), and the exports list. **Export and close** exports and closes it
+
+### Changed
+- **The Export bar** under the preview is slimmer: the file name, a line saying where the export goes and how (folder, format, size, frame rate, Resolve or Premiere), **Export settings…**, **Save still** and **Export**, which uses the settings as they are. An amber **Markers, this export only** shows while Markers on the clip is on. The preview gets the room the old bar took
+- **The exports list** is in the Export window, rather than a column beside the preview
+
 ## 4.3.0
 
 ### Added

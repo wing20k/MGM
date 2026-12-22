@@ -32,8 +32,8 @@ declare global {
   interface Window {
     __MGM_READY__?: boolean;
     __MGM_PREPARE__?: (type: GraphicType, props: Record<string, any>) => { durationInFrames: number; fps: number };
-    __MGM_RENDER__?: (type: GraphicType, props: Record<string, any>, frame: number, width?: number, height?: number) => Promise<void>;
-    __MGM_RENDER_FRAME__?: (frame: number, width?: number, height?: number) => Promise<void>;
+    __MGM_RENDER__?: (type: GraphicType, props: Record<string, any>, frame: number, width?: number, height?: number) => Promise<string | null>;
+    __MGM_RENDER_FRAME__?: (frame: number, width?: number, height?: number) => Promise<string | null>;
   }
 }
 
@@ -80,6 +80,21 @@ const Harness: React.FC = () => {
 
 createRoot(document.getElementById("root")!).render(<Harness />);
 
+/**
+ * What's drawn, as a short signature: the same one means the same picture, so the export can use it again
+ * (lib/frameReuse.mjs). Everything the graphics draw is in the page's elements and their styles, as CSS never animates
+ * them; what isn't (Custom's canvas, a video, a frame, a GIF, which may move) gives null: always captured. SHA-256, so two
+ * different frames can't share one.
+ */
+const signature = async (): Promise<string | null> => {
+  const root = document.getElementById("root");
+  if (!root || !crypto.subtle || root.querySelector("canvas, video, iframe, object, embed")) return null;
+  const html = root.innerHTML;
+  if (/\.gif\b|data:image\/gif/i.test(html)) return null;
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(html) as BufferSource));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+};
+
 window.__MGM_PREPARE__ = (type, props) => {
   const brand: BrandProfile = props?.__brand ?? DEFAULT_BRAND;
   setActiveBrand(brand);
@@ -111,11 +126,12 @@ window.__MGM_RENDER_FRAME__ = async (frame, width = 1920, height = 1080) => {
     });
   });
   await waitForRenderGates(25000, fast);
+  return signature();
 };
 
 window.__MGM_RENDER__ = async (type, props, frame, width = 1920, height = 1080) => {
   window.__MGM_PREPARE__!(type, props);
-  await window.__MGM_RENDER_FRAME__!(frame, width, height);
+  return window.__MGM_RENDER_FRAME__!(frame, width, height);
 };
 
 window.__MGM_READY__ = true;

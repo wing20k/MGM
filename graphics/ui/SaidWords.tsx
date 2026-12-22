@@ -166,7 +166,7 @@ const SaidWordsDialog: React.FC<{ props: Props; set: (p: Props) => void; onClose
     const itemTimes = Object.fromEntries(plan.times.map((t, k) => [wordKey(0, k), { at: r2(PRE + t - t0) }]));
     // Where it starts on Resolve's timeline, so On the timeline puts it there: half a second before the first word,
     // and the lead earlier, so each word is on screen just ahead of the voice.
-    const resolveAt = said.timeline ? { timeline: said.timeline.id, frame: Math.max(0, said.origin + Math.round((t0 - PRE - lead) * said.fps)) } : undefined;
+    const resolveAt = said.timeline ? { timeline: said.timeline.id, frame: Math.max(0, said.origin + Math.round((t0 - PRE - lead) * said.fps)), timed: Date.now() } : undefined;
     set({
       text: plan.text,
       ...(mode === "read" ? { more: [] } : {}),

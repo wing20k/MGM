@@ -30,10 +30,21 @@ export type SaidLabel = { text: string; how?: MatchHow };
 export type MatchHow = { keys?: number; share?: number; reach?: number; slack?: number; shared?: number; before?: string };
 
 /**
+ * A bullet's term, when it's written "Term – what it means": a dash with a space each side, after one to four main
+ * words. The speaker says the term as they come to it, and may not say the rest for a while, if at all.
+ */
+const termOf = (label: string) => {
+  const m = label.match(/^(.+?)\s+[-–—]\s+\S/);
+  const keys = m ? wordsOf(m[1]).filter((w) => !STOP.has(w)) : [];
+  return keys.length && keys.length <= 4 ? keys : null;
+};
+
+/**
  * Where each of `labels` is said in `words` (in time order), or null. A thing's key words are its first six that
  * aren't small words (with none, it isn't matched); a place matches when it starts on one of them and at least
  * half of them (and two, if it has two) are said within a few words of it. Of the places after the previous match, the
- * earliest that's within one word of the best wins.
+ * earliest that's within one word of the best wins. A bullet with a term ("Term – what it means") is looked for by its
+ * term first, and by all its words only when the term isn't said.
  */
 export const matchSaid = (labels: (string | SaidLabel)[], words: SaidWord[], all: MatchHow = {}): SaidMatch[] => {
   const spoken = words.map((w) => wordsOf(w.text)[0] ?? "");
@@ -43,39 +54,44 @@ export const matchSaid = (labels: (string | SaidLabel)[], words: SaidWord[], all
     const label = typeof item === "string" ? item : item.text;
     const how = typeof item === "string" || !item.how ? all : { ...all, ...item.how };
     // Only small words ("Image 1" has one main word; "the and of" none): nothing to go on.
-    const keys = wordsOf(label).filter((w) => !STOP.has(w)).slice(0, how.keys ?? 6);
+    const main = wordsOf(label).filter((w) => !STOP.has(w)).slice(0, how.keys ?? 6);
     const last = before;
-    before = keys;
-    if (!keys.length) return null;
-    // Starting on a word the one before has too, another of its own must follow closely.
-    const opens = (p: number) => {
-      if (keys.length < 2 || !last.some((w) => same(w, spoken[p]))) return true;
-      const first = keys.findIndex((k) => same(k, spoken[p]));
-      return spoken.slice(p + 1, p + 1 + (how.shared ?? 6)).some((w) => keys.some((k, i) => i !== first && same(k, w)));
-    };
-    const need = Math.max(Math.min(2, keys.length), Math.ceil(keys.length / (how.share ?? 2)));
-    const reach = how.reach ?? keys.length * 3 + 3;
-    const places: { p: number; score: number; end: number }[] = [];
-    for (let p = from; p < spoken.length; p++) {
-      if (!keys.some((k) => same(k, spoken[p])) || !opens(p)) continue;
-      const left = [...keys];
-      let score = 0;
-      let end = p;
-      for (let q = p; q < Math.min(spoken.length, p + reach) && left.length; q++) {
-        const k = left.findIndex((w) => same(w, spoken[q]));
-        if (k >= 0) {
-          left.splice(k, 1);
-          score++;
-          end = q;
+    before = main;
+    if (!main.length) return null;
+    const find = (keys: string[]) => {
+      // Starting on a word the one before has too, another of its own must follow closely.
+      const opens = (p: number) => {
+        if (keys.length < 2 || !last.some((w) => same(w, spoken[p]))) return true;
+        const first = keys.findIndex((k) => same(k, spoken[p]));
+        return spoken.slice(p + 1, p + 1 + (how.shared ?? 6)).some((w) => keys.some((k, i) => i !== first && same(k, w)));
+      };
+      const need = Math.max(Math.min(2, keys.length), Math.ceil(keys.length / (how.share ?? 2)));
+      const reach = how.reach ?? keys.length * 3 + 3;
+      const places: { p: number; score: number; end: number }[] = [];
+      for (let p = from; p < spoken.length; p++) {
+        if (!keys.some((k) => same(k, spoken[p])) || !opens(p)) continue;
+        const left = [...keys];
+        let score = 0;
+        let end = p;
+        for (let q = p; q < Math.min(spoken.length, p + reach) && left.length; q++) {
+          const k = left.findIndex((w) => same(w, spoken[q]));
+          if (k >= 0) {
+            left.splice(k, 1);
+            score++;
+            end = q;
+          }
         }
+        if (score >= need) places.push({ p, score, end });
+        if (score === keys.length) break;
       }
-      if (score >= need) places.push({ p, score, end });
-      if (score === keys.length) break;
-    }
-    if (!places.length) return null;
-    // The earliest place nearly as good as the best: where the speaker starts on it, not where most words fall.
-    const top = Math.max(...places.map((x) => x.score));
-    const best = places.find((x) => x.score >= Math.max(need, top - (how.slack ?? 1)))!;
+      if (!places.length) return null;
+      // The earliest place nearly as good as the best: where the speaker starts on it, not where most words fall.
+      const top = Math.max(...places.map((x) => x.score));
+      return places.find((x) => x.score >= Math.max(need, top - (how.slack ?? 1)))!;
+    };
+    const term = termOf(label);
+    const best = (term && find(term)) || find(main);
+    if (!best) return null;
     from = best.p + 1;
     return { at: words[best.p].at, phrase: words.slice(best.p, Math.min(best.end + 1, best.p + 8)).map((w) => w.text.trim()).join(" ") };
   });

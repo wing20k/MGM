@@ -94,8 +94,8 @@ export const TeamGraphics: React.FC<{ onOpen: (entry: Item & { by?: string }) =>
         ) : (
           <>
             <p className="hint">
-              Everyone's graphics, newest first. Open one to carry it on (an export is a new version of it), or to start from it with Make it a new
-              graphic under the Export bar.{data.waiting ? ` ${data.waiting} of your exports are still to go up.` : ""}
+              Everyone's graphics, newest first. Open one to carry it on with Replace under the preview (a new version of it), or to start one of your
+              own from it with Export as new.{data.waiting ? ` ${data.waiting} of your exports are still to go up.` : ""}
             </p>
             <input className="inline" placeholder="Find: a name, a person, a type…" value={find} onChange={(e) => setFind(e.target.value)} autoFocus />
             {shown.length === 0 ? (

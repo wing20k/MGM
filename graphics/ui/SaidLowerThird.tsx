@@ -103,7 +103,7 @@ const SaidLowerThirdDialog: React.FC<{ props: Props; set: (p: Props) => void; on
   const apply = () => {
     if (!first || !said?.timeline) return;
     storage.set(DELAY_KEY, String(delay));
-    const resolveAt = { timeline: said.timeline.id, frame: Math.max(0, said.origin + Math.round((first.at + delay) * said.fps)) };
+    const resolveAt = { timeline: said.timeline.id, frame: Math.max(0, said.origin + Math.round((first.at + delay) * said.fps)), timed: Date.now() };
     set({ resolveAt });
     api("/api/resolve/playhead", resolveAt).then(
       () => setDone(`It goes on Resolve's timeline ${delay ? `${delay.toFixed(1)} s after` : "as"} “${first.text}” is said, and Resolve's playhead is there now.`),

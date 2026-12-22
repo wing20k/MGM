@@ -90,7 +90,7 @@ export const createElectronRenderBackend = (BrowserWindow) => async () => {
         return evalRes?.result?.value ?? { durationInFrames: 240, fps: 30 };
       };
 
-      const captureFrame = async (type, props, frame) => {
+      const captureFrame = async (type, props, frame, reuse = (_, take) => take()) => {
         const expr = isPrepared
           ? `window.__MGM_RENDER_FRAME__(${Number(frame)}, ${Number(width)}, ${Number(height)})`
           : `window.__MGM_RENDER__(${JSON.stringify(type)}, ${JSON.stringify(props)}, ${Number(frame)}, ${Number(width)}, ${Number(height)})`;
@@ -103,12 +103,14 @@ export const createElectronRenderBackend = (BrowserWindow) => async () => {
           const desc = evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || "Frame render failed";
           throw new Error(desc);
         }
-        const { data } = await dbg.sendCommand("Page.captureScreenshot", {
-          format: "png",
-          fromSurface: true,
-          optimizeForSpeed: true,
+        return reuse(evalRes?.result?.value, async () => {
+          const { data } = await dbg.sendCommand("Page.captureScreenshot", {
+            format: "png",
+            fromSurface: true,
+            optimizeForSpeed: true,
+          });
+          return Buffer.from(data, "base64");
         });
-        return Buffer.from(data, "base64");
       };
 
       return { prepare, captureFrame, close };

@@ -9,6 +9,8 @@ import { api, newId, type Props, storage, useFeatures } from "./api";
 import { momentsOf, playhead, previewBeats } from "./Beats";
 import { timecodeAfter } from "../src/mgm/timecode.mjs";
 import { TimelineCheck } from "./TimelineCheck";
+import { Segmented } from "./controls";
+import { exportedAs } from "./identity";
 import { fpsForSequence, OUT_OF_DATE, premiereSpot, sizeForSequence, usePremiere } from "./premiere";
 import { FRAME_RATES, rateLabel } from "./frameRates";
 
@@ -168,7 +170,9 @@ export const useExportSettings = ({
   props,
   name,
   onFps,
-  onGraphicId,
+  onNewId,
+  items,
+  opened,
   recentFolders,
   defaultFolder,
   defaultFormat,
@@ -181,7 +185,12 @@ export const useExportSettings = ({
   props: Props;
   name: string;
   onFps: (fps: number) => void;
-  onGraphicId: (id: string) => void;
+  // It has just been given its id (its first export, or Export as new): what it was sent with.
+  onNewId: (sent: Props) => void;
+  // The exports list, for this graphic's last export: its name, and where it was timed to.
+  items: Item[];
+  // Opened from the exports list, Resolve or Team graphics, so an export is most likely a fix to it.
+  opened: boolean;
   recentFolders: string[] | undefined;
   defaultFolder?: string;
   defaultFormat?: ExportFormat;
@@ -248,18 +257,24 @@ export const useExportSettings = ({
     if (r.folder) setFolder(r.folder);
   };
 
-  /** Queues the export; true when it went into the queue. */
-  const exportIt = async () => {
+  // Once exported, a graphic can be exported again as a new version of itself or as a graphic of its own. The Export view
+  // has a choice, which starts as a fix for one that was opened and a new graphic otherwise; the bar has a button for each.
+  const again = !!props.graphicId;
+  const lastExport = again ? items.find((i) => i.props?.graphicId === props.graphicId) : undefined;
+  const [newChoice, setNewChoice] = useState<{ id: string; asNew: boolean } | null>(null);
+  const asNewByDefault = newChoice && newChoice.id === props.graphicId ? newChoice.asNew : !opened;
+
+  /** Queues the export; true when it went into the queue. `asNew`: as a graphic of its own (when it's been exported). */
+  const exportIt = async (asNew = asNewByDefault) => {
     setError("");
     setBusy(true);
     try {
       // Which graphic this is, given on its first export and kept with it (23 Nov 2026), so Replace earlier versions
-      // only replaces this graphic's own: Clear, a new type or a template starts another.
-      const graphicId: string = props.graphicId ?? newId();
-      if (!props.graphicId) onGraphicId(graphicId);
+      // only replaces this graphic's own: Export as new, a new slide, Clear, a new type or a template starts another.
+      const sent = exportedAs(props, newId(), asNew, lastExport?.props);
       await api("/api/render", {
         type,
-        props: { ...props, graphicId },
+        props: sent,
         folder,
         name,
         size,
@@ -272,9 +287,11 @@ export const useExportSettings = ({
         moments: momentsOf(previewBeats.main),
         markers: addToResolve && wantMarkers,
         ...(addToPremiere
-          ? { premiere: { place: wantPremierePlace, at: pSpot.at, seconds: durationInFrames(props as never) / (props.fps || 30) } }
+          ? { premiere: { place: wantPremierePlace, at: premiereSpot(sent, pSeq).at, seconds: durationInFrames(props as never) / (props.fps || 30) } }
           : {}),
       });
+      // Once it's in the queue: one that failed is still what it was, to try again.
+      if (sent.graphicId !== props.graphicId) onNewId(sent);
       setWantMarkers(false);
       const c = await api<{ recentFolders: string[] }>("/api/config");
       setRecent(c.recentFolders);
@@ -350,6 +367,12 @@ export const useExportSettings = ({
     error,
     still,
     exportIt,
+    again,
+    lastName: lastExport?.name ?? name,
+    asNew: asNewByDefault,
+    setAsNew: (asNew: boolean) => setNewChoice({ id: props.graphicId, asNew }),
+    replaces: addToResolve && wantReplace,
+    opened,
     saveStill,
     overlay,
     codec,
@@ -416,6 +439,13 @@ const StillButton: React.FC<{ x: ExportSettings }> = ({ x }) => (
   </button>
 );
 
+const shortName = (n: string) => (n.length > 26 ? `${n.slice(0, 25).trim()}…` : n);
+/** The button for exporting it again as itself: it only replaces the last one in Resolve, and never the file. */
+const againLabel = (x: ExportSettings) => `${x.replaces ? "Replace" : "New version of"} “${shortName(x.lastName)}”`;
+const REPLACE_TIP = (x: ExportSettings) =>
+  x.replaces ? "Exports a new version, which takes the last one's place in Resolve. The old file stays." : "Exports a new version of this graphic. The old file stays.";
+const AS_NEW_TIP = "Exports it as a graphic of its own: nothing is replaced, and it goes at the playhead unless you've timed it again.";
+
 /**
  * The quick export under the preview (20 Dec 2026): the name, a line saying where it goes and how, Save still and
  * Export, with the last settings. Everything else is in the Export view.
@@ -426,8 +456,8 @@ export const QuickExport: React.FC<{
   // Where the graphic open now came from, when it was opened (whose, from the shared graphics, and when it was made).
   origin?: { by?: string; at?: string };
   onName: (name: string) => void;
-  onNewGraphic: () => void;
-}> = ({ x, onSettings, origin, onName, onNewGraphic }) => {
+  onReplaceLast: () => void;
+}> = ({ x, onSettings, origin, onName, onReplaceLast }) => {
   const r = x.resolve.status;
   const resolveWarn = x.resolveEnabled && x.wantResolve && r && !r.ok;
   const premiereWarn = x.premiereEnabled && x.wantPremiere && !(x.premiere?.connected && x.premiere.project);
@@ -445,9 +475,20 @@ export const QuickExport: React.FC<{
         </button>
         <button onClick={onSettings}>Export settings…</button>
         <StillButton x={x} />
-        <button className="primary" disabled={!x.canExport} title={x.blocked || undefined} onClick={() => void x.exportIt()}>
-          {x.busy ? "Queuing…" : "Export"}
-        </button>
+        {x.again ? (
+          <>
+            <button className={x.opened ? "primary" : ""} disabled={!x.canExport} title={x.blocked || REPLACE_TIP(x)} onClick={() => void x.exportIt(false)}>
+              {againLabel(x)}
+            </button>
+            <button className={x.opened ? "" : "primary"} disabled={!x.canExport} title={x.blocked || AS_NEW_TIP} onClick={() => void x.exportIt(true)}>
+              {x.busy ? "Queuing…" : "Export as new"}
+            </button>
+          </>
+        ) : (
+          <button className="primary" disabled={!x.canExport} title={x.blocked || undefined} onClick={() => void x.exportIt()}>
+            {x.busy ? "Queuing…" : "Export"}
+          </button>
+        )}
       </div>
       <div className="export-notes">
         {x.format === "mp4" && x.overlay && <span className="hint warn">MP4 has no transparency: choose ProRes in Export settings to keep it see-through over footage.</span>}
@@ -455,15 +496,17 @@ export const QuickExport: React.FC<{
         {premiereWarn && <span className="hint warn">{premiereNote(x)}</span>}
         {x.premiereEnabled && x.premiere?.outOfDate && <span className="hint warn">{OUT_OF_DATE}</span>}
         <StillNote still={x.still} />
-        {/* A graphic that's been exported (or opened) is that graphic: an export is a new version of it, and replaces it
-            with Replace earlier versions. Make it a new graphic for a starting point that replaces nothing. */}
-        {x.props.graphicId && (
+        {/* Whose it is, when it was opened. A new slide over an exported graphic says it's new, with the way back. */}
+        {x.again && origin?.at && (
           <span className="hint">
-            {origin?.by ? `${origin.by}'s graphic` : "This graphic"}
-            {origin?.at ? ` (${new Date(origin.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })})` : ""}: an export is a new version of
-            it.{" "}
-            <button className="link" title="Starts a new graphic from this one: its exports won't replace the other's" onClick={onNewGraphic}>
-              Make it a new graphic
+            {origin.by ? `${origin.by}'s graphic` : "Opened from an export"} ({new Date(origin.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}).
+          </span>
+        )}
+        {!x.again && x.props.lastGraphic && (
+          <span className="hint">
+            A new graphic.{" "}
+            <button className="link" title="Makes this a new version of that one, in its place on the timeline" onClick={onReplaceLast}>
+              Replace “{shortName(x.props.lastGraphic.name)}” instead
             </button>
           </span>
         )}
@@ -710,6 +753,13 @@ export const ExportView: React.FC<{
             <StillNote still={x.still} />
             {x.error && <span className="error">{x.error}</span>}
           </div>
+          {x.again && (
+            <Segmented
+              value={x.asNew ? "new" : "again"}
+              options={[["again", againLabel(x)], ["new", "As new"]]}
+              onChange={(v) => x.setAsNew(v === "new")}
+            />
+          )}
           <StillButton x={x} />
           <button disabled={!x.canExport} onClick={() => void exportAndClose()}>Export and close</button>
           <button className="primary" disabled={!x.canExport} title={x.blocked || undefined} onClick={() => void x.exportIt()}>

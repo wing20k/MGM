@@ -38,6 +38,7 @@ import { useDraft } from "./useDraft";
 import { useUndo } from "./useUndo";
 import { useWindowDrop } from "./useWindowDrop";
 import { useDeckImports } from "./useDeckImports";
+import { asLastGraphic, asNewGraphic, type LastGraphic } from "./identity";
 import { EditInRebuilder } from "./EditInRebuilder";
 
 // The colour the graphics follow (27 Nov 2026): the last one picked, remembered on this Mac; Dark Green before any
@@ -348,16 +349,28 @@ export const App: React.FC = () => {
     setOrigins((o) => ({ ...o, [type]: {} }));
     setTemplateNote("");
   };
-  // Make it a new graphic: the same settings, but its own from now on (a new id on its next export), so it replaces
-  // nothing of the one it came from; where that one was placed on a timeline goes too.
-  const newGraphic = () => {
-    set({ graphicId: undefined, resolveAt: undefined, premiereAt: undefined });
-    setOrigins((o) => ({ ...o, [type]: {} }));
-    setTemplateNote("A new graphic, starting from that one: its exports won't replace the other's.");
+  // A new slide, chart or table loaded over one that's been exported is a new graphic (22 Dec 2026): its exports don't
+  // replace the last one's or go to its place, and it's named afresh. Replace it instead (by Export) goes back.
+  // Called before the new content goes in; what's loaded after a wait is checked against the graphic as it is then.
+  const now = useRef({ propsByType, names });
+  now.current = { propsByType, names };
+  const startNew = (t: GraphicType) => {
+    const was = now.current.propsByType[t];
+    if (!was.graphicId) return;
+    const wasName = now.current.names[t] ?? suggestedName(t, was);
+    setPropsByType((all) => ({ ...all, [t]: asNewGraphic(all[t], wasName) }));
+    setNames((n) => Object.fromEntries(Object.entries(n).filter(([k]) => k !== t)));
+    setOrigins((o) => ({ ...o, [t]: {} }));
+    setTemplateNote(`A new graphic: “${wasName}” stays as it was exported.`);
+  };
+  const replaceLast = () => {
+    const last = props.lastGraphic as LastGraphic | undefined;
+    if (!last) return;
+    setPropsByType((all) => ({ ...all, [type]: asLastGraphic(all[type]) }));
+    setNames((n) => ({ ...n, [type]: last.name }));
   };
 
-
-  const decks = useDeckImports({ type, props, set, propsByType, setType, setPropsByType, setError, setTemplateNote });
+  const decks = useDeckImports({ type, props, set, propsByType, setType, setPropsByType, setError, setTemplateNote, startNew });
   const { dropFiles, importPptx, importPptxCharts, chartPicture, importDeck, addSlideFiles, importPptxTables, openRecentDecks, setChart } = decks;
   const dragging = useWindowDrop(dropFiles);
 
@@ -483,11 +496,13 @@ export const App: React.FC = () => {
     props,
     name,
     onFps: (fps) => set({ fps }),
-    onGraphicId: (graphicId) => {
+    onNewId: (sent) => {
       // A new id is a new graphic: whatever it was opened from no longer says whose it is.
-      set({ graphicId });
+      set({ graphicId: sent.graphicId, resolveAt: sent.resolveAt, premiereAt: sent.premiereAt, lastGraphic: undefined });
       setOrigins((o) => ({ ...o, [type]: {} }));
     },
+    items: exports.items,
+    opened: !!origins[type]?.at,
     recentFolders: config?.recentFolders,
     defaultFolder: config?.defaultExportFolder,
     defaultFormat: config?.defaultFormat,
@@ -814,7 +829,7 @@ export const App: React.FC = () => {
             x={exportSettings}
             origin={origins[type]}
             onName={setName}
-            onNewGraphic={newGraphic}
+            onReplaceLast={replaceLast}
             onSettings={() => setExportOpen(true)}
           />
         </main>
@@ -860,7 +875,7 @@ export const App: React.FC = () => {
           onOpen={(e) => {
             loadEntry(e);
             setError("");
-            setTemplateNote(`Opened ${e.by ? `${e.by}'s graphic` : "a team graphic"}: ${e.name}. An export is a new version of it; Make it a new graphic (under the preview, beside Export) to start your own from it.`);
+            setTemplateNote(`Opened ${e.by ? `${e.by}'s graphic` : "a team graphic"}: ${e.name}. Replace (under the preview) makes a new version of it; Export as new makes one of your own from it.`);
           }}
           onClose={() => setTeamOpen(false)}
         />

@@ -1,7 +1,7 @@
 // Timings from Resolve markers: the editor plays the video in Resolve and presses M
 // where each thing should appear, parks the playhead where the graphic starts, and
 // this reads the markers from there on and gives them to the graphic's things in
-// order. The last marker can be when it goes, and on graphics whose first thing is
+// order. The last marker can be where it ends, and on graphics whose first thing is
 // there from the start (carousel, full-screen slide), the first marker can be where
 // it starts. Afterwards it offers to remove the markers it used.
 
@@ -19,7 +19,7 @@ import { inTurn, listTimes, markedAt, setMarks, short, turnGap } from "../src/mg
 import { areaStart } from "../src/mgm/layouts";
 import { formatStat, type Stat, statsEnd } from "../src/mgm/stats";
 import { MAX_PICTURES } from "../src/mgm/pictures";
-import { lineDuration, lineTimes, type RebuiltProps, type Step, stepAt, stepDuration, stepLabel, stepLines } from "../src/mgm/rebuilt";
+import { lineDuration, lineTimes, MOVES, type RebuiltProps, type Step, stepAt, stepDuration, stepLabel, stepLines, wordLines } from "../src/mgm/rebuilt";
 import { parseTable, tablesOf, type TableProps } from "../src/mgm/table";
 import { chartLabels, type ChartProps, type ChartSpec, chartSpecs, chartsInTurn, chartTurns, parseChartSeries, rowsOneByOne } from "../src/mgm/chart";
 import { beatsOf, FromPlayhead } from "./Beats";
@@ -47,7 +47,7 @@ type Target = {
   // The kinds of thing markers can time, each from its own colour; the first takes
   // all the other markers unless it's given one colour.
   groups: { key: string; label: string }[];
-  noOut?: string; // why the last marker can't be when it goes
+  noOut?: string; // why the last marker can't be where it ends
   // From what's said: whether a row that isn't found keeps its own time after the one before (a slide's length) rather
   // than the graphic's gap.
   ownGaps?: boolean;
@@ -60,19 +60,19 @@ const SAID_LEAD = 1;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const lengthOf = (props: Props) => durationInFrames(props as never) / (props.fps ?? 30);
 
-/** How long the graphic runs after its out animation starts (0 without one). */
+/** How long the out animation lasts: from its start to the graphic's end (0 without one). */
 const afterOut = (props: Props) => {
   const out = beatsOf("main").find((b) => b.id === "out");
   return out ? lengthOf(props) - out.at : 0;
 };
 
 /**
- * For graphics with a length of their own: ends it so the out animation starts on
- * `out`, or else makes it long enough for the last thing to be seen (in, two
+ * For graphics with a length of their own: ends it on `out`, its out animation done by then
+ * (22 Dec 2026: until then the out animation started there), or else makes it long enough for the last thing to be seen (in, two
  * seconds, then out).
  */
 const fitLength = (props: Props, patch: Props, lastAt: number | undefined, out: Marker | null): Props => {
-  if (out) return { ...patch, durationInSeconds: r2(out.at + afterOut(props)) };
+  if (out) return { ...patch, durationInSeconds: r2(out.at) };
   const need = lastAt === undefined ? 0 : Math.ceil((lastAt + 3) * 10) / 10;
   return need > (props.durationInSeconds ?? 10) ? { ...patch, durationInSeconds: need } : patch;
 };
@@ -465,7 +465,7 @@ const ownTargets = (type: GraphicType, props: Props): Target | null => {
           if (mark) times[k - 1] = own[k - 1] = r2(Math.max(0.5, mark.at - startOf(k - 1)));
           rows.push({ label: named(k), marker: mark ?? null, at: startOf(k), group: "Slide changes", said: keys[k], how: SLIDE_MATCH });
         }
-        if (out) times[n - 1] = own[n - 1] = r2(Math.max(0.5, out.at + afterOut(props) - startOf(n - 1)));
+        if (out) times[n - 1] = own[n - 1] = r2(Math.max(0.5, out.at - startOf(n - 1)));
         // Extras' markers go to the slide they fall in, in order of when its extras come in.
         const starts = Array.from({ length: n }, (_, k) => startOf(k));
         const slideAt = (t: number) => Math.max(0, starts.filter((s) => s <= t + 1e-6).length - 1);
@@ -506,7 +506,7 @@ const ownTargets = (type: GraphicType, props: Props): Target | null => {
             })
           : null;
         // With its extras marked, the last slide stays on for the last to come in and three seconds more, or the usual
-        // slide time if that's longer (unless the last marker says when it goes): one after its end would never be seen,
+        // slide time if that's longer (unless the last marker says where it ends): one after its end would never be seen,
         // and a length from an earlier timing would leave it on long after.
         if (!out && (moved.size || bulletsMoved.has(n - 1))) {
           const lastIn = [
@@ -641,7 +641,7 @@ const ownTargets = (type: GraphicType, props: Props): Target | null => {
           const q = now();
           times[plan0.stops[k - 1]] = r2(Math.max(0.5, mark.at - q.arrive[k - 1] - q.turn));
         }
-        if (out && !round && last >= 0) times[plan0.stops[last]] = r2(Math.max(0.5, out.at + afterOut(props) - now().arrive[last]));
+        if (out && !round && last >= 0) times[plan0.stops[last]] = r2(Math.max(0.5, out.at - now().arrive[last]));
         const q = now();
         const rows: Row[] = plan0.stops.map((i, s) =>
           s === 0
@@ -768,10 +768,23 @@ const ownTargets = (type: GraphicType, props: Props): Target | null => {
       else moments.push({ at: x.at, list: [x], after: timed.find((y) => y.at < x.at - NEAR && Math.abs(y.at + y.len - x.at) <= NEAR) ?? null });
     }
     const leads = moments.filter((m) => !m.after);
-    const name = (m: Moment) => short(m.list.map((x) => stepLabel(x.s, pieces, x.line < 0 ? undefined : x.line)).join(", "), 50);
+    // The words that come in at a moment, for what's said and to name it by: not a bullet's own mark, which comes in
+    // with its line. Nothing to listen for when a picture comes in, or words go or move.
+    const wordsAt = (m: Moment) =>
+      m.list
+        .filter((x) => MOVES[x.s.move]?.kind === "in")
+        .map((x) => {
+          const q = pieces.find((y) => y.id === x.s.piece);
+          return String(x.line < 0 ? (q?.text ?? "") : (wordLines(q)[x.line] ?? "")).replace(/\s+/g, " ").trim();
+        })
+        .filter((t) => /[\p{L}\p{N}]/u.test(t))
+        .join(" ");
+    const name = (m: Moment) => (wordsAt(m) ? `“${short(wordsAt(m), 46)}”` : names(m));
+    const names = (m: Moment) => short(m.list.map((x) => stepLabel(x.s, pieces, x.line < 0 ? undefined : x.line)).join(", "), 50);
     return {
       hint: "each step should start (steps that start together share a marker, and a step that starts as another ends follows it)",
       per: `one for each moment a step starts (${leads.length})`,
+      ownGaps: true,
       groups: [{ key: "main", label: "Steps" }],
       plan: ([m], out) => {
         const moved = new Map<string, number>(); // a step's (or a line's) key → its new start
@@ -789,7 +802,7 @@ const ownTargets = (type: GraphicType, props: Props): Target | null => {
           }
           at = r2(at);
           for (const x of mo.list) moved.set(x.key, at);
-          rows.push({ label: mo.after ? `   then ${name(mo)}` : name(mo), marker, at, follows: !!mo.after });
+          rows.push({ label: mo.after ? `   then ${name(mo)}` : name(mo), marker, at, follows: !!mo.after, said: wordsAt(mo) });
         }
         const next = (p.steps ?? []).map((s: Step) => {
           if (moved.has(s.id)) return { ...s, at: moved.get(s.id)! };
@@ -800,7 +813,7 @@ const ownTargets = (type: GraphicType, props: Props): Target | null => {
         const end = Math.max(...timed.map((x) => moved.get(x.key)! + x.len));
         // The steps' times are their own now (Use clears the dragged ones), long enough to see the last end.
         const patch: Props = { steps: next };
-        if (out) return { rows, patch: { ...patch, durationInSeconds: r2(out.at + afterOut(props)) } };
+        if (out) return { rows, patch: { ...patch, durationInSeconds: r2(out.at) } };
         const need = Math.ceil((end + 1.5) * 10) / 10;
         return { rows, patch: need > (props.durationInSeconds ?? 8) ? { ...patch, durationInSeconds: need } : patch };
       },
@@ -924,7 +937,7 @@ export const markersUsed = (plan: { rows: Row[] } | null, start: Marker | null, 
 export const MarkersButton: React.FC<{ type: GraphicType; props: Props; set: (p: Props) => void }> = ({ type, props, set }) => {
   const { resolveEnabled, premiereEnabled } = useFeatures();
   // Each editor ticked in Settings › Integrations has a button of its own (Premiere's reads its markers file).
-  const [open, setOpen] = useState<Editor | null>(null);
+  const [open, setOpen] = useState<Editor | "said" | null>(null);
   if (!resolveEnabled && !premiereEnabled) return null;
   return (
     <>
@@ -933,26 +946,34 @@ export const MarkersButton: React.FC<{ type: GraphicType; props: Props; set: (p:
           Timings from Resolve…
         </button>
       )}
+      {resolveEnabled && !NO_WORDS.has(type) && (
+        <button className="from-resolve" title="Times each thing to where its words are said, from Resolve's transcript: no markers needed" onClick={() => setOpen("said")}>
+          Time from what's said…
+        </button>
+      )}
       {premiereEnabled && (
         <button className="from-resolve" onClick={() => setOpen("premiere")}>
           Timings from Premiere…
         </button>
       )}
-      {open && <ResolveMarkers editor={open} type={type} props={props} set={set} onClose={() => setOpen(null)} />}
+      {open && <ResolveMarkers editor={open === "said" ? "resolve" : open} said={open === "said"} type={type} props={props} set={set} onClose={() => setOpen(null)} />}
     </>
   );
 };
 
-// Markers or what's said, remembered on this Mac; for Premiere, its markers or a markers file.
-const SOURCE_KEY = "mgm.timingSource";
+// Graphics with nothing to listen for: what comes in is pictures or callouts.
+const NO_WORDS = new Set<GraphicType>(["carousel", "pictures", "callout"]);
+
+// Premiere's markers or a markers file, remembered on this Mac. (Resolve's markers and what's said have a button each.)
 const PREMIERE_SOURCE_KEY = "mgm.premiereTimingSource";
 
 const colourKey = (group: string) => (group === "main" ? "mgm.markerColour" : `mgm.markerColour.${group}`);
 
 type Editor = "resolve" | "premiere";
 
-export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; props: Props; set: (p: Props) => void; onClose: () => void }> = ({
+export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: GraphicType; props: Props; set: (p: Props) => void; onClose: () => void }> = ({
   editor = "resolve",
+  said: openSaid = false,
   type,
   props,
   set,
@@ -978,7 +999,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
   const pr = editor === "premiere";
   const ed = pr ? "Premiere" : "Resolve";
   const [source, setSource] = useState<Source>(() =>
-    pr ? (storage.get(PREMIERE_SOURCE_KEY) === "file" ? "file" : "markers") : storage.get(SOURCE_KEY) === "said" ? "said" : "markers",
+    pr ? (storage.get(PREMIERE_SOURCE_KEY) === "file" ? "file" : "markers") : openSaid ? "said" : "markers",
   );
   // What Premiere's panel said: the sequence and where its playhead was (seconds), for where the graphic goes.
   const [pRead, setPRead] = useState<{ sequence: string; playhead: number } | null>(null);
@@ -1088,7 +1109,6 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
   const switchSource = (v: Source) => {
     setSource(v);
     if (pr) storage.set(PREMIERE_SOURCE_KEY, v === "file" ? "file" : null);
-    else storage.set(SOURCE_KEY, v === "said" ? "said" : null);
     setRead(null);
     setWords(null);
     void load(v);
@@ -1138,6 +1158,9 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
   const needed = mainRows.length + (start ? 1 : 0) + (out ? 1 : 0);
   // With too few markers, things without one can come after it goes.
   const late = out ? mainRows.filter((r) => !r.marker && r.at > out.at + 0.01).map((r) => r.label.trim()) : [];
+  // Ones that come in as (or after) the out animation starts, which ends on the last marker.
+  const goesFrom = out ? out.at - afterOut(props) : 0;
+  const tight = out ? mainRows.filter((r) => r.at > goesFrom - 0.01 && !late.includes(r.label.trim())).map((r) => r.label.trim()) : [];
   const at = (m: Marker) => (start ? r2(m.at - start.at) : m.at);
   const before = lengthOf(props);
   const after = plan ? lengthOf({ ...props, ...plan.patch }) : before;
@@ -1150,13 +1173,13 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
     if (!plan || !used.length) return;
     // Where it starts on that timeline (frames from its start), so On the timeline puts it there.
     const fps = words?.fps ?? props.fps ?? 30;
-    const resolveAt = !pr && !fromFile && read?.timeline ? { timeline: read.timeline.id, frame: start ? start.frame : read.playhead + Math.round(saidShift * fps) } : undefined;
+    const resolveAt = !pr && !fromFile && read?.timeline ? { timeline: read.timeline.id, frame: start ? start.frame : read.playhead + Math.round(saidShift * fps), timed: Date.now() } : undefined;
     // From Premiere's file: where it starts on that sequence (named as the file), so Add to Premiere puts it there.
     const premiereAt =
       fromFile && file && fileStart
-        ? { sequence: file.name.replace(/\.(csv|txt)$/i, ""), seconds: fileStart.seconds }
+        ? { sequence: file.name.replace(/\.(csv|txt)$/i, ""), seconds: fileStart.seconds, timed: Date.now() }
         : pr && pRead
-          ? { sequence: pRead.sequence, seconds: start?.seconds ?? pRead.playhead }
+          ? { sequence: pRead.sequence, seconds: start?.seconds ?? pRead.playhead, timed: Date.now() }
           : undefined;
     set({ ...markedProps(plan.patch), ...(resolveAt ? { resolveAt } : {}), ...(premiereAt ? { premiereAt } : {}) });
     setDone({ used, length: Math.abs(after - before) > 0.01 ? after : null });
@@ -1373,9 +1396,9 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
                 {!said && (
                 <label className="check" title={target.noOut}>
                   <input type="checkbox" checked={goes && canGo} disabled={!canGo} onChange={(e) => setGoes(e.target.checked)} />
-                  The last marker is when it goes
+                  The last marker is where the graphic ends
                   <span className="muted">
-                    {target.noOut ? ` (${target.noOut})` : afterOut(props) > 0 ? " (the out animation starts there)" : " (the graphic ends there)"}
+                    {target.noOut ? ` (${target.noOut})` : afterOut(props) > 0 ? " (its out animation has finished by then)" : ""}
                   </span>
                 </label>
                 )}
@@ -1411,7 +1434,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
                       })}
                       {out && (
                         <tr>
-                          <td>Goes</td>
+                          <td>Ends</td>
                           <td>{secs(out.at)}</td>
                         </tr>
                       )}
@@ -1431,7 +1454,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
                     {needed === 1 ? "1 marker is" : `${needed} markers are`} needed here: {start ? "one for the start, then " : ""}
                     {target.per}
                     {target.first && !start ? ` (${target.first} is there from the start)` : ""}
-                    {out ? ", and one for when it goes" : ""}.
+                    {out ? ", and one for where it ends" : ""}.
                   </p>
                 )}
                 {plan.rows.some((r) => r.marker && Math.abs(r.at - r.marker.at) > 0.02) && (
@@ -1439,8 +1462,14 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; type: GraphicType; prop
                 )}
                 {late.length > 0 && (
                   <p className="hint warn">
-                    Not enough markers for it to go at {secs(out!.at)}: {late.join(", ")} {late.length === 1 ? "has" : "have"} none, so it goes after{" "}
+                    Not enough markers for it to end at {secs(out!.at)}: {late.join(", ")} {late.length === 1 ? "has" : "have"} none, so it ends after{" "}
                     {late.length === 1 ? "that" : "them"}.
+                  </p>
+                )}
+                {tight.length > 0 && (
+                  <p className="hint warn">
+                    The last marker is too soon after {tight.join(", ")}: the out animation takes {secs(afterOut(props))}, so it starts at{" "}
+                    {secs(Math.max(0, goesFrom))}. Move the last marker later in {ed}, or it will go before it's been seen.
                   </p>
                 )}
                 {Math.abs(after - before) > 0.01 && (

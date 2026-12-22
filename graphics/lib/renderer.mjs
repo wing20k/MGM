@@ -1,6 +1,7 @@
 // In-house MIT renderer: drives Electron's built-in Chromium or installed Google Chrome / Chromium
 // over CDP in parallel worker tabs and pipes lossless PNG frames directly into ffmpeg.
 // Supports ProRes 4444 (alpha), ProRes 422 HQ, H.264 MP4 (libx264 or macOS VideoToolbox), and PNG stills.
+import { createFrameReuse } from "./frameReuse.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -252,7 +253,8 @@ const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false, widt
     return evalRes?.result?.value ?? { durationInFrames: 240, fps: 30 };
   };
 
-  const captureFrame = async (type, props, frame) => {
+  // `reuse` (lib/frameReuse.mjs): takes the picture, or gives back the same one from a frame before.
+  const captureFrame = async (type, props, frame, reuse = (_, take) => take()) => {
     const expr = isPrepared
       ? `window.__MGM_RENDER_FRAME__(${Number(frame)}, ${Number(width)}, ${Number(height)})`
       : `window.__MGM_RENDER__(${JSON.stringify(type)}, ${JSON.stringify(props)}, ${Number(frame)}, ${Number(width)}, ${Number(height)})`;
@@ -261,12 +263,14 @@ const openWorker = async (cdp, renderUrl, { scale = 1, transparent = false, widt
       const desc = evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || "Frame render failed";
       throw new Error(desc);
     }
-    const { data } = await cdp.send(
-      "Page.captureScreenshot",
-      { format: "png", fromSurface: true, optimizeForSpeed: true },
-      sessionId,
-    );
-    return Buffer.from(data, "base64");
+    return reuse(evalRes?.result?.value, async () => {
+      const { data } = await cdp.send(
+        "Page.captureScreenshot",
+        { format: "png", fromSurface: true, optimizeForSpeed: true },
+        sessionId,
+      );
+      return Buffer.from(data, "base64");
+    });
   };
 
   const close = async () => {
@@ -536,6 +540,8 @@ export const renderVideo = async ({
     const ready = new Map();
     const MAX_BUFFER = workerCount * 3;
     let flushing = false;
+    // MGM_CAPTURE_ALL=1 captures every frame, to compare with.
+    const { reuse } = process.env.MGM_CAPTURE_ALL === "1" ? {} : createFrameReuse();
     let fatal = null;
 
     const flush = async () => {
@@ -569,7 +575,7 @@ export const renderVideo = async ({
         }
         const f = nextToAssign++;
         if (f >= durationInFrames) return;
-        const png = await w.captureFrame(type, props, f);
+        const png = await w.captureFrame(type, props, f, reuse);
         ready.set(f, png);
         completed++;
         onProgress(Math.min(0.98, completed / durationInFrames));

@@ -1,8 +1,8 @@
 // Decks and pictures coming in: a .pptx's text, charts and tables, a deck's slide
 // pictures (with their builds and text reveals), a slide's separate pictures, image
 // files, and files dropped on the window. Holds the pickers' state and draws them.
-import React, { useEffect, useState } from "react";
-import { type GraphicType, PAGE_RULES } from "../src/mgm/registry";
+import React, { useEffect, useRef, useState } from "react";
+import { type GraphicType, hasContent, PAGE_RULES } from "../src/mgm/registry";
 import { type ChartProps, type ChartSpec, chartSpecs } from "../src/mgm/chart";
 import { MAX_PICTURES } from "../src/mgm/pictures";
 import { parsePoints, timelineSeconds } from "../src/mgm/timeline";
@@ -46,6 +46,7 @@ export const useDeckImports = ({
   setPropsByType,
   setError,
   setTemplateNote,
+  startNew,
 }: {
   type: GraphicType;
   props: Props;
@@ -55,7 +56,19 @@ export const useDeckImports = ({
   setPropsByType: Setter<Record<GraphicType, Props>>;
   setError: (e: string) => void;
   setTemplateNote: (n: string) => void;
+  // Makes that type's graphic a new one, if it's been exported: called before new content takes the old one's place.
+  startNew: (t: GraphicType) => void;
 }) => {
+  // Pictures go on the end of what's there, which is still the same graphic; into an emptied one, they're a new one.
+  const startIfEmpty = (t: GraphicType) => {
+    if (!hasContent(t, latest.current[t])) startNew(t);
+  };
+  const latest = useRef(propsByType);
+  latest.current = propsByType;
+  // A chart or table is a new graphic when it's the only one; one of several is a change to the same graphic.
+  const startIfOnlyChart = () => {
+    if (chartSpecs(latest.current.chart as ChartProps).length < 2) startNew("chart");
+  };
   const [slides, setSlides] = useState<Slide[] | null>(null);
   // The last .pptx dropped or imported, read for suggestions (shown in its pickers).
   const [suggestions, setSuggestions] = useState<{ file: File; slides: DeckInfo[]; charts: DeckChart[] } | null>(null);
@@ -141,6 +154,7 @@ export const useDeckImports = ({
   };
 
   const pickChart = (c: DeckChart) => {
+    startIfOnlyChart();
     set(chartFromDeck(props as ChartProps, chartTarget, c));
     setDeckCharts(null);
   };
@@ -152,6 +166,7 @@ export const useDeckImports = ({
     if (isDeck(file)) return importDeck(file);
     try {
       const r = await upload(file);
+      startIfOnlyChart();
       setChart(chart, { image: r.url, chartType: "picture", crop: null, focus: null });
       if (r.animated) setTemplateNote(animatedNote([file.name]));
     } catch (e) {
@@ -178,6 +193,7 @@ export const useDeckImports = ({
         urls.push(r.url);
         if (r.animated) animated.push(f.name);
       }
+      startIfEmpty(target);
       setPropsByType((all) => ({ ...all, [target]: { ...all[target], [key]: [...(all[target][key] ?? []), ...urls] } }));
       if (animated.length) setTemplateNote(animatedNote(animated));
     } catch (e) {
@@ -273,6 +289,7 @@ export const useDeckImports = ({
 
   // Ticked pictures go on the end of the carousel, each with its crop (and caption).
   const makeCarousel = (pics: SlidePicture[], altAsCaptions: boolean) => {
+    startIfEmpty("carousel");
     setPropsByType((all) => ({
       ...all,
       carousel: withPicturesAdded(all.carousel, { list: "images", crops: "crops", captions: "captions", empty: ["imageTimes"] }, pics, altAsCaptions),
@@ -284,6 +301,7 @@ export const useDeckImports = ({
 
   // Or side by side on the Pictures graphic, each with its crop (and caption).
   const showSideBySide = (pics: SlidePicture[], altAsCaptions: boolean) => {
+    startIfEmpty("pictures");
     setPropsByType((all) => ({
       ...all,
       pictures: withPicturesAdded(all.pictures, { list: "pictures", crops: "crops", captions: "captions" }, pics, altAsCaptions),
@@ -295,6 +313,7 @@ export const useDeckImports = ({
 
   // Or on the end of the side panel's images, each with its crop (and caption).
   const addToPanel = (pics: SlidePicture[], altAsCaptions: boolean) => {
+    startIfEmpty("sidePanel");
     setPropsByType((all) => ({
       ...all,
       sidePanel: withPicturesAdded(all.sidePanel, { list: "panelImages", crops: "panelCrops", captions: "panelCaptions" }, pics, altAsCaptions),
@@ -305,6 +324,7 @@ export const useDeckImports = ({
 
   // Or each on its own full-screen slide, on the end of the slides, with its crop (and caption).
   const showOneAtATime = (pics: SlidePicture[], altAsCaptions: boolean) => {
+    startIfEmpty("fullSlide");
     setPropsByType((all) => ({
       ...all,
       fullSlide: withPicturesAdded(
@@ -379,9 +399,11 @@ export const useDeckImports = ({
       setError(picked.length > room ? tooManyPictures(room) : "");
       const urls = picked.slice(0, room);
       const key = slots.list;
+      startIfEmpty(type);
       setPropsByType((all) => ({ ...all, [type]: { ...all[type], [key]: [...(all[type][key] ?? []), ...urls] } }));
       return setDeck(null);
     }
+    startIfEmpty("fullSlide");
     setPropsByType((all) => ({ ...all, fullSlide: withPickedSlides(all.fullSlide, deck) }));
     // Asked for text reveals, but some slides' text couldn't be split from the picture.
     const missed = deck.textAs === "reveals" && deck.text ? deck.picked.filter((n) => !deck.text![n] && !deck.builds?.[n]).sort((a, b) => a - b) : [];
@@ -424,6 +446,7 @@ export const useDeckImports = ({
       const scene = await deckApi<Scene>(`/api/pptx-scene?slide=${n}`, deck.file);
       if (!scene.pieces.length) throw new Error(`Slide ${n} has no pictures or words that can come in${scene.skipped.length ? ` (it has ${scene.skipped.map((s) => s.why).join("; ")})` : ""}.`);
       const patch = await sceneProps(scene, slideUrl);
+      startNew("rebuilt");
       setPropsByType((all) => {
         // A slide is laid out full screen; on a side panel it's fitted into the panel.
         const fitted = all.rebuilt.layout === "panel" ? refitTo({ ...patch, layout: "full" } as RebuiltProps, all.rebuilt) : {};
@@ -507,7 +530,10 @@ export const useDeckImports = ({
 
   const pickSlide = (sl: Slide) => {
     const r = slideProps(type, sl.lines);
-    if (r.patch) set(r.patch);
+    if (r.patch) {
+      startNew(type);
+      set(r.patch);
+    }
     else setError(r.error);
     setSlides(null);
   };
@@ -522,11 +548,13 @@ export const useDeckImports = ({
       if (!r.patch) return setError(r.error);
       // A short statement comes in word by word on the brand background, as it always has.
       const patch = sg.type === "framed" ? { ...r.patch, style: "words", backdrop: "brand", mark: "highlight" } : r.patch;
+      startNew(sg.type);
       setPropsByType((all) => ({ ...all, [sg.type]: { ...all[sg.type], ...patch } }));
       setType(sg.type);
       return closeAll();
     }
     if (sg.kind === "timeline") {
+      startNew("timeline");
       setPropsByType((all) => {
         // New points: any colours picked for the old ones don't carry over.
         const next: Props = { ...all.timeline, title: sg.title, points: parsePoints(sg.lines.join("\n")), pointsText: undefined, itemColours: undefined };
@@ -537,6 +565,7 @@ export const useDeckImports = ({
       return closeAll();
     }
     if (sg.kind === "table") {
+      startNew("table");
       setPropsByType((all) => ({ ...all, table: { ...all.table, title: sg.title, dataText: tableText(sg.rows) } }));
       setType("table");
       return closeAll();
@@ -550,6 +579,7 @@ export const useDeckImports = ({
     }
     if (sg.kind === "chart") {
       const c = suggestions.charts[sg.chart];
+      startIfOnlyChart();
       setPropsByType((all) => ({ ...all, chart: { ...all.chart, ...chartFromDeck(all.chart as ChartProps, 0, c) } }));
       setType("chart");
       return closeAll();
@@ -612,6 +642,7 @@ export const useDeckImports = ({
           suggest={suggest}
           onChange={setDeck}
           onChartPage={(url) => {
+            startIfOnlyChart();
             setChart(chartTarget, { image: url, chartType: "picture", crop: null, focus: null });
             setDeck(null);
           }}
@@ -638,6 +669,7 @@ export const useDeckImports = ({
           tables={deckTables}
           suggest={suggest}
           onPick={(t) => {
+            if (!props.more?.length) startNew("table");
             if (tableTarget === 0) set({ title: t.title, dataText: tableText(t.rows) });
             else set({ more: (props.more ?? []).map((m: Props, i: number) => (i === tableTarget - 1 ? { ...m, heading: m.heading || t.title, dataText: tableText(t.rows) } : m)) });
             setDeckTables(null);

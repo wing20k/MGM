@@ -81,6 +81,7 @@ describe("tidying uploads", () => {
       inDraft: "eeeeeeeeeeee.webp",
       inExtra: "abcabcabcabc.png", // a picture extra's (16 Nov 2026)
       inPodcast: "fedcbafedcba.jpg", // a podcast episode's picture (18 Dec 2026)
+      inSet: "abcdefabcdef.png", // a script's saved graphic (22 Dec 2026)
       recentDeck: "deck-111111111111-3.png",
       oldDeck: "deck-222222222222-step-1.png",
       notOurs: "holiday.png",
@@ -93,7 +94,8 @@ describe("tidying uploads", () => {
     write(d("templates/.history/t-1-replaced.json"), JSON.stringify({ props: { image: `/uploads/${names.inHistory}` } }));
     write(d("draft.json"), JSON.stringify({ propsByType: { pictures: { pictures: [`/uploads/${names.inDraft}`] }, quote: { extras: [{ id: "p", kind: "picture", src: `/uploads/${names.inExtra}` }] } } }));
     write(d("podcasts/removed/p.json"), JSON.stringify({ artwork: `/uploads/${names.inPodcast}` }));
-    const opts = { uploads, library: d("library"), templates: d("templates"), draft: d("draft.json"), podcasts: d("podcasts"), recentDecks: [{ file: "111111111111.pptx" }] };
+    write(d("sets/removed/s.json"), JSON.stringify({ graphics: { a: { props: { image: `/uploads/${names.inSet}` } } } }));
+    const opts = { uploads, sets: d("sets"), library: d("library"), templates: d("templates"), draft: d("draft.json"), podcasts: d("podcasts"), recentDecks: [{ file: "111111111111.pptx" }] };
     return { uploads, names, opts };
   };
 
@@ -104,7 +106,7 @@ describe("tidying uploads", () => {
     const left = files(uploads);
     assert.equal(left.includes(names.unused), false);
     assert.equal(left.includes(names.oldDeck), false);
-    for (const k of ["inExport", "inTemplate", "inHistory", "inDraft", "inExtra", "inPodcast", "recentDeck", "notOurs", "fresh"]) assert.ok(left.includes(names[k]), k);
+    for (const k of ["inExport", "inTemplate", "inHistory", "inDraft", "inExtra", "inPodcast", "inSet", "recentDeck", "notOurs", "fresh"]) assert.ok(left.includes(names[k]), k);
   });
 
   test("a dry run removes nothing", async () => {

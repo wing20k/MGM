@@ -1,18 +1,18 @@
 // A lower third where the person starts speaking (24 Nov 2026): what's said from Resolve's playhead, the first word
 // marked (click another to start there), and the lower third put on the timeline a moment after it; the playhead goes
 // there too. The name they give, if they say it ("My name is…", "I'm…"), is offered, never filled in by itself.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api, type Props, storage, useFeatures } from "./api";
 import { Slider } from "./controls";
 import { firstSpoken, nameSaid } from "./saidName";
 import { cleanSaid, type SaidWord } from "./transcriptMatch";
+import { type CanTranscribe, Transcribing } from "./Transcribe";
 
-type Said = {
+type Said = CanTranscribe & {
   words: SaidWord[];
   fps: number;
   origin: number;
   timeline: { id: string; name: string } | null;
-  untranscribed?: { id: string; name: string }[];
 };
 const BACK = 10; // seconds before the playhead shown too, for a playhead put just after they start
 const DELAY_KEY = "mgm.lowerThirdDelay";
@@ -35,7 +35,6 @@ const SaidLowerThirdDialog: React.FC<{ props: Props; set: (p: Props) => void; on
   const [said, setSaid] = useState<Said | null>(null);
   const [start, setStart] = useState(-1);
   const [error, setError] = useState("");
-  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [delay, setDelay] = useState(() => Number(storage.get(DELAY_KEY) ?? 1));
   const [done, setDone] = useState("");
@@ -50,7 +49,6 @@ const SaidLowerThirdDialog: React.FC<{ props: Props; set: (p: Props) => void; on
   const load = async () => {
     setBusy(true);
     setError("");
-    setNote("");
     try {
       show(await read());
     } catch (e) {
@@ -62,38 +60,6 @@ const SaidLowerThirdDialog: React.FC<{ props: Props; set: (p: Props) => void; on
   useEffect(() => {
     void load();
   }, []);
-
-  // As in Text's dialog: Resolve transcribes in the background, so this looks again every few seconds.
-  const [transcribing, setTranscribing] = useState(0);
-  const open = useRef(true);
-  useEffect(() => () => void (open.current = false), []);
-  const transcribe = async () => {
-    if (!said?.untranscribed?.length) return;
-    const ids = said.untranscribed.map((c) => c.id);
-    const started = Date.now();
-    setTranscribing(1);
-    setError("");
-    setNote("");
-    try {
-      await api("/api/resolve/transcribe", { ids });
-      while (open.current && Date.now() - started < 10 * 60_000) {
-        const r = await read();
-        if (!r.untranscribed?.some((c) => ids.includes(c.id))) {
-          if (!open.current) return;
-          show(r);
-          setNote(`Resolve has transcribed ${ids.length === 1 ? "it" : "them"}: here's what's said.`);
-          return;
-        }
-        setTranscribing(Math.round((Date.now() - started) / 1000) || 1);
-        await new Promise((ok) => setTimeout(ok, 3000));
-      }
-      if (open.current) setError("Resolve hasn't finished transcribing after ten minutes. Read again once it has.");
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      if (open.current) setTranscribing(0);
-    }
-  };
 
   const words = said?.words ?? [];
   const first = start >= 0 ? words[start] : null;
@@ -129,26 +95,13 @@ const SaidLowerThirdDialog: React.FC<{ props: Props; set: (p: Props) => void; on
         ) : (
           <>
             <p className="hint">
-              Put Resolve's playhead just before the person starts speaking. The lower third goes on the timeline a moment after their first word, from
-              Resolve's transcript.
+              Put Resolve's playhead just before the person starts speaking. The lower third goes on the timeline a moment after their first word.
             </p>
             {error && <p className="hint warn">{error}</p>}
-            {note && <p className="hint ok">{note}</p>}
             {busy && <p className="hint">Reading what's said…</p>}
             {said && (
               <>
-                {!!said.untranscribed?.length && (
-                  <div className="said-transcribe">
-                    <p className={`hint${words.length ? "" : " warn"}`}>
-                      {said.untranscribed.length === 1 ? `“${said.untranscribed[0].name}” isn't` : `${said.untranscribed.length} clips here aren't`} transcribed yet, so what's
-                      said in {said.untranscribed.length === 1 ? "it" : "them"} can't be read. Resolve can transcribe {said.untranscribed.length === 1 ? "it" : "them"} now; a long
-                      clip takes a minute or two.
-                    </p>
-                    <button onClick={() => void transcribe()} disabled={!!transcribing || busy}>
-                      {transcribing ? `Transcribing in Resolve… ${transcribing}s` : "Transcribe in Resolve"}
-                    </button>
-                  </div>
-                )}
+                <Transcribing said={said} any={!!words.length} read={read} show={show} />
                 {!words.length ? (
                   !said.untranscribed?.length && <p className="hint warn">Nothing said after the playhead in a transcribed clip. Is the clip transcribed, and the playhead before the words?</p>
                 ) : (

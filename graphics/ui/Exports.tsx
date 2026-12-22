@@ -139,10 +139,12 @@ export const useExportItems = () => {
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
   const [showAll, setShowAll] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const refresh = useCallback(
     () =>
       api<{ items: Item[]; total?: number }>(showAll ? "/api/items?all=1" : "/api/items").then((r) => {
         setItems(r.items);
+        setLoaded(true);
         setTotal(r.total ?? r.items.length);
       }),
     [showAll],
@@ -153,14 +155,14 @@ export const useExportItems = () => {
     const id = setInterval(refresh, active ? 700 : 4000);
     return () => clearInterval(id);
   }, [active, refresh]);
-  return { items, total, refresh, showAll: () => setShowAll(true) };
+  return { items, total, loaded, refresh, showAll: () => setShowAll(true) };
 };
 
 const slugPreview = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "graphic";
 
 /** The last part or two of a folder, for the summary under the preview. */
-const shortFolder = (f: string) => f.split("/").filter(Boolean).slice(-2).join(" / ");
+export const shortFolder = (f: string) => f.split("/").filter(Boolean).slice(-2).join(" / ");
 
 /**
  * Everything an export is made with (20 Dec 2026): the folder, format, size, Resolve and Premiere, and the actions.
@@ -181,6 +183,7 @@ export const useExportSettings = ({
   blocked,
   resolve,
   onQueued,
+  onSent,
 }: {
   type: GraphicType;
   props: Props;
@@ -200,6 +203,8 @@ export const useExportSettings = ({
   blocked: string;
   resolve: Resolve;
   onQueued: () => void;
+  // What an export went into the queue as, and its id there.
+  onSent: (type: GraphicType, sent: Props, name: string, id: string) => void;
 }) => {
   const { resolveEnabled, premiereEnabled } = useFeatures();
   const premiere = usePremiere();
@@ -270,7 +275,7 @@ export const useExportSettings = ({
       // Which graphic this is, given on its first export and kept with it (23 Nov 2026), so Replace earlier versions
       // only replaces this graphic's own: Export as new, a new slide, Clear, a new type or a template starts another.
       const sent = exportedAs(props, newId(), asNew, lastExport?.props);
-      await api("/api/render", {
+      const { id } = await api<{ id: string }>("/api/render", {
         type,
         props: sent,
         folder,
@@ -290,6 +295,7 @@ export const useExportSettings = ({
       });
       // Once it's in the queue: one that failed is still what it was, to try again.
       if (sent.graphicId !== props.graphicId) onNewId(sent);
+      onSent(type, sent, name, id);
       setWantMarkers(false);
       const c = await api<{ recentFolders: string[] }>("/api/config");
       setRecent(c.recentFolders);
@@ -301,6 +307,35 @@ export const useExportSettings = ({
     } finally {
       setBusy(false);
     }
+  };
+
+  /**
+   * One of several going out together (Export all ready), with these same settings. It only goes on a timeline where it
+   * has a place of its own there: at the playhead they'd land on top of each other. → what it was sent as.
+   */
+  const exportOther = async (g: { type: GraphicType; props: Props; name: string; moments?: { at: number; label: string; kind: string }[] }, status = resolve.status) => {
+    const tl = status?.timeline;
+    const hasPlace = !!tl && g.props.resolveAt?.timeline === tl.id && Number.isFinite(g.props.resolveAt?.frame);
+    const sent: Props = { ...exportedAs(g.props, newId(), false, undefined), ...(seqFps ? { fps: seqFps } : {}) };
+    const at = premiereSpot(sent, pSeq);
+    const { id } = await api<{ id: string }>("/api/render", {
+      type: g.type,
+      props: sent,
+      folder,
+      name: g.name,
+      size,
+      format,
+      addToResolve,
+      onTimeline: onTimeline && hasPlace,
+      replaceEarlier: addToResolve && wantReplace,
+      slideFootage: !!panelOf(g.type, sent) && wantSlide,
+      moments: g.moments ?? [],
+      markers: false,
+      ...(addToPremiere
+        ? { premiere: { place: wantPremierePlace && at.marked, at: at.at, seconds: durationInFrames(sent as never) / (sent.fps || 30) } }
+        : {}),
+    });
+    return { sent, id, unplaced: onTimeline && !hasPlace };
   };
 
   // The frame the preview is paused (or playing) on, as a full-size PNG.
@@ -365,6 +400,7 @@ export const useExportSettings = ({
     error,
     still,
     exportIt,
+    exportOther,
     again,
     lastName: lastExport?.name ?? name,
     replaces: addToResolve && wantReplace,

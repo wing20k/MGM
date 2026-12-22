@@ -271,7 +271,7 @@ export const PicturePicker: React.FC<{
             <button
               className={sideFirst ? "primary" : ""}
               disabled={!chosen.length || chosen.length > sideRoom}
-              title="Up to three pictures together on the screen, on the Pictures graphic"
+              title="Up to four pictures together on the screen, on the Pictures graphic (nine if it's set to Grid)"
               onClick={() => onSide(chosen, altCaptions)}
             >
               Show side by side

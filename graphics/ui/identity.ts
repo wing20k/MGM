@@ -45,7 +45,10 @@ export const withDefaultTimes = (type: GraphicType, props: Props): Props => {
  * Ready for new content to take the old's place: default timings, no place on a timeline, and, if it's been exported, a
  * new graphic. An empty one that's never been timed is as it was, so a length set before loading a slide stays.
  */
-export const readyForNew = (type: GraphicType, props: Props, name: string): Props => {
+export const readyForNew = (type: GraphicType, before: Props, name: string): Props => {
+  // No longer that script cue's graphic, or the one another was made from.
+  const { fromScript, madeFrom, ...without } = before;
+  const props = fromScript === undefined && madeFrom === undefined ? before : without;
   const timed = ["graphicId", "itemTimes", "resolveAt", "premiereAt", "slideTimes", "imageTimes"].some((k) => props[k]);
   if (!timed && !hasContent(type, props)) return props;
   const next = withDefaultTimes(type, asNewGraphic(props, name));

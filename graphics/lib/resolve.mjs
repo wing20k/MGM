@@ -5,6 +5,7 @@
 // with Preferences › System › General › External scripting using: Local.
 // A status check is one pgrep and, if Resolve is running, one short fuscript run.
 import { execFile } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -36,6 +37,32 @@ local function frames(tc, fps)
   if not h then return nil end
   local r = math.floor(fps + 0.5)
   return ((tonumber(h) * 60 + tonumber(m)) * 60 + tonumber(s)) * r + tonumber(f)
+end
+`;
+
+// Source timecodes, for clips' transcripts. A drop-frame one (it has a semicolon) skips the first two frame numbers of
+// each minute but every tenth (four at 60), so they're put back when it's counted, and skipped when it's written.
+const SOURCE_TC = `
+local function sourceFrames(tc, fps)
+  local h, m, s, f = tostring(tc or ""):match("(%d+)[:;](%d+)[:;](%d+)[:;](%d+)")
+  if not h then return nil end
+  local r = math.floor(fps + 0.5)
+  local mins = tonumber(h) * 60 + tonumber(m)
+  local n = (mins * 60 + tonumber(s)) * r + tonumber(f)
+  if tostring(tc):find(";") then n = n - math.floor(r / 15 + 0.5) * (mins - math.floor(mins / 10)) end
+  return n
+end
+local function sourceTc(n, fps, drop)
+  local r = math.floor(fps + 0.5)
+  if drop then
+    local d = math.floor(r / 15 + 0.5)
+    local ten, one = r * 600 - 9 * d, r * 60 - d
+    local tens, left = math.floor(n / ten), n % ten
+    n = n + 9 * d * tens
+    if left >= r * 60 then n = n + d * (1 + math.floor((left - r * 60) / one)) end
+  end
+  local s = math.floor(n / r)
+  return string.format("%02d:%02d:%02d%s%02d", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60, drop and ";" or ":", n % r)
 end
 `;
 
@@ -503,7 +530,7 @@ out("HIDDEN", tostring(#off))
 // What's said from the playhead on (21 Nov 2026), for timing things to it: the words of every transcribed clip on the
 // open timeline (not the app's own: MGM_LABELS), in the next MGM_SECONDS, as frames from the timeline's start. Resolve
 // gives each word's source timecode; it's moved to where that frame of the clip sits on the timeline.
-const TRANSCRIPT = `${CONNECT}${FRAMES}
+const TRANSCRIPT = `${CONNECT}${FRAMES}${SOURCE_TC}
 local tl = project:GetCurrentTimeline()
 if not tl then out("STATE", "no-timeline") return end
 local tf = tonumber(tl:GetSetting("timelineFrameRate")) or 30
@@ -524,6 +551,8 @@ local to = from + math.floor((tonumber(os.getenv("MGM_SECONDS")) or 900) * tf)
 -- Where reading starts; with MGM_BACK, words from that many seconds before it come too (to start earlier).
 local start0 = from
 from = from - math.floor((tonumber(os.getenv("MGM_BACK")) or 0) * tf)
+-- The whole timeline, for lining a script up with it (22 Dec 2026).
+if os.getenv("MGM_WHOLE") == "1" then from, to = tl:GetStartFrame(), tl:GetEndFrame() + 1 end
 local labels = {}
 for l in (os.getenv("MGM_LABELS") or ""):gmatch("[^|]+") do labels[l] = true end
 out("STATE", "ok")
@@ -531,6 +560,15 @@ out("PROJECT", project:GetUniqueId(), project:GetName())
 out("TIMELINE", tl:GetUniqueId(), tl:GetName())
 out("FPS", tostring(tf))
 out("PLAYHEAD", tostring(now - start))
+-- The clips whose own sound is on the timeline, on a track that's on: the speaker, not b-roll with its sound taken off.
+local heard = {}
+for i = 1, tl:GetTrackCount("audio") do
+  local okt, on = pcall(function() return tl:GetIsTrackEnabled("audio", i) end)
+  for _, it in ipairs((not okt or on) and tl:GetItemListInTrack("audio", i) or {}) do
+    local mpi = it:GetMediaPoolItem()
+    if mpi and it:GetClipEnabled() and it:GetStart() < to and it:GetEnd() > from then heard[mpi:GetUniqueId()] = true end
+  end
+end
 local clips = 0
 for i = 1, tl:GetTrackCount("video") do
   for _, it in ipairs(tl:GetItemListInTrack("video", i) or {}) do
@@ -542,12 +580,12 @@ for i = 1, tl:GetTrackCount("video") do
       if ok and type(t) == "table" and t.segments and #t.segments > 0 then
         clips = clips + 1
         local mf = tonumber(mpi:GetClipProperty("FPS")) or tf
-        local clipStart = frames(mpi:GetClipProperty("Start TC"), mf) or 0
+        local clipStart = sourceFrames(mpi:GetClipProperty("Start TC"), mf) or 0
         for _, seg in ipairs(t.segments) do
           for _, w in ipairs(seg.words or {}) do
             local text = tostring(w.text or ""):gsub("^%s+", ""):gsub("%s+$", "")
-            local src = frames(w.start, mf)
-            local srcEnd = frames(w["end"], mf)
+            local src = sourceFrames(w.start, mf)
+            local srcEnd = sourceFrames(w["end"], mf)
             if src and text ~= "" and not text:match("^%(") then
               local at = it:GetStart() + (src - clipStart - it:GetSourceStartFrame()) * tf / mf
               local ends = srcEnd and it:GetStart() + (srcEnd - clipStart - it:GetSourceStartFrame()) * tf / mf or at
@@ -557,10 +595,14 @@ for i = 1, tl:GetTrackCount("video") do
             end
           end
         end
-      elseif it:GetStart() <= start0 + 30 * tf and it:GetEnd() > start0 then
-        -- Not transcribed, with sound, where reading starts: it can be transcribed (TRANSCRIBE).
+      else
+        -- Not transcribed, with sound: it can be. Whether it's where reading starts, and whether its sound is heard.
+        local near = it:GetStart() <= start0 + 30 * tf and it:GetEnd() > start0
+        local id = mpi:GetUniqueId()
         local ch = tonumber(mpi:GetClipProperty("Audio Ch") or "") or 0
-        if ch > 0 then out("UNTRANSCRIBED", mpi:GetUniqueId(), (name:gsub("[\\t\\r\\n]", " "))) end
+        if ch > 0 and (near or heard[id]) then
+          out("UNTRANSCRIBED", id, (name:gsub("[\\t\\r\\n]", " ")), near and "1" or "0", heard[id] and "1" or "0")
+        end
       end
     end
   end
@@ -598,6 +640,89 @@ export const resolveTranscribe = async (ids) => {
     return { ...shape(state, r), transcribed: Number(r.TRANSCRIBED?.[0]) || 0 };
   } catch (e) {
     return failed(e);
+  }
+};
+
+// The files of these media pool clips (MGM_IDS), and whether each has a transcript already.
+const CLIP_FILES = `${CONNECT}
+local want = {}
+for id in (os.getenv("MGM_IDS") or ""):gmatch("[^|]+") do want[id] = true end
+local function walk(folder)
+  for _, c in ipairs(folder:GetClipList() or {}) do
+    local id = c:GetUniqueId()
+    if want[id] then
+      want[id] = nil
+      local ok, t = pcall(function() return c:GetTranscription() end)
+      local has = ok and type(t) == "table" and t.segments and #t.segments > 0
+      out("CLIPFILE", id, ((c:GetClipProperty("File Name") or ""):gsub("[\\t\\r\\n]", " ")), has and "1" or "0", c:GetClipProperty("File Path") or "")
+    end
+  end
+  for _, f in ipairs(folder:GetSubFolderList() or {}) do walk(f) end
+end
+walk(mp:GetRootFolder())
+out("STATE", "ok")
+`;
+
+// Gives a clip (MGM_ID) the transcript in a file (MGM_FILE: "S" starts a segment, "W" start, end and word, in seconds
+// into the clip), as source timecodes. A clip that has one keeps it: someone may have corrected it.
+const SET_TRANSCRIPT = `${CONNECT}${SOURCE_TC}
+local function find(folder)
+  for _, c in ipairs(folder:GetClipList() or {}) do if c:GetUniqueId() == os.getenv("MGM_ID") then return c end end
+  for _, f in ipairs(folder:GetSubFolderList() or {}) do
+    local c = find(f)
+    if c then return c end
+  end
+end
+out("STATE", "ok")
+local clip = find(mp:GetRootFolder())
+if not clip then out("DONE", "gone") return end
+local ok, have = pcall(function() return clip:GetTranscription() end)
+if not ok then out("DONE", "cannot") return end
+if type(have) == "table" and have.segments and #have.segments > 0 then out("DONE", "kept") return end
+local fps = tonumber(clip:GetClipProperty("FPS")) or 30
+local startTc = clip:GetClipProperty("Start TC")
+local from, drop = sourceFrames(startTc, fps) or 0, tostring(startTc):find(";") ~= nil
+local function tc(seconds) return sourceTc(from + math.floor(tonumber(seconds) * fps + 0.5), fps, drop) end
+local segments = {}
+for line in io.lines(os.getenv("MGM_FILE")) do
+  if line == "S" then table.insert(segments, { words = {} })
+  else
+    local a, b, text = line:match("^W\\t([%d.]+)\\t([%d.]+)\\t(.+)$")
+    if a then table.insert(segments[#segments].words, { text = text, start = tc(a), ["end"] = tc(b) }) end
+  end
+end
+for _, s in ipairs(segments) do s.start, s["end"] = s.words[1].start, s.words[#s.words]["end"] end
+local did, r = pcall(function() return clip:SetTranscription({ segments = segments }) end)
+out("DONE", did and r and "ok" or did and "refused" or "cannot")
+`;
+
+/** These media pool clips' files: { id, name, transcribed, file }, in the order asked for. */
+export const resolveClipFiles = async (ids) => {
+  const r = await fuscript(CLIP_FILES, { MGM_IDS: ids.join("|") }, 60_000);
+  if (r.STATE?.[0] !== "ok") throw new Error(REASONS[r.STATE?.[0]] ?? REASONS.error);
+  const found = new Map((r.CLIPFILE ?? []).map(([id, name, has, file]) => [id, { id, name, transcribed: has === "1", file: file ?? "" }]));
+  return ids.map((id) => found.get(id)).filter(Boolean);
+};
+
+const NOT_SET = {
+  gone: "Its project isn't open in Resolve any more.",
+  cannot: "This version of Resolve can't be given a transcript.",
+  refused: "Resolve didn't take the transcript.",
+};
+/** The transcript as SET_TRANSCRIPT reads it. */
+export const transcriptLines = (stretches) =>
+  stretches.map((s) => ["S", ...s.map((w) => `W\t${w.start.toFixed(3)}\t${w.end.toFixed(3)}\t${w.text.replace(/\s+/g, " ")}`)].join("\n")).join("\n") + "\n";
+/** Gives a media pool clip its transcript, unless it has one: "ok" or "kept". */
+export const resolveSetTranscript = async (id, stretches) => {
+  const file = path.join(os.tmpdir(), `mgm-words-${crypto.randomUUID()}.txt`);
+  try {
+    await fsp.writeFile(file, transcriptLines(stretches), { mode: 0o600 });
+    const r = await fuscript(SET_TRANSCRIPT, { MGM_ID: id, MGM_FILE: file }, 60_000);
+    const did = r.DONE?.[0];
+    if (did !== "ok" && did !== "kept") throw new Error(NOT_SET[did] ?? REASONS[r.STATE?.[0]] ?? REASONS.error);
+    return did;
+  } finally {
+    await fsp.rm(file, { force: true });
   }
 };
 
@@ -642,6 +767,7 @@ const fuscript = async (script, env = {}, timeout = 20_000) => {
     else if (key === "WORD") r.WORD.push(rest);
     else if (key === "UNTRANSCRIBED") (r.UNTRANSCRIBED ??= []).push(rest);
     else if (key === "CLIP") (r.CLIP ??= []).push(rest);
+    else if (key === "CLIPFILE") (r.CLIPFILE ??= []).push(rest);
     else if (["STATE", "PROJECT", "FOLDER", "TIMELINE", "FPS", "START", "PLAYHEAD", "REMOVED", "PLACED", "REPLACED", "HIDDEN", "SLID", "SLIDE_ERR", "CLIPS", "MARKIN", "MARKOUT", "TRANSCRIBED", "SIZE", "MARKED", "DONE"].includes(key)) r[key] = rest;
   }
   return r;
@@ -1002,15 +1128,24 @@ export const resolveFrame = async (file, labels) => {
   }
 };
 
+export const eachOnce = (rows) => {
+  const by = new Map();
+  for (const [id, name, near, heard] of rows) {
+    const c = by.get(id) ?? { id, name: name ?? "", near: false, heard: false };
+    by.set(id, { ...c, near: c.near || near === "1", heard: c.heard || heard === "1" });
+  }
+  return [...by.values()];
+};
+
 /**
  * What's said on the open timeline from the playhead on (`labels`: the app's file labels, so its own clips are left
  * out): `words` as { at (seconds from the playhead), text }, in order, and how many transcribed clips they came from.
  */
-export const resolveTranscript = async (labels, seconds = 900, { fromIn = false, back = 0 } = {}) => {
+export const resolveTranscript = async (labels, seconds = 900, { fromIn = false, back = 0, whole = false } = {}) => {
   if (!fs.existsSync(FUSCRIPT)) return shape("not-installed");
   if (!(await running())) return shape("not-running");
   try {
-    const r = await fuscript(TRANSCRIPT, { MGM_LABELS: labels.join("|"), MGM_SECONDS: String(seconds), MGM_FROM_IN: fromIn ? "1" : "", MGM_BACK: String(back) });
+    const r = await fuscript(TRANSCRIPT, { MGM_LABELS: labels.join("|"), MGM_SECONDS: String(seconds), MGM_FROM_IN: fromIn ? "1" : "", MGM_BACK: String(back), MGM_WHOLE: whole ? "1" : "" });
     const state = r.STATE?.[0] ?? "error";
     if (state !== "ok") return shape(state, r);
     const fps = Number(r.FPS?.[0]) || 30;
@@ -1032,8 +1167,9 @@ export const resolveTranscript = async (labels, seconds = 900, { fromIn = false,
       origin,
       marks: markIn !== null || markOut !== null ? { in: markIn, out: markOut } : null,
       clips: Number(r.CLIPS?.[0]) || 0,
-      // Clips with sound where reading starts that aren't transcribed yet, to offer to transcribe them.
-      untranscribed: (r.UNTRANSCRIBED ?? []).map(([id, name]) => ({ id, name: name ?? "" })),
+      // Clips with sound that aren't transcribed yet, once each however many pieces they're cut into: `near` is where
+      // reading starts, `heard` has its sound on the timeline.
+      untranscribed: eachOnce(r.UNTRANSCRIBED ?? []),
       words,
     };
   } catch (e) {

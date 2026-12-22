@@ -30,7 +30,7 @@ word to start there instead, after the interviewer's question, say). **Comes in 
 with, remembered) sets how long after it the lower third slides on. **Put it there** moves Resolve's playhead there and
 **On the timeline** puts the export there; a later version moves with it. If they say their name ("My name is…",
 "I'm…"), it's offered with **Use "…"**, capitalised: the transcript can spell names wrongly, so check it. If the clip
-isn't transcribed, **Transcribe in Resolve** does it first.
+isn't transcribed, that's done first (see **Transcribing** under Timings from what's said).
 
 **Export:** ProRes 4444 with alpha
 
@@ -124,7 +124,7 @@ Full screen: images in a **Row** that glides along, or on a **Ring** where the s
 
 ### Pictures
 
-Full screen: one to three pictures **side by side**, at one height, each keeping its shape, with an optional title above and an optional **caption** under each (up to two lines; the form says if one is cut off). Each has its own **Crop**. They come in **All together** or **One after another** (**Time between pictures**, drag its marker on the timeline, or **Timings from Resolve…** under Timing: a marker for each picture, or one for them all together; pictures after the last marker follow at the time between), by a **Fade**, a **Cut**, a **Wipe** (up, right, down or left) or **A move** (Coming in only, from the Slide Rebuilder's list, as on the side panel; they stay until the end). From a deck: click the slides, use **Pictures from these slides…**, tick up to three and **Show side by side**. Images can also be dropped or chosen. **+ From a deck…** then **Add** brings in whole slides.
+Full screen: one to four pictures **side by side**, or up to nine in a **Grid** (**Layout**, on the Stage card; **Columns** is worked out unless you choose, and **Fill** trims pictures to boxes all one size), at one height, each keeping its shape, with an optional title above and an optional **caption** under each (up to two lines; the form says if one is cut off). Each has its own **Crop**. They come in **All together** or **One after another** (**Time between pictures**, drag its marker on the timeline, or **Timings from Resolve…** under Timing: a marker for each picture, or one for them all together; pictures after the last marker follow at the time between), by a **Fade**, a **Cut**, a **Wipe** (up, right, down or left) or **A move** (Coming in only, from the Slide Rebuilder's list, as on the side panel; they stay until the end). From a deck: click the slides, use **Pictures from these slides…**, tick up to three and **Show side by side**. Images can also be dropped or chosen. **+ From a deck…** then **Add** brings in whole slides.
 
 **Export:** ProRes 422 HQ on the background; ProRes 4444 with alpha over footage (**Sits** on the Stage card, with an **Edge**).
 
@@ -823,16 +823,27 @@ sequence is open.
 
 ### Timings from what's said
 
-**Time from what's said…** (beside **Timings from Resolve…**, or **What's said** at the top of its dialog) times things to the words in the video, using the transcript
-Resolve makes (Studio: select the clip in the media pool, then **Clip › Audio Transcription › Transcribe**). Put the
-playhead where the graphic starts and choose it: each bullet, line, statement, stat or row is timed to where its words
-are first said after the one before. It's matched on its main words (not "the", "and"…), in order, allowing for other
+**Time from what's said…** (beside **Timings from Resolve…**, or **What's said** at the top of its dialog) times things to the words in the video.
+The clip's transcribed for you if it hasn't been (see **Transcribing** below). Put the
+playhead near the words and choose it: each bullet, line, statement, quote, stat or row is timed to where its words
+are said after the one before. One that's read out starts on its first word, even if a word or two was misheard. Otherwise
+it's matched on its main words (not "the", "and"…), in order, allowing for other
 endings ("conduct", "conducting"), so a bullet needn't quote the speaker. A bullet written as a term and what it means
 ("The mystical – ways of knowing", with a dash) is found where the term is said. On the Slide Rebuilder, each step is
 found by the words it brings in; a step that brings in a picture keeps its own time after the one before. The list shows the words each was found at;
 one that isn't found follows on after the one before, and ones after the last that's found (images on a side panel,
 say) keep their own timing. **Use these times** gives them times of their own, as markers do: fine-tune by dragging
-them under the preview. It reads every transcribed clip on the timeline (not the app's own) for the next 15 minutes.
+them under the preview. It reads every transcribed clip on the timeline (not the app's own).
+
+**The transcript** is above the list, with the words found for each thing marked (the brightest are the chosen line's).
+
+- **If a time is wrong, or something wasn't heard,** click it in the list, then click its first word in the transcript, or drag across all
+  its words. The things before and after it are then found on either side.
+- It looks from the start of the sentence at the playhead (the orange line). If some of it isn't said after that, it tries up to a minute
+  further back. To choose where it looks from, click **Look from another word…**, then the word. **Earlier** and **Later** show more of the
+  transcript, and **Find them again** undoes your choices.
+- **What's read out stays on screen until it has been.** **Stays after it's been read** sets how much longer. Text and quotes also get
+  shorter to match; other graphics only get longer.
 
 **Slides** is timed the same way, each slide changing where the lecturer starts talking about it. It's
 matched on the slide's own words, which slides keep when they're picked from a **.pptx** (not a Keynote or PDF deck, or
@@ -846,7 +857,7 @@ numbers don't match, the reveals keep their own times. The last slide stays on u
 reveal (or for the usual slide time, if that's longer).
 
 Wherever the playhead is, a graphic timed from what's said starts **a second before the first thing found**, and
-**On the timeline** puts it there: the playhead only needs to be before the words. **Use these times** moves Resolve's
+**On the timeline** puts it there: the playhead only needs to be near the words. **Use these times** moves Resolve's
 playhead to where it starts, so you can see where it'll go. With **Replace earlier versions** on, a new version timed
 to a new start moves there: the earlier clip comes off that timeline (its file stays) and the new one goes on at the
 new start. Used more than once on that timeline, it's replaced where it is.
@@ -856,8 +867,76 @@ chart or table is loaded in its place, **Export as new**, **Clear**, a new type 
 new version?** under Exporting), so the clips add up on the timeline even though the files share a name. Exports from much older versions don't know which graphic
 they were, so they still count as earlier versions of anything with their name.
 
-If a clip under the playhead hasn't been transcribed, **Transcribe in Resolve** in the dialog starts it, as in Text's
-dialog, and reads the words in once Resolve has finished.
+**Transcribing.** On macOS 26 or later, clips that haven't been transcribed are done on your Mac when you open the
+dialog, here and in the **From what's said…** dialogs of Text and Lower third. It takes seconds: about 7 for a
+12-minute clip in our tests. It uses the speech recognition built into macOS, and nothing is sent anywhere. The words
+are saved on the clip in Resolve as its transcript, so it's only done once and Resolve can use them too. You can close
+the dialog and it carries on.
+
+- A clip that already has a transcript keeps it, whether you or Resolve made it.
+- Only clips whose own sound is on the timeline are done by themselves, so b-roll with its sound removed is left alone.
+  If one of those is at the playhead, there's a button to transcribe it. If you use sound recorded separately, that's
+  the button to press, as long as the camera recorded the speaker too.
+- It hears every sound channel in the file, so it doesn't matter which one the microphone was recorded on.
+- It listens in your Mac's language. If your Mac doesn't have that language's speech recognition yet, the dialog offers
+  to download it from Apple, once.
+- On an older macOS, or for a file macOS can't read (some camera formats), **Transcribe in Resolve** has Resolve do it
+  (as **Clip › Audio Transcription › Transcribe**), and reads the words in once it's finished.
+
+### Graphics from a script
+
+**Script…** (at the top) works from a lecture's script, for a whole video or several.
+
+1. Drop in the script (`.docx`), choose it, or paste its words. The app finds what it asks to have on screen: `[Slide 1]`,
+   a line that says `Slide 1`, `[Display: "a quotation" – its source]`, `[Show this list]` and the like.
+2. Choose the video, if the script covers several. If it's split in the wrong place, use **New video from here** or **Join to the one before**.
+3. **Choose its deck…** for the slides. A deck is used for the next video too if the slide numbers carry on.
+4. With some of the video on Resolve's timeline, each graphic gets the time its words are said. The cut can be rough: parts can be
+   missing, and where a line was said more than once, the last full take is used. **Read the timeline again** after more cutting.
+5. Put the playhead where you're working. When you open **Script…** again, the graphic that belongs there is marked. **Open** fills it in, times its
+   lines to what's said, keeps it up until what's on it has been read, and sets its place, so **On the timeline** puts it there. Check it and change it.
+6. **Back to list** (under the Stage card), then **Open** the next. Each keeps its changes, timings and place: open it again and it's as you left it.
+7. **Export all ready** sends every one you've opened to the export queue, with the settings in **Export settings…**. Or export each as you go.
+
+The list says where each graphic is up to: **Ready to export** (you've opened it), **Exporting**, **Exported**, **Changed since its export** or
+**Its export failed**.
+
+- **Export all ready** leaves out what's exported and unchanged. Untick one to leave it out as well. A changed one goes out as a new version,
+  and one that fails doesn't stop the rest. With **On the timeline** on, only graphics with a place on the open timeline go there. The others
+  go to the media pool, and the list says how many.
+- **If the cut moves**, graphics whose words are now somewhere else say so. **Move it with them** moves its place by the same amount, keeping its
+  timings. For one that's exported, check whether its clip moved with the cut before exporting it again.
+- **Start again** makes a graphic from the script again, without your changes.
+- If you export a graphic, then make it another way and export that, delete the first one's clip from the timeline yourself.
+
+- The list beside each cue is what it can be made as. For a slide with several pictures that includes just the pictures, without the slide
+  round them: **one at a time**, **side by side** (up to four), a **grid** (up to nine) or a **carousel**.
+- **Background** sets the colour and background of all the script's graphics, apart from any you've given their own. Until you
+  choose, they take the last graphic's. You can still change one by itself on its Stage card. A few short points start as a side panel; longer slides, and ones with a picture,
+  start full screen.
+- Once it's open, **Made as** (under the Stage card) makes it again another way, at the same place: a side panel into a full-screen slide, say, or
+  back. Each is made from the script and deck, so changes don't carry from one kind to another, but the ones you made are there if you
+  change back. After you open another cue or reload the app, **Made as** works as it does for any other graphic (below).
+- A cue can go with the words after it or before it. A slide with a quotation that's read out just before its cue
+  comes in as it's read. If it's the wrong side, click **Use the words before** (or **after**).
+- Notes to the editor, and pictures that aren't in the deck, are listed for you to deal with.
+- **Not yet** beside a cue means its words aren't on the timeline.
+- Click a time to move Resolve's playhead there. Nothing in this window changes the timeline.
+- Scripts are saved on this Mac with their graphics. **Another script…** starts a new one, or goes back to one you've worked on. **Remove**
+  takes one off that list; its exported files stay. Opening a graphic replaces what's in that graphic's form (**Undo** brings it back).
+- Speech recorded on a separate sound file isn't read yet: the words come from the video clips' own sound.
+- Without Resolve, the list and **Open** still work, without times.
+
+### Made as
+
+Under the Stage card, **Made as** turns a graphic into another kind with the same content, colour, background and place on the timeline:
+
+- **Pictures** (Slides, Pictures, Carousel, a side panel's images, or a rebuilt slide's): one at a time, side by side, in a grid, a carousel,
+  or a side panel. Crops and captions come too.
+- **Words** (Side panel, Text, Quote, Pop-up box, or a rebuilt slide's): any of those, or **Full screen: Slide Rebuilder**, with the lines coming in one at a time.
+
+The graphic you started from stays as it was on its own tab. If the other kind already has work in it, the app asks first. Times start again,
+as they belong to the other layout, but going back to one whose content hasn't changed brings its times back.
 
 ### Words timed to what's said
 
@@ -866,8 +945,7 @@ says it, so a phrase builds up in time with the voice, with no slide or script n
 round the words, or put the playhead just before them: the dialog shows what's said from there (and, faded, the ten
 seconds before), with the sentence picked (to the Out, or to a full stop or pause). Drag across the words you want, as
 you'd select text, or shift-click a word to stretch the choice to it, earlier or later. "Um", "uh" and Resolve's
-"(...)" are left out. If the clip there isn't transcribed, **Transcribe in Resolve** has Resolve do it (as Clip › Audio
-Transcription › Transcribe), then reads it. **Use these words** puts them in the Text (correct a misheard word
+"(...)" are left out. If the clip there isn't transcribed, that's done first (see **Transcribing** above). **Use these words** puts them in the Text (correct a misheard word
 afterwards: the timing stays) on the **Word by word** style. If the Text already has words, **Time the words I have**
 finds them in what's said instead and says which weren't heard; each of those comes between the words either side.
 

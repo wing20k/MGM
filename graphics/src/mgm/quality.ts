@@ -46,10 +46,10 @@ export const carouselEnlargements = (p: CarouselProps, natural: (Size | null)[])
 
 /** Each picture side by side, at the size the row gives it. */
 export const picturesEnlargements = (p: PicturesProps, natural: (Size | null)[]) => {
-  const { boxes } = picturesLayout(p, natural, AREA);
+  const { boxes, crops } = picturesLayout(p, natural, AREA);
   return boxes.map((b, i) => {
     const nat = natural[i];
-    return nat && !sharp(p.pictures?.[i]) ? b.w / ownSize(nat, p.crops?.[i]).w : null;
+    return nat && !sharp(p.pictures?.[i]) ? b.w / ownSize(nat, crops[i]).w : null;
   });
 };
 

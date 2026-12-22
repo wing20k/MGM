@@ -2,20 +2,20 @@
 // words already typed found in it, each word timed to when it's said. From Resolve's In and Out if they're set, or
 // from the playhead to the end of the sentence; drag across words (or shift-click) to choose others, including the
 // ten seconds before. A clip that isn't transcribed can be transcribed from here.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { hasWordTimes, type KineticProps, kineticSeconds, parseKinetic, wordKey } from "../src/mgm/kinetic";
 import { api, type Props, storage, useFeatures } from "./api";
 import { Segmented, Slider } from "./controls";
 import { cleanSaid, fillTimes, matchWords, type SaidWord, wordsBetween } from "./transcriptMatch";
+import { type CanTranscribe, Transcribing } from "./Transcribe";
 
-type Said = {
+type Said = CanTranscribe & {
   words: SaidWord[];
   fps: number;
   origin: number;
   marks: { in: number | null; out: number | null } | null;
   timeline: { id: string; name: string } | null;
   project?: { name: string } | null;
-  untranscribed?: { id: string; name: string }[];
 };
 const BACK = 10; // seconds of what's said before the playhead or In, to start earlier
 
@@ -64,7 +64,6 @@ const SaidWordsDialog: React.FC<{ props: Props; set: (p: Props) => void; onClose
   const load = async (useIn = fromIn) => {
     setBusy(true);
     setError("");
-    setNote("");
     try {
       show(await read(useIn), useIn);
     } catch (e) {
@@ -100,40 +99,6 @@ const SaidWordsDialog: React.FC<{ props: Props; set: (p: Props) => void; onClose
     window.addEventListener("pointerup", up);
     return () => window.removeEventListener("pointerup", up);
   }, []);
-  // Resolve starts transcribing and answers at once, so this looks again every few seconds until the clips have
-  // their words (or ten minutes), then reads them in and says so. Closing the dialog stops it looking.
-  const [transcribing, setTranscribing] = useState(0); // seconds so far, while it waits
-  const [note, setNote] = useState("");
-  const open = useRef(true);
-  useEffect(() => () => void (open.current = false), []);
-  const transcribe = async () => {
-    if (!said?.untranscribed?.length) return;
-    const ids = said.untranscribed.map((c) => c.id);
-    const useIn = fromIn;
-    const started = Date.now();
-    setTranscribing(1);
-    setError("");
-    setNote("");
-    try {
-      await api("/api/resolve/transcribe", { ids });
-      while (open.current && Date.now() - started < 10 * 60_000) {
-        const r = await read(useIn);
-        if (!r.untranscribed?.some((c) => ids.includes(c.id))) {
-          if (!open.current) return;
-          show(r, useIn);
-          setNote(`Resolve has transcribed ${ids.length === 1 ? "it" : "them"}: here's what's said.`);
-          return;
-        }
-        setTranscribing(Math.round((Date.now() - started) / 1000) || 1);
-        await new Promise((ok) => setTimeout(ok, 3000));
-      }
-      if (open.current) setError("Resolve hasn't finished transcribing after ten minutes. Read again once it has.");
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      if (open.current) setTranscribing(0);
-    }
-  };
 
   // The words and their times (seconds from where it read from), for reading in or for the typed words.
   const chosen = words.slice(a, b + 1);
@@ -194,11 +159,10 @@ const SaidWordsDialog: React.FC<{ props: Props; set: (p: Props) => void; onClose
         ) : (
           <>
             <p className="hint">
-              The words come from Resolve's transcript (transcribe the clip first: Clip › Audio Transcription › Transcribe), each timed to when it's said.
+              The words come from the clip's transcript, each timed to when it's said.
               Set Resolve's In and Out round the words, or put the playhead just before them: it takes the sentence from there.
             </p>
             {error && <p className="hint warn">{error}</p>}
-            {note && <p className="hint ok">{note}</p>}
             {busy && <p className="hint">Reading what's said…</p>}
             {said && (
               <>
@@ -218,18 +182,7 @@ const SaidWordsDialog: React.FC<{ props: Props; set: (p: Props) => void; onClose
                     <Segmented value={mode} options={[["match", "Time the words I have"], ["read", "Use the words said"]]} onChange={(v) => setMode(v as "read" | "match")} />
                   </>
                 )}
-                {!!said.untranscribed?.length && (
-                  <div className="said-transcribe">
-                    <p className={`hint${words.length ? "" : " warn"}`}>
-                      {said.untranscribed.length === 1 ? `“${said.untranscribed[0].name}” isn't` : `${said.untranscribed.length} clips here aren't`} transcribed yet, so what's said
-                      in {said.untranscribed.length === 1 ? "it" : "them"} can't be read. Resolve can transcribe {said.untranscribed.length === 1 ? "it" : "them"} now (as Clip › Audio
-                      Transcription › Transcribe does); a long clip takes a minute or two.
-                    </p>
-                    <button onClick={() => void transcribe()} disabled={!!transcribing || busy}>
-                      {transcribing ? `Transcribing in Resolve… ${transcribing}s` : "Transcribe in Resolve"}
-                    </button>
-                  </div>
-                )}
+                <Transcribing said={said} any={!!words.length} read={() => read(fromIn)} show={(r) => show(r, fromIn)} />
                 {!words.length ? (
                   !said.untranscribed?.length && (
                     <p className="hint warn">Nothing said {usingIn ? "after the In" : "after the playhead"} in a transcribed clip. Is the clip transcribed, and {usingIn ? "the In" : "the playhead"} before the words?</p>

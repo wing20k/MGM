@@ -23,11 +23,14 @@ import { findMade, keepMade, madeIndex, readEditRequest, tidyMade } from "./lib/
 import { slideKeys } from "./lib/panelSlide.mjs";
 import { chooseFile, chooseFolder, DEFAULT_DATA_DIR, getOsVersion, listSystemFonts, openAppWindow, openFileOrUrl, revealInFileManager } from "./lib/platform/mac.mjs";
 import { backUpOlderData } from "./lib/dataBackup.mjs";
+import { readDocx } from "./lib/docx.mjs";
 import { writeResolveScript } from "./lib/resolveScript.mjs";
+import { createTranscriber, getLanguage, macSupport } from "./lib/transcribe.mjs";
 import { findOldVersion, oldInstallDir, oldVersionRunning, removeOldVersion } from "./lib/oldVersion.mjs";
 import { readCharts, readDeck, readSlides } from "./lib/pptx.mjs";
 import { createPremiere, premiereNote, sizeOf } from "./lib/premiere.mjs";
 import { pruneUploads } from "./lib/prune-uploads.mjs";
+import { setStore } from "./lib/sets.mjs";
 import { findChrome, findFfmpeg, findFfprobe, hasRenderBackend, renderStillFrame, renderVideo } from "./lib/renderer.mjs";
 import {
   addToResolve,
@@ -41,6 +44,8 @@ import {
   resolveReplaceClip,
   resolveStatus,
   resolveTimeline,
+  resolveClipFiles,
+  resolveSetTranscript,
   resolveTranscribe,
   resolveTranscript,
 } from "./lib/resolve.mjs";
@@ -82,6 +87,8 @@ export const setDesktopHooks = (hooks = {}) => {
 const DATA = process.env.MGM_DATA_DIR ?? (DEV ? path.join(here, "dev-data") : DEFAULT_DATA_DIR);
 const UPLOADS = path.join(DATA, "uploads");
 const DECKS = path.join(DATA, "decks");
+const SETS = path.join(DATA, "sets");
+const sets = setStore(SETS);
 const LIBRARY = path.join(DATA, "library");
 const MADE = path.join(DATA, "made");
 const BRANDS = path.join(DATA, "brands");
@@ -260,7 +267,8 @@ const rememberDeck = async (buffer, name) => {
     s.recentDecks = list.slice(0, RECENT_DECKS);
     return list.slice(RECENT_DECKS);
   });
-  for (const d of dropped) await fsp.rm(path.join(DECKS, d.file), { force: true });
+  const inSets = await sets.decks();
+  for (const d of dropped) if (!inSets.has(d.file)) await fsp.rm(path.join(DECKS, d.file), { force: true });
 };
 
 await tidyMade(MADE).catch((e) => console.error(`Tidying kept exports failed: ${e.message}`));
@@ -271,6 +279,7 @@ const tidied = await pruneUploads({
   templates: MY_TEMPLATES,
   draft: DRAFT,
   podcasts: path.join(DATA, "podcasts"),
+  sets: SETS,
   recentDecks: cachedSettings.recentDecks ?? [],
   dryRun: !!process.env.MGM_PRUNE_DRY,
 }).catch((e) => (console.error(`Tidying uploads failed: ${e.message}`), null));
@@ -715,6 +724,7 @@ for (const method of ["get", "post", "delete"]) {
 }
 process.on("unhandledRejection", (err) => console.error("Unhandled:", err));
 
+app.use("/api/sets", express.json({ limit: "50mb" })); // every graphic of a lecture
 app.use(express.json({ limit: "4mb" }));
 
 app.get("/api/health", (_req, res) => res.json({ ok: true, version: VERSION }));
@@ -748,7 +758,7 @@ app.get("/brand-assets/:scope/:id/:file", (req, res) => {
 
 // Tidy orphan decks
 {
-  const keep = new Set((cachedSettings.recentDecks ?? []).map((d) => d.file));
+  const keep = new Set([...(cachedSettings.recentDecks ?? []).map((d) => d.file), ...(await sets.decks())]);
   for (const f of await fsp.readdir(DECKS)) if (!keep.has(f)) await fsp.rm(path.join(DECKS, f), { force: true }).catch(() => {});
 }
 
@@ -901,6 +911,15 @@ app.post("/api/brands/import", express.raw({ type: "*/*", limit: "50mb" }), asyn
 app.post("/api/deck", express.raw({ type: "*/*", limit: "500mb" }), async (req, res) => {
   try {
     res.json({ deck: await storeDeck(req.body, String(req.query.name ?? "")) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// A lecture script (22 Dec 2026): a Word document's paragraphs, for the page to find its cues in.
+app.post("/api/script", express.raw({ type: "*/*", limit: "100mb" }), async (req, res) => {
+  try {
+    res.json({ lines: await readDocx(req.body) });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -1208,6 +1227,26 @@ app.post("/api/choose-folder", async (req, res) => {
   const start = [req.body?.current, s.defaultExportFolder, os.homedir()].find((f) => f && fs.existsSync(f));
   const folder = await (desktopHooks.chooseFolder ?? chooseFolder)(start, String(req.body?.prompt || "Choose folder:"));
   res.json({ folder });
+});
+
+/* ---------------- saved sets ---------------- */
+
+app.get("/api/sets", async (_req, res) => res.json({ sets: await sets.list() }));
+app.get("/api/sets/:id", async (req, res) => {
+  const s = await sets.read(req.params.id);
+  if (!s) return res.status(404).json({ error: "That script isn't saved here." });
+  res.json(s);
+});
+app.post("/api/sets", async (req, res) => {
+  try {
+    res.json(await sets.save(req.body));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+app.post("/api/sets/remove", async (req, res) => {
+  if (!(await sets.remove(req.body?.id))) return res.status(404).json({ error: "That script isn't saved here." });
+  res.json({ ok: true });
 });
 
 /* ---------------- podcast projects ---------------- */
@@ -1660,13 +1699,36 @@ app.post("/api/resolve/frame", async (_req, res) => {
 app.get("/api/resolve/transcript", async (req, res) => {
   const seconds = Math.min(900, Math.max(5, Number(req.query.seconds) || 900));
   const back = Math.min(60, Math.max(0, Number(req.query.back) || 0));
-  const r = await resolveTranscript(appLabels(), seconds, { fromIn: req.query.from === "in", back });
+  const r = await resolveTranscript(appLabels(), seconds, { fromIn: req.query.from === "in", back, whole: req.query.whole === "1" });
   if (!r.ok) return res.status(400).json({ error: r.reason });
-  res.json(r);
+  res.json({ ...r, mac: r.untranscribed.length ? await macSupport() : undefined });
+});
+
+const clipIds = (body) => (Array.isArray(body?.ids) ? body.ids.filter((x) => typeof x === "string" && /^[\w-]+$/.test(x)) : []);
+// On this Mac (lib/transcribe.mjs): a queue that carries on if the dialog's closed, as the words are kept on the clips.
+const transcriber = createTranscriber({ clipFiles: resolveClipFiles, write: resolveSetTranscript });
+app.get("/api/transcribe", (_req, res) => res.json({ jobs: transcriber.list() }));
+app.post("/api/transcribe", async (req, res) => {
+  const ids = clipIds(req.body);
+  if (!ids.length) return res.status(400).json({ error: "No clips to transcribe." });
+  try {
+    await transcriber.start(ids, req.body.again === true);
+    res.json({ jobs: transcriber.list() });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+app.post("/api/transcribe/language", async (_req, res) => {
+  try {
+    await getLanguage();
+    res.json(await macSupport());
+  } catch (e) {
+    res.status(400).json({ error: `Couldn't get the language from Apple: ${e.message}` });
+  }
 });
 
 app.post("/api/resolve/transcribe", async (req, res) => {
-  const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x) => typeof x === "string" && /^[\w-]+$/.test(x)) : [];
+  const ids = clipIds(req.body);
   if (!ids.length) return res.status(400).json({ error: "No clips to transcribe." });
   const r = await resolveTranscribe(ids);
   if (!r.ok) return res.status(400).json({ error: r.reason });

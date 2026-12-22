@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.6.0
+
+### Added
+- **Script…** reads a lecture's script (Word, or pasted) and its deck, and lists the graphics each video asks for: slides, quotations, words and lists. Once some of it is on Resolve's timeline, each has the time its words are said, even in a rough cut with retakes. **Open** makes the graphic, filled in, with its lines timed and its place on the timeline set
+- **A script's graphics are saved as you work.** Open one, change it, go back to the list and open the next: each keeps its changes, timings and place, and the list says which are ready, exported or changed since. **Export all ready** sends the ones you've been through to the export queue together. Scripts you've worked on are kept, to go back to
+- **Time from what's said… shows the transcript**, with the words found for each line marked. If one is wrong or wasn't heard, click the line, then click its first word or drag across its words. Words before the playhead are found too, and **Look from another word…** sets where it starts looking
+- **Words that are read out stay on screen until they have been**, in graphics opened from a script or timed from what's said. **Stays after it's been read** sets how much longer
+- If the cut moves after a graphic was placed, the script's list says so, and can move the graphic with its words
+- A script's slide with pictures can be made as **just its pictures**: one at a time, side by side, a grid or a carousel. **Background**, in the script's window, sets the colour and background of all its graphics, apart from any you've given their own
+- **Made as**, under the Stage card, turns a graphic into another kind with the same content, look and place: a side panel into a full screen or back, pictures side by side into a grid or a carousel, a quote into Text
+- **Pictures** has a **Grid** layout for up to nine (2 × 2, 3 × 3), whole or filling equal boxes, and takes up to four side by side (it was three)
+- **Clips are transcribed for you.** Anything that uses what's said (**Time from what's said…**, and **From what's said…** in Text and Lower third) now transcribes the clips on the timeline by itself, on your Mac, in seconds. The words are saved on the clip in Resolve. A clip that has a transcript keeps it, and b-roll with its sound removed is left alone. It needs macOS 26; on older versions, **Transcribe in Resolve** works as before
+
+### Fixed
+- Text and quotes are timed by their own words in **Time from what's said…**. It was listening for "The text starts", so the first line was never found
+- A line that's read out starts on its first word ("What does it mean…" started late), and is still found when a word or two is misheard. Names with accents are matched
+- **Long text in the Text graphic wraps to a readable size** in every style. A long sentence typed on one line used to shrink to tiny type unless the style was **Word by word**. Text that only has to shrink a little keeps its lines as typed
+- A clip cut into several pieces is counted once in "clips here aren't transcribed"
+- What's said is read at the right time from clips with drop-frame timecode
+- On the Slide Rebuilder, **Time from what's said…** finds the lines of a step that goes line by line. It was looking for their numbers, not their words
+
 ## 4.5.0
 
 ### Added

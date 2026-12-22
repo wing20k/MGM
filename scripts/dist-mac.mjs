@@ -28,6 +28,8 @@ run("npx", ["vite", "build"], graphicsDir);
 
 // 2. Ensure bundled pure-LGPL arm64 ffmpeg + ffprobe exist
 run("node", ["scripts/build-ffmpeg.mjs"], root);
+// The helper that transcribes on this Mac.
+run("node", ["scripts/build-transcribe.mjs"], root);
 
 // 3. Stage a minimal production-only app directory (keeps .dmg lean: no Vite/TS/esbuild/dev-data)
 fs.rmSync(stageDir, { recursive: true, force: true });

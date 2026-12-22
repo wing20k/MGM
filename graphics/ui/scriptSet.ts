@@ -1,0 +1,159 @@
+// A script's saved set (22 Dec 2026): the script, its decks, and each cue's graphic as it's been changed, kept in the data
+// folder (lib/sets.mjs). A graphic open in the editor carries `fromScript`, saying which cue it is, and is written back to
+// its set as it changes. Everything here is a plain function on the set, so it can be tested.
+import { GRAPHICS, type GraphicType } from "../src/mgm/registry";
+import type { Props } from "./api";
+import { readScript, type ScriptLine } from "./script";
+import type { Side } from "./scriptAlign";
+import { LEAD, timedAt, type When } from "./scriptGraphics";
+
+/** Which cue a graphic is, what it was made as, and when the cue's words were said when it was last placed (null: it's
+ * been placed by hand since, so it's right where the words are when the list next looks). */
+export type Mark = { set: string; cue: string; key: string; at?: number | null };
+export type Moment = { at: number; label: string; kind: string };
+/** One way a cue's graphic has been made. `sent`: its last export, and what it was then. */
+export type Version = { key: string; type: GraphicType; props: Props; name?: string; moments?: Moment[]; sent?: { id: string; sig: string; done?: boolean } };
+/** A cue's graphic, with the other ways it's been made, for changing back. */
+export type SetGraphic = Version & { others?: Record<string, Version> };
+export type ScriptSet = {
+  id?: string;
+  name: string;
+  lines: ScriptLine[];
+  splits: number[];
+  joins: number[];
+  video?: string;
+  decks: Record<string, { name: string; file: string }>;
+  sides: Record<string, Side>;
+  picks: Record<string, string>;
+  look?: Props; // the colour and background every graphic opened from it has
+  graphics: Record<string, SetGraphic>;
+  leaveOut: Record<string, boolean>; // not to go with Export all ready
+};
+export const freshSet = (name: string, lines: ScriptLine[]): ScriptSet => ({ name, lines, splits: [], joins: [], decks: {}, sides: {}, picks: {}, graphics: {}, leaveOut: {} });
+
+export const markOf = (p: Props): Mark | null => {
+  const m = p.fromScript;
+  return m && typeof m === "object" && typeof m.set === "string" && typeof m.cue === "string" ? m : null;
+};
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const versionOf = ({ others: _o, ...v }: SetGraphic): Version => v;
+
+/** The set with a cue's graphic as it is now. Made as something else, the one before is kept with it. */
+export const putGraphic = (s: ScriptSet, mark: Mark, now: Pick<Version, "type" | "props" | "name">): ScriptSet => {
+  const was = s.graphics[mark.cue];
+  if (was?.key === mark.key) {
+    if (was.type === now.type && was.name === now.name && (was.props === now.props || same(was.props, now.props))) return s;
+    return { ...s, graphics: { ...s.graphics, [mark.cue]: { ...was, ...now } } };
+  }
+  const { [mark.key]: back, ...others } = was?.others ?? {};
+  if (was) others[was.key] = versionOf(was);
+  const next: SetGraphic = { ...back, key: mark.key, ...now, ...(Object.keys(others).length ? { others } : {}) };
+  return { ...s, picks: { ...s.picks, [mark.cue]: mark.key }, graphics: { ...s.graphics, [mark.cue]: next } };
+};
+
+/** What a cue was made as with `key`, if it has been. */
+export const savedAs = (s: ScriptSet, cue: string, key: string): Version | undefined => {
+  const g = s.graphics[cue];
+  return g?.key === key ? versionOf(g) : g?.others?.[key];
+};
+
+// The frame rate follows the timeline that's open, so it isn't a change of theirs.
+const NOT_ITS_LOOK = new Set(["fps", "graphicId", "lastGraphic", "fromScript", "madeFrom", "assetBase", "premiereAt"]);
+const tidy = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(tidy);
+  if (!v || typeof v !== "object") return v;
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== null).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, tidy(x)]));
+};
+/** What a graphic looks like and where it goes, to tell whether it's changed since it was exported. */
+export const signature = (type: GraphicType, props: Props, name = ""): string => {
+  const starts = GRAPHICS[type].defaults as Props;
+  const own = Object.fromEntries(Object.entries(props).filter(([k, v]) => !NOT_ITS_LOOK.has(k) && !same(v, starts[k])));
+  if (own.resolveAt) own.resolveAt = { timeline: own.resolveAt.timeline, frame: own.resolveAt.frame };
+  const text = JSON.stringify([type, name, tidy(own)]);
+  let [a, b] = [0x811c9dc5, 0x1000193];
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193);
+    b = Math.imul(b + text.charCodeAt(i), 0x85ebca6b) ^ (b >>> 13);
+  }
+  return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}${text.length.toString(36)}`;
+};
+
+type Export = { id: string; status: string; error?: string; progress?: number; props?: Props };
+const BUSY = ["queued", "rendering", "copying", "adding"];
+/** Its export in the list: the one it was sent as, or a retry of it. */
+export const exportOf = <E extends Export>(g: Version, items: E[]): E | undefined =>
+  g.sent && (items.find((i) => i.id === g.sent!.id) ?? items.find((i) => !!g.props.graphicId && i.props?.graphicId === g.props.graphicId));
+
+export type SetState = "new" | "ready" | "exporting" | "done" | "changed" | "failed";
+/** `loaded`: the exports list has come in, so an export that isn't in it isn't on its way (the app was closed on it). */
+export const stateOf = (g: Version | undefined, items: Export[], loaded: boolean): SetState => {
+  if (!g) return "new";
+  if (!g.sent) return "ready";
+  const e = exportOf(g, items);
+  if (e && BUSY.includes(e.status)) return "exporting";
+  if (signature(g.type, g.props, g.name) !== g.sent.sig) return "changed";
+  if (e?.status === "failed") return "failed";
+  if (g.sent.done || e?.status === "done") return "done";
+  return loaded ? "ready" : "exporting";
+};
+export const canGo = (s: SetState) => s === "ready" || s === "changed" || s === "failed";
+
+/** Whether a cue's words have moved on the timeline since its graphic was placed ("placed": it never had a time). */
+export const movedSince = (g: Version, when: When | null): "moved" | "unplaced" | null => {
+  if (!when) return null;
+  const at = markOf(g.props)?.at;
+  if (at === null && g.props.resolveAt?.timeline === when.timeline) return null;
+  if (at == null || !g.props.resolveAt) return "unplaced";
+  return g.props.resolveAt.timeline !== when.timeline || Math.abs(at - when.at) > 0.5 ? "moved" : null;
+};
+/** Put where its words are now, keeping how far from them it was set; one never placed has its lines timed too. */
+export const movedTo = <V extends Version>(g: V, when: When): V => {
+  const mark = markOf(g.props);
+  const at = g.props.resolveAt;
+  const start = (t: number) => Math.max(0, t - LEAD);
+  const props = !at || mark?.at == null
+    ? timedAt(g.type, g.props, when)
+    : { ...g.props, resolveAt: { timeline: when.timeline, frame: Math.max(0, Math.round(at.frame + (start(when.at) - start(mark.at)) * when.fps)), timed: Date.now() } };
+  // Its lines timed again, the moments kept from before are out of date.
+  return { ...g, ...(props.resolveAt && !at ? { moments: undefined } : {}), props: { ...props, ...(mark ? { fromScript: { ...mark, at: when.at } } : {}) } };
+};
+
+/** One placed by hand: from here on it moves with its words as they are now. */
+export const settled = <V extends Version>(g: V, when: When): V => {
+  const mark = markOf(g.props);
+  return mark?.at === null && g.props.resolveAt?.timeline === when.timeline ? { ...g, props: { ...g.props, fromScript: { ...mark, at: when.at } } } : g;
+};
+
+/** The script's background changed: a graphic takes it unless it had been given one of its own. */
+export const followLook = <V extends Version>(g: V, was: Props, now: Props): V => {
+  const patch = Object.fromEntries(Object.keys(now).filter((k) => !same(was[k], now[k]) && same(g.props[k], was[k])).map((k) => [k, now[k]]));
+  return Object.keys(patch).length ? { ...g, props: { ...g.props, ...patch } } : g;
+};
+
+/** Every cue's graphic through `fn`, the other ways it's been made too if `all`. */
+export const eachGraphic = (s: ScriptSet, fn: <V extends Version>(g: V, cue: string) => V, all = false): ScriptSet => ({
+  ...s,
+  graphics: Object.fromEntries(
+    Object.entries(s.graphics).map(([cue, g]) => {
+      const next = fn(g, cue);
+      return [cue, all && next.others ? { ...next, others: Object.fromEntries(Object.entries(next.others).map(([k, v]) => [k, fn(v, cue)])) } : next];
+    }),
+  ),
+});
+
+/** Names for graphics going out together: two of a kind with one name would be versions of each other. */
+export const ownNames = (list: { type: GraphicType; name: string }[], taken: { type: GraphicType; name: string }[] = []): string[] => {
+  const key = (t: GraphicType, n: string) => `${t}:${n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}`; // as lib/versions.mjs names files
+  const used = new Set(taken.map((x) => key(x.type, x.name)));
+  return list.map(({ type, name }) => {
+    let own = name;
+    // The number goes in front of a long name's end, which the file's name leaves off.
+    for (let i = 2; used.has(key(type, own)); i++) own = `${name.slice(0, 34).trim()} ${i}`;
+    used.add(key(type, own));
+    return own;
+  });
+};
+
+/** What the script says for a cue. */
+export const cueWords = (s: ScriptSet, cue: string): string => readScript(s.lines, s).flatMap((v) => v.cues).find((c) => c.id === cue)?.raw ?? "";

@@ -90,6 +90,7 @@ const STACK_NEXT = 0.25;
 export const defaultStackPace = (rows: number) => Math.min(0.08, 0.3 / Math.max(1, rows));
 export const stackLineKey = (itemIndex: number, row: number) => `stack:${itemIndex}:line:${row}`;
 const MARK_PAD = 0.12; // a highlight's box, each side of the words, in ems
+const KEEP_LINES = 0.6; // a statement keeps its lines as typed if they fit at this much of the usual size
 const HOLD = 0.45; // the square holds this long before it opens
 const OPEN = 0.55;
 // How long after the start each style's words begin, and how long they take.
@@ -371,10 +372,10 @@ const ShapedText: React.FC<FramedProps> = (p) => {
     }
     return greedy(hi);
   };
-  // Each item at size `s`: its rows (a statement's lines as typed, anything else wrapped to the
-  // room there is at that size, as a question can be long), its weight, and its small line above
-  // and definition or answer below.
-  const build = (s: number) =>
+  // Each item at size `s`: its rows (a statement's lines as typed unless they're long (`wrap`), anything
+  // else wrapped to the room there is at that size), its weight, and its small line above and
+  // definition or answer below.
+  const build = (s: number, wrap = false) =>
     list.map((it) => {
       const rawText = stack ? it.text.toUpperCase() : it.text;
       const weight = stack ? 900 : weightOf(it.kind);
@@ -383,7 +384,7 @@ const ShapedText: React.FC<FramedProps> = (p) => {
       return {
         ...it,
         weight,
-        rows: (it.kind === "statement" ? lines : lines.flatMap((l) => wrapTo(l, room, (part) => runsWidth(runsOf(part), s, mark, weight)))).map(runsOf),
+        rows: (it.kind === "statement" && !wrap ? lines : lines.flatMap((l) => wrapTo(l, room, (part) => runsWidth(runsOf(part), s, mark, weight)))).map(runsOf),
         detailRows: it.detail
           ? it.detail
               .split("\n")
@@ -429,11 +430,16 @@ const ShapedText: React.FC<FramedProps> = (p) => {
   // The largest size the words fit at, wrapped afresh at each size (12 Dec 2026: they were wrapped
   // at the starting size and then shrunk, leaving long questions in a narrow column).
   let size = startSize;
+  // A statement whose lines as typed would have to be small to fit is wrapped too (22 Dec 2026: until
+  // then a long one was a single tiny line). One that only shrinks a little keeps its lines.
+  const typedSize = startSize * Math.min(1, roomX / (Math.max(0, ...statements.filter((st) => st.kind === "statement").flatMap((st) => st.rows.map((r) => runsWidth(r, startSize, mark, st.weight)))) + 2 * padXOf(startSize)));
+  const wrap = typedSize < KEEP_LINES * startSize / Math.max(1, p.textScale);
+  if (wrap) statements = build(size, true);
   const fitsAt = (s: number) => contentWidth(s) + 2 * padXOf(s) <= roomX + 0.5 && contentHeight(s) + 2 * padYOf(s) <= roomY + 0.5;
-  if (!fitsAt(size) && statements.some((st) => st.kind !== "statement")) {
+  if (!fitsAt(size) && (wrap || statements.some((st) => st.kind !== "statement"))) {
     for (let s = startSize * 0.97; s > startSize * 0.25; s *= 0.97) {
       size = s;
-      statements = build(s);
+      statements = build(s, wrap);
       if (fitsAt(s)) break;
     }
   }

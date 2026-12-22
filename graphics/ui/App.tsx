@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  bgStyleForSet,
   brandDefaultBackgroundStyle,
   brandFavoriteFonts,
   brandIncludesSystemFonts,
@@ -26,11 +25,18 @@ import { ExtrasForm } from "./Extras";
 import { placeable, type Placed } from "../src/mgm/placed";
 import type { Crop } from "../src/mgm/templates";
 import { SaveTemplateDialog, type Template, TemplatesDialog } from "./Templates";
-import { api, type Config, FeaturesContext, type Props, storage } from "./api";
+import { api, type Config, FeaturesContext, newId, type Props, storage } from "./api";
 import { ContentForm } from "./ContentForm";
 import { ExportView, ExportsList, type Item, QuickExport, useExportItems, useExportSettings, useResolve } from "./Exports";
 import { TeamGraphics } from "./TeamGraphics";
 import { PodcastWorkspace } from "./Podcast";
+import { type OpenedCue, ScriptWindow } from "./ScriptWindow";
+import type { When } from "./scriptGraphics";
+import { cueWords, eachGraphic, exportOf, followLook, type Mark, markOf, movedTo, ownNames, savedAs, settled, signature, type Version } from "./scriptSet";
+import { useScriptSet } from "./useScriptSet";
+import { momentsOf, previewBeats } from "./Beats";
+import { BackgroundOptions } from "./BackgroundPicker";
+import { lookOf, madeAs, madeAsOptions, type MadeKey, typeOfKey } from "./madeAs";
 import { Header } from "./Header";
 import { Preview } from "./Preview";
 import { SettingsModal, type SettingsTab } from "./SettingsModal";
@@ -159,6 +165,11 @@ export const App: React.FC = () => {
   const [teamOpen, setTeamOpen] = useState(false);
   // The Podcast workspace (18 Dec 2026): open or not, and on which episode (null: the list of them).
   const [podcast, setPodcast] = useState<{ id: string | null } | null>(null);
+  // The script and its graphics (22 Dec 2026).
+  const [scriptOpen, setScriptOpen] = useState(false);
+  // Its saved set, and the last cue opened from it (what it can be made as, while the page is open).
+  const sets = useScriptSet();
+  const [cue, setCue] = useState<(OpenedCue & { set: string }) | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
   // The desktop app's About Motion Graphics Maker (2 Dec 2026) opens Settings at About.
@@ -232,7 +243,14 @@ export const App: React.FC = () => {
 
   const props = propsByType[type];
   const rules = PAGE_RULES[type];
-  const set = (patch: Props) => setPropsByType((all) => ({ ...all, [type]: { ...all[type], ...patch } }));
+  const set = (patch: Props) =>
+    setPropsByType((all) => {
+      const was = all[type];
+      const m = markOf(was);
+      // A script's graphic timed again is where it should be: its words haven't moved since.
+      const placed = m && patch.resolveAt && JSON.stringify(patch.resolveAt) !== JSON.stringify(was.resolveAt) ? { fromScript: { ...m, at: null } } : {};
+      return { ...all, [type]: { ...was, ...patch, ...placed } };
+    });
   const name = names[type] ?? suggestedName(type, props);
 
   const refreshAppState = useCallback(async () => {
@@ -372,6 +390,183 @@ export const App: React.FC = () => {
   };
 
   const decks = useDeckImports({ type, props, set, propsByType, setType, setPropsByType, setError, setTemplateNote, startNew });
+  // Which cue of a script the graphic on screen is.
+  const mark = markOf(props);
+  // A cue's graphic is in one place in the editor: made or opened somewhere else, the old copy is only a graphic.
+  const markedOnly = (all: Record<GraphicType, Props>, t: GraphicType, m: Mark): Record<GraphicType, Props> =>
+    Object.fromEntries(
+      GRAPHIC_TYPES.map((k) => {
+        if (k === t) return [k, { ...all[k], fromScript: m }];
+        const was = markOf(all[k]);
+        return [k, was?.set === m.set && was.cue === m.cue ? { ...all[k], fromScript: undefined } : all[k]];
+      }),
+    ) as Record<GraphicType, Props>;
+  const nameIt = (t: GraphicType, n: string | undefined) => setNames((all) => (n === undefined ? Object.fromEntries(Object.entries(all).filter(([k]) => k !== t)) : { ...all, [t]: n }));
+
+  // A cue's graphic, as it was left if it's been made that way before, or from the script.
+  const openCue = (key: string, from: OpenedCue, afresh = false) => {
+    const set = sets.set;
+    if (!set?.id) return;
+    keepMoments();
+    setCue({ ...from, set: set.id });
+    const was = savedAs(set, from.cue, key);
+    if (was && !afresh) {
+      const t = was.type;
+      const m: Mark = { ...(markOf(was.props) ?? {}), set: set.id, cue: from.cue, key };
+      setPropsByType((all) => markedOnly({ ...all, [t]: { ...GRAPHICS[t].defaults, ...upgradeProps(t, was.props) } }, t, m));
+      nameIt(t, was.name);
+      setOrigins((o) => ({ ...o, [t]: {} }));
+      setBeforeExample((b) => ({ ...b, [t]: undefined }));
+      return setType(t);
+    }
+    const o = from.options.find((x) => x.key === key);
+    if (!o) return;
+    const m: Mark = { set: set.id, cue: from.cue, key, ...(from.when ? { at: from.when.at } : {}) };
+    void decks.openFromScript(o, from.deck, from.when, { ...from.look, fontOverride: currentFont() }, (all, t) => {
+      // Made again, it's still the same graphic: its next export is a new version of it.
+      const next = { ...all, [t]: { ...all[t], lastGraphic: undefined, graphicId: was?.type === t ? was.props.graphicId : undefined } };
+      return markedOnly(next, t, m);
+    }, (t) => {
+      nameIt(t, "slide" in o && t !== "chart" ? `Slide ${o.slide}` : undefined);
+      setBeforeExample((b) => ({ ...b, [t]: undefined }));
+    });
+  };
+
+  // Everything in the editor that came from a script goes back to its set as it changes.
+  useEffect(() => {
+    for (const t of GRAPHIC_TYPES) {
+      const m = markOf(propsByType[t]);
+      if (m) sets.putBack(m, { type: t, props: propsByType[t], name: names[t] });
+    }
+  }, [propsByType, names, sets.set?.id]);
+  // With its moments (for markers on its clip), which only the graphic on screen can say.
+  const keepMoments = () => {
+    if (!mark || sets.set?.id !== mark.set) return;
+    const moments = momentsOf(previewBeats.main);
+    sets.change((x) => {
+      const g = x.graphics[mark.cue];
+      return !g || g.key !== mark.key || JSON.stringify(g.moments) === JSON.stringify(moments) ? x : { ...x, graphics: { ...x.graphics, [mark.cue]: { ...g, moments } } };
+    });
+  };
+  const keepNow = useRef(keepMoments);
+  keepNow.current = keepMoments;
+  useEffect(() => {
+    if (!mark) return;
+    const id = setTimeout(() => keepNow.current(), 900);
+    return () => clearTimeout(id);
+  }, [props]);
+  const showScript = () => (keepMoments(), setScriptOpen(true));
+
+  // A change to the set's graphics, made to the ones in the editor as well.
+  const changeSet = (fn: <V extends Version>(g: V, cue: string) => V, others = false) => {
+    const id = sets.set?.id;
+    sets.change((x) => eachGraphic(x, fn, others));
+    setPropsByType((all) => {
+      let next = all;
+      for (const t of GRAPHIC_TYPES) {
+        const m = markOf(all[t]);
+        if (!m || m.set !== id) continue;
+        const g = fn({ key: m.key, type: t, props: all[t] } as Version, m.cue);
+        if (g.props !== all[t]) next = { ...next, [t]: g.props };
+      }
+      return next;
+    });
+  };
+  // The script's background: its graphics follow, but not one that's been given its own.
+  const cueLook = (was: Props, look: Props) => {
+    sets.change((x) => ({ ...x, look }));
+    changeSet((g) => followLook(g, was, look), true);
+    if (look.colour !== was.colour) setPropsByType((all) => followColour(all, look.colour));
+  };
+  const settleCues = (whens: Record<string, When>) => changeSet((g, c) => (whens[c] ? settled(g, whens[c]) : g));
+  const moveCues = (moves: Record<string, When>) => changeSet((g, c) => (moves[c] ? movedTo(g, moves[c]) : g));
+
+  // Its export went into the queue: what it was then, to tell when it's changed since.
+  const noteSent = (t: GraphicType, sent: Props, n: string, id: string) => {
+    const m = markOf(sent);
+    if (!m || sets.set?.id !== m.set) return;
+    sets.change((x) => {
+      const g = x.graphics[m.cue];
+      return g?.key === m.key ? { ...x, graphics: { ...x.graphics, [m.cue]: { ...g, name: n, sent: { id, sig: signature(t, sent, n) } } } } : x;
+    });
+    nameIt(t, n);
+  };
+  // Seen to finish, it's exported even once it's gone from the list.
+  useEffect(() => {
+    if (!sets.set) return;
+    const done = new Set(exports.items.filter((i) => i.status === "done").map((i) => i.id));
+    const finished = (g: Version) => {
+      const e = g.sent && !g.sent.done ? exportOf(g, exports.items) : undefined;
+      return !!e && done.has(e.id);
+    };
+    if (Object.values(sets.set.graphics).some(finished)) sets.change((x) => eachGraphic(x, (g) => (finished(g) ? { ...g, sent: { ...g.sent!, done: true } } : g)));
+  }, [exports.items, sets.set]);
+
+  /** The graphics of these cues to the export queue, one after another. One that can't go doesn't stop the rest. → what to say about them. */
+  const exportAll = async (cues: string[], say: (text: string) => void): Promise<string> => {
+    const set = sets.set;
+    if (!set) return "";
+    const nameOf = (g: Version) => g.name ?? suggestedName(g.type, g.props);
+    const list = cues.flatMap((c) => (set.graphics[c] ? [{ cue: c, g: set.graphics[c] }] : []));
+    const rest = Object.entries(set.graphics).filter(([c]) => !cues.includes(c)).map(([, g]) => ({ type: g.type, name: nameOf(g) }));
+    const own = ownNames(list.map(({ g }) => ({ type: g.type, name: nameOf(g) })), rest);
+    const failed: string[] = [];
+    let unplaced = 0;
+    // Resolve as it is now: its timeline may have been changed since the page last looked.
+    const status = exportSettings.addToResolve ? await resolve.check() : null;
+    for (const [i, { cue: c, g }] of list.entries()) {
+      say(`Sending ${i + 1} of ${list.length} to the export queue…`);
+      if (!hasContent(g.type, g.props)) {
+        failed.push(`${own[i]}: there's nothing in it.`);
+        continue;
+      }
+      try {
+        const r = await exportSettings.exportOther({ type: g.type, props: g.props, name: own[i], moments: g.moments }, status);
+        if (r.unplaced) unplaced++;
+        const gone = (v: Props): Props => ({ ...v, graphicId: r.sent.graphicId, lastGraphic: undefined });
+        // It keeps the name it went out with, so the next export is a new version of that file.
+        const kept = own[i];
+        sets.change((x) => {
+          const now = x.graphics[c];
+          return now?.key === g.key ? { ...x, graphics: { ...x.graphics, [c]: { ...now, name: kept, props: gone(now.props), sent: { id: r.id, sig: signature(g.type, r.sent, kept) } } } } : x;
+        });
+        setPropsByType((all) => {
+          const t = GRAPHIC_TYPES.find((k) => markOf(all[k])?.set === set.id && markOf(all[k])?.cue === c);
+          return t ? { ...all, [t]: gone(all[t]) } : all;
+        });
+        if (markOf(now.current.propsByType[g.type])?.cue === c) nameIt(g.type, kept);
+      } catch (e) {
+        failed.push(`${own[i]}: ${(e as Error).message}`);
+      }
+    }
+    void exports.refresh();
+    return [
+      unplaced ? `${unplaced} ${unplaced === 1 ? "has" : "have"} no place on the open timeline, so ${unplaced === 1 ? "it goes" : "they go"} in the media pool only.` : "",
+      failed.length ? `${failed.length} couldn't go. ${failed.join(" ")}` : "",
+    ].filter(Boolean).join(" ");
+  };
+
+  // What the graphic on screen was made as, if the cue it's from is the last one opened.
+  const cueKey = cue && mark && cue.set === mark.set && cue.cue === mark.cue ? mark.key : null;
+  const makeCueAs = (key: string) => cue && key !== cueKey && openCue(key, { ...cue, look: lookOf(props) });
+  // Any other graphic, made as another kind with what's in it now. Going back to one it was made from keeps that one's settings.
+  const makeAs = (key: MadeKey) => {
+    const to = typeOfKey(key);
+    if (to === type) return set({ arrange: key === "grid" ? "grid" : "row" });
+    const from = props;
+    const back = !!from.madeFrom && propsByType[to].madeFrom === from.madeFrom;
+    const label = GRAPHICS[to].label;
+    if (!back && holdsWork(to, propsByType[to]) && !window.confirm(`${label} already has a graphic in it. Replace it with this one? Undo brings it back.`)) return;
+    const id = from.madeFrom ?? newId();
+    if (!back) startNew(to);
+    setPropsByType((all) => {
+      const next = { ...all, [type]: { ...all[type], madeFrom: id }, [to]: { ...madeAs(key, type, from, all[to], !back), madeFrom: id } };
+      // A script's graphic is still its cue's.
+      return mark ? markedOnly(next, to, { ...mark, key: `made:${key}` }) : next;
+    });
+    setNames((n) => (n[type] === undefined ? Object.fromEntries(Object.entries(n).filter(([k]) => k !== to)) : { ...n, [to]: n[type] }));
+    setType(to);
+  };
   const { dropFiles, importPptx, importPptxCharts, chartPicture, importDeck, addSlideFiles, importPptxTables, openRecentDecks, setChart } = decks;
   const dragging = useWindowDrop(dropFiles);
 
@@ -379,7 +574,13 @@ export const App: React.FC = () => {
     if ((e.type as string) === "podcast") return setPodcast({ id: typeof e.props?.projectId === "string" ? e.props.projectId : null });
     // A graphic of a type this version no longer has (the Logo, before 4.0).
     if (!(asText(e.type, {}).type in GRAPHICS)) return setError(`This version can't open a ${e.type} graphic.`);
-    const { type: t, props: p } = asText(e.type, upgradeProps(e.type, e.props));
+    const { type: t, props: raw } = asText(e.type, upgradeProps(e.type, e.props));
+    // One from the open script goes on being its cue's if it's what the script has; an older version is only a graphic.
+    const m = markOf(raw);
+    const its = m && sets.set?.id === m.set ? sets.set.graphics[m.cue] : undefined;
+    const current = !!its && its.key === m!.key && its.props.graphicId === raw.graphicId && signature(t, its.props) === signature(t, raw);
+    const p: Props = { ...raw, fromScript: current ? m : undefined };
+    if (current) setPropsByType((all) => markedOnly(all, t, m!));
     setType(t);
     // It keeps its own colour, and the graphics with nothing in them follow it.
     setPropsByType((all) => {
@@ -452,7 +653,10 @@ export const App: React.FC = () => {
   const copyToRebuilder = (copy: Props) => {
     if (holdsWork("rebuilt", propsByType.rebuilt) && !window.confirm("The Slide Rebuilder already has a slide in it. Replace it with this copy? Undo brings it back.")) return;
     const from = GRAPHICS[type].label.toLowerCase();
-    setPropsByType((all) => ({ ...all, rebuilt: { ...GRAPHICS.rebuilt.defaults, ...copy } }));
+    setPropsByType((all) => {
+      const next = { ...all, rebuilt: { ...GRAPHICS.rebuilt.defaults, ...copy } };
+      return mark ? markedOnly({ ...next, rebuilt: { ...next.rebuilt, resolveAt: props.resolveAt } }, "rebuilt", { ...mark, key: "made:rebuilt" }) : next;
+    });
     // It's named as the graphic it came from.
     setNames((n) => ({ ...n, rebuilt: name }));
     setType("rebuilt");
@@ -511,6 +715,7 @@ export const App: React.FC = () => {
     blocked,
     resolve,
     onQueued: () => void exports.refresh(),
+    onSent: noteSent,
   });
 
   const frames = durationInFrames(props as { durationInSeconds: number; fps: number });
@@ -520,13 +725,41 @@ export const App: React.FC = () => {
   const seconds = frames / props.fps;
   const brandSwatches = activeBrand.colours?.length ? activeBrand.colours : DEFAULT_BRAND.colours;
   const colour = brandSwatches.find((c) => c.id === props.colour) ?? brandSwatches[0];
-  const customBgSets = brandUsableBackgroundSets(activeBrand);
   const hasWatermark = Boolean(activeBrand.backgrounds?.watermark?.file);
   const bgValue = normalizeBackgroundStyle(props.backgroundStyle, activeBrand);
 
   // Place it: a graphic over footage can be moved and sized on the preview.
   const canPlace = placeable(type, props);
   const placed = canPlace ? (props.placed as Placed | null | undefined) ?? null : null;
+
+  // Made as: another kind of graphic with the same content. One opened from a script goes by what its cue could be.
+  const others = exampleShowing || !hasContent(type, props) || cueKey !== null ? null : madeAsOptions(type, props);
+  const cueRaw = mark && mark.set === sets.set?.id ? cueWords(sets.set, mark.cue) : "";
+  const made =
+    cueKey !== null || others || mark ? (
+      <div className="made-as">
+        {mark && cueRaw && <p className="hint" title={cueRaw}>From the script: {cueRaw}</p>}
+        <div className="made-as-row">
+          {cue && cueKey !== null ? (
+            <>
+              <label htmlFor="made-as">Made as</label>
+              <select id="made-as" value={cueKey} onChange={(e) => makeCueAs(e.target.value)} title="Makes it again another way, at the same place. Changes you've made to this one are kept for if you change back.">
+                {cue.options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                {!cue.options.some((o) => o.key === cueKey) && <option value={cueKey}>{GRAPHICS[type].label} (as you made it)</option>}
+              </select>
+            </>
+          ) : others ? (
+            <>
+              <label htmlFor="made-as">Made as</label>
+              <select id="made-as" value={others.now} onChange={(e) => makeAs(e.target.value as MadeKey)} title="Makes it another kind of graphic, with the same words or pictures, background and place on the timeline.">
+                {others.options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+              </select>
+            </>
+          ) : null}
+          {mark && mark.set === sets.set?.id && <button title="Back to the script's list. Your changes are kept." onClick={showScript}>Back to list</button>}
+        </div>
+      </div>
+    ) : null;
 
   // What every graphic has round its own fields: the Stage card's colour, background, duration, text size and Move
   // and size, and the Timing tab's way back from timeline times.
@@ -573,13 +806,7 @@ export const App: React.FC = () => {
       <>
         {rules.background(props) ? (
           <select className="stage-bg" title="Background" value={bgValue} onChange={(e) => set({ backgroundStyle: e.target.value })}>
-            <option value="gradient">Subtle gradient</option>
-            <option value="solid">Solid colour</option>
-            {customBgSets.map((s) => (
-              <option key={s.id} value={bgStyleForSet(s)}>
-                {s.name}
-              </option>
-            ))}
+            <BackgroundOptions brand={activeBrand} />
           </select>
         ) : (
           <select className="stage-bg" disabled title="This graphic goes over footage, or has no background to choose" value="none">
@@ -690,6 +917,7 @@ export const App: React.FC = () => {
     setMoreOpen: setStageMore,
     between: (TAB_KINDS[tabOf(type)] || (hasContent(type, props) && !exampleShowing)) && (
       <>
+        {made}
         {TAB_KINDS[tabOf(type)] && (
           <div className="tab-kinds">
             <Segmented
@@ -727,6 +955,7 @@ export const App: React.FC = () => {
         <div className="header-tools">
           {/* First, so the buttons after it stay where they were before podcasts came in. */}
           <button title="Turn a podcast episode's audio and transcript into a branded video" onClick={() => setPodcast({ id: null })}>Podcast video…</button>
+          <button title="Read a lecture's script and open the graphics it asks for, each at its place on Resolve's timeline" onClick={showScript}>Script…</button>
           <button onClick={() => { setTemplateNote(""); setTemplates("pick"); }}>Templates…</button>
           <button onClick={() => { setTemplateNote(""); setTemplates("save"); }}>Save as template…</button>
           {teamConfigured && (
@@ -869,6 +1098,24 @@ export const App: React.FC = () => {
           exports={exports.items}
           onClose={() => setPodcast(null)}
           onQueued={() => void exports.refresh()}
+        />
+      )}
+      {scriptOpen && (
+        <ScriptWindow
+          sets={sets}
+          onOpen={(key, from, afresh) => (setScriptOpen(false), openCue(key, from, afresh))}
+          brand={activeBrand}
+          look={lookOf(props)}
+          onLook={cueLook}
+          onMove={moveCues}
+          onSettle={settleCues}
+          onScreen={mark && mark.set === sets.set?.id ? mark.cue : null}
+          items={exports.items}
+          itemsLoaded={exports.loaded}
+          x={exportSettings}
+          onExportAll={exportAll}
+          onExportSettings={() => (setScriptOpen(false), setExportOpen(true))}
+          onClose={() => setScriptOpen(false)}
         />
       )}
       {teamOpen && (

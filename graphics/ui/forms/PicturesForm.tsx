@@ -3,7 +3,7 @@ import { EditMapButton } from "../MapEditor";
 import { SlotAdd, SlotRow } from "../SlotList";
 import React, { useState } from "react";
 import { picturesEnlargements } from "../../src/mgm/quality";
-import { MAX_PICTURES, picturesLayout, picturesPlan, type PicturesProps } from "../../src/mgm/pictures";
+import { gridColumns, maxPictures, picturesLayout, picturesPlan, type PicturesProps } from "../../src/mgm/pictures";
 import { useImageSizes } from "../Quality";
 import { ItemMovesPicker } from "../ItemMovesPicker";
 import { ANIMATIONS, Sections, Segmented, Slider, Tip } from "../controls";
@@ -31,6 +31,8 @@ export const PicturesForm: React.FC<FormProps & { onImages: (files: File[]) => v
   const sizes = useImageSizes(pictures);
   const enlarge = picturesEnlargements(props as PicturesProps, sizes);
   const { captionCut } = picturesLayout(props as PicturesProps, sizes, { width: 1920 * 0.835, height: 1080 * 0.828, u: 1 });
+  const grid = props.arrange === "grid";
+  const most = maxPictures(props);
   const needs = Math.ceil(picturesPlan(props as PicturesProps).needs);
   const reveal: string = props.reveal ?? "fade";
   const wipe = !["fade", "cut", "move"].includes(reveal);
@@ -39,14 +41,29 @@ export const PicturesForm: React.FC<FormProps & { onImages: (files: File[]) => v
   const moveOpen = (i: number, by: number) => (move(i, by), openAt === i && setOpenAt(i + by));
   return (
     <Sections
-      stage={<BackdropPicker props={props} set={set} />}
+      stage={
+        <>
+          <label>Layout</label>
+          <Segmented value={props.arrange ?? "row"} options={[["row", "Side by side"], ["grid", "Grid"]]} onChange={(v) => set({ arrange: v })} />
+          <BackdropPicker props={props} set={set} />
+        </>
+      }
       stageMore={layoutMore({ props, set, footage: true })}
       moreSummary={layoutSummary(props, true, true)}
       content={
         <>
           <label>Title (optional)</label>
           <input value={props.title ?? ""} placeholder="No title" onChange={(e) => set({ title: e.target.value })} />
-          <label>Pictures <Tip text="Up to three, in a row at one height. Each keeps its shape. From a deck, click the slides and use Pictures from these slides." /></label>
+          <label>Pictures <Tip text="Up to four in a row, or nine in a grid, at one height. Each keeps its shape, unless a grid's fill their boxes. From a deck, click the slides and use Pictures from these slides." /></label>
+          {grid && (
+            <>
+              <label>Columns</label>
+              <Segmented value={String(props.columns ?? 0)} options={[["0", pictures.length ? `Auto (${gridColumns(Math.min(9, pictures.length))})` : "Auto"], ["2", "2"], ["3", "3"], ["4", "4"]]} onChange={(v) => set({ columns: Number(v) || null })} />
+              <label>In their boxes <Tip text="Whole keeps each picture's shape, all at one height. Fill makes every box the same size, trimming each picture's edges to fit." /></label>
+              <Segmented value={props.gridFit ?? "whole"} options={[["whole", "Whole"], ["fill", "Fill"]]} onChange={(v) => set({ gridFit: v })} />
+            </>
+          )}
+          {pictures.length > most && <p className="hint warn">Only the first {most} show {grid ? "in a grid" : "side by side"}{grid ? "." : ". Grid shows up to nine."}</p>}
           {pictures.map((src, i) => (
             <SlotRow
               key={`${src}-${i}`}
@@ -75,7 +92,7 @@ export const PicturesForm: React.FC<FormProps & { onImages: (files: File[]) => v
               </div>
             </SlotRow>
           ))}
-          {pictures.length < MAX_PICTURES ? (
+          {pictures.length < most ? (
             <SlotAdd
               empty={!pictures.length}
               emptyText="Drop images or a deck anywhere in the window"
@@ -84,7 +101,7 @@ export const PicturesForm: React.FC<FormProps & { onImages: (files: File[]) => v
               onMap={(src) => set({ pictures: [...pictures, src], durationInSeconds: Math.max(props.durationInSeconds, mapHold(src) + 1) })}
             />
           ) : (
-            <p className="hint">Three is the most that fit side by side. Remove one to add another.</p>
+            <p className="hint">{grid ? "Nine is the most a grid takes." : "Four is the most that fit side by side. Grid takes up to nine."} Remove one to add another.</p>
           )}
           {captionCut.some(Boolean) && <p className="hint warn">A caption is too long for two lines under its picture, so its end is cut off.</p>}
         </>

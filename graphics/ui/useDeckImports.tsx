@@ -4,7 +4,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { type GraphicType, hasContent, PAGE_RULES } from "../src/mgm/registry";
 import { type ChartProps, type ChartSpec, chartSpecs } from "../src/mgm/chart";
-import { MAX_PICTURES } from "../src/mgm/pictures";
+import { MAX_GRID, maxPictures } from "../src/mgm/pictures";
 import { parsePoints, timelineSeconds } from "../src/mgm/timeline";
 import { analyseBuilds, groupSteps, type Reveal, type SlideBuilds } from "./builds";
 import { type DeckInfo, slideTitle, type Suggestion } from "./suggest";
@@ -30,11 +30,27 @@ import {
 import { ChartPicker, DeckPicker, PicturePicker, RecentDecks, SlidePicker, type Suggest, TablePicker } from "./DeckPickers";
 import { withPicturesAdded } from "./pictureLists";
 import { withoutTimesOf } from "./identity";
+import { linesInTurn, type ScriptOption, timedAt, type When } from "./scriptGraphics";
 
-const tooManyPictures = (room: number) =>
-  room > 0 ? `Pictures takes up to ${MAX_PICTURES}, so only the first ${room} of those went in.` : `Pictures already has ${MAX_PICTURES}. Remove one to add another.`;
+const tooManyPictures = (room: number, p: Props) => {
+  const most = maxPictures(p);
+  const more = most < MAX_GRID ? ` Its Grid layout takes up to ${MAX_GRID}.` : "";
+  return `${room > 0 ? `Pictures takes up to ${most}${more ? " side by side" : ""}, so only the first ${room} of those went in.` : `Pictures already has ${most}. Remove one to add another.`}${more}`;
+};
+/** Where each kind of graphic keeps its pictures, and what goes with them. */
+const PICTURE_LISTS = {
+  fullSlide: { list: "slides", crops: "crops", captions: "captions", empty: ["slideTimes", "slideZooms", "slideFocus", "slideMoves"] },
+  pictures: { list: "pictures", crops: "crops", captions: "captions", empty: [] as string[] },
+  carousel: { list: "images", crops: "crops", captions: "captions", empty: ["imageTimes"] },
+};
 
-
+/** The Slide Rebuilder with a slide's pieces in it. */
+const rebuiltWith = (p: Props, patch: Props, scene: Scene): Props => {
+  // A slide is laid out full screen; on a side panel it's fitted into the panel.
+  const fitted = p.layout === "panel" ? refitTo({ ...patch, layout: "full" } as RebuiltProps, p) : {};
+  const next: Props = { ...p, ...patch, ...fitted, itemTimes: {}, leftOut: scene.skipped };
+  return { ...next, durationInSeconds: Math.max(5, Math.ceil(stepsEnd(next as RebuiltProps) + 2)) };
+};
 
 type Setter<T> = React.Dispatch<React.SetStateAction<T>>;
 
@@ -187,9 +203,9 @@ export const useDeckImports = ({
     const key = slots.list;
     try {
       const urls: string[] = [];
-      // Side by side has room for three; say so rather than leave some out quietly.
-      const room = slots.max ? slots.max - (props[key]?.length ?? 0) : list.length;
-      if (list.length > room) setError(tooManyPictures(room));
+      // Side by side has room for four; say so rather than leave some out quietly.
+      const room = target === "pictures" ? maxPictures(props) - (props[key]?.length ?? 0) : list.length;
+      if (list.length > room) setError(tooManyPictures(room, props));
       const animated: string[] = [];
       for (const f of list.slice(0, Math.max(0, room))) {
         const r = await upload(f);
@@ -398,8 +414,8 @@ export const useDeckImports = ({
     if (slots && type !== "fullSlide") {
       // Picked slide pictures become images, in deck order.
       const picked = [...deck.picked].sort((a, b) => a - b).map((n) => deck.slides[n - 1].url);
-      const room = slots.max ? Math.max(0, slots.max - (props[slots.list]?.length ?? 0)) : picked.length;
-      setError(picked.length > room ? tooManyPictures(room) : "");
+      const room = type === "pictures" ? Math.max(0, maxPictures(props) - (props.pictures?.length ?? 0)) : picked.length;
+      setError(picked.length > room ? tooManyPictures(room, props) : "");
       const urls = picked.slice(0, room);
       const key = slots.list;
       startIfEmpty(type);
@@ -450,14 +466,57 @@ export const useDeckImports = ({
       if (!scene.pieces.length) throw new Error(`Slide ${n} has no pictures or words that can come in${scene.skipped.length ? ` (it has ${scene.skipped.map((s) => s.why).join("; ")})` : ""}.`);
       const patch = await sceneProps(scene, slideUrl);
       startNew("rebuilt");
-      setPropsByType((all) => {
-        // A slide is laid out full screen; on a side panel it's fitted into the panel.
-        const fitted = all.rebuilt.layout === "panel" ? refitTo({ ...patch, layout: "full" } as RebuiltProps, all.rebuilt) : {};
-        const next: Props = { ...all.rebuilt, ...patch, ...fitted, itemTimes: {}, leftOut: scene.skipped };
-        return { ...all, rebuilt: { ...next, durationInSeconds: Math.max(5, Math.ceil(stepsEnd(next as RebuiltProps) + 2)) } };
-      });
+      setPropsByType((all) => ({ ...all, rebuilt: rebuiltWith(all.rebuilt, patch, scene) }));
       setType("rebuilt");
       setDeck(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setDeckBusy("");
+    }
+  };
+
+  // A graphic a script asks for (Script.tsx), filled in and, with `when`, timed to what's said and put in its place.
+  // `look` is the script's colour and background, over whatever that kind of graphic had last; `placed` finishes it off
+  // (which cue it is).
+  const openFromScript = async (o: ScriptOption, file: File | null, when: When | null, look: Props, placed: (all: Record<GraphicType, Props>, t: GraphicType) => Record<GraphicType, Props>, opened: (t: GraphicType) => void) => {
+    setError("");
+    const place = (t: GraphicType, make: (p: Props) => Props) => {
+      startNew(t);
+      setPropsByType((all) => {
+        const next: Props = { ...make({ ...all[t], ...look }), ...look };
+        return placed({ ...all, [t]: when ? timedAt(t, next, when) : next }, t);
+      });
+      opened(t);
+      setType(t);
+    };
+    if (o.kind === "patch") return place(o.type, (p) => ({ ...p, ...o.patch }));
+    if (o.kind === "chart") return place("chart", (p) => ({ ...p, charts: undefined, ...chartFromDeck({ ...p, charts: undefined } as ChartProps, 0, o.chart) }));
+    if (!file) return;
+    setDeckBusy(`Opening slide ${o.slide} of ${file.name}… (a deck's first time can take a minute: it goes through Keynote)`);
+    try {
+      if (o.kind === "pictures") {
+        type Taken = { slides: { n: number; pictures: SlidePicture[]; skipped: { name: string; why: string }[] }[] };
+        const pics = combinePictures((await deckApi<Taken>(`/api/pptx-pictures?slides=${o.slide}`, file)).slides).pictures.filter((p) => !p.decoration);
+        if (!pics.length) throw new Error(`No pictures could be taken out of slide ${o.slide}. Choose The slide's picture for it instead.`);
+        const lists = PICTURE_LISTS[o.as];
+        // Only these: nothing of the pictures that were there before.
+        const cleared = Object.fromEntries([lists.crops, lists.captions, ...lists.empty, "looks", "slideText", "slideWords"].map((k) => [k, undefined]));
+        const how = o.as === "pictures" ? { arrange: o.grid ? "grid" : "row" } as const : null;
+        return place(o.as, (p) => withPicturesAdded({ ...p, ...cleared, ...how, extras: [], callouts: [], [lists.list]: [] }, lists, how ? pics.slice(0, maxPictures(how)) : pics, false));
+      }
+      const { slides } = await deckApi<{ slides: DeckSlide[] }>(`/api/deck-images?name=${encodeURIComponent(file.name)}`, file);
+      const url = slides.find((s) => s.n === o.slide)?.url;
+      if (!url) throw new Error(`${file.name} has no slide ${o.slide}.`);
+      if (o.kind === "slide") {
+        const none = { slides: [url], extras: [], crops: undefined, captions: undefined, slideTimes: undefined, slideZooms: undefined, slideFocus: undefined, slideMoves: undefined, slideText: undefined, slideWords: undefined };
+        return place("fullSlide", (p) => ({ ...p, ...none }));
+      }
+      const scene = await deckApi<Scene>(`/api/pptx-scene?slide=${o.slide}`, file);
+      if (!scene.pieces.length) throw new Error(`Slide ${o.slide} has nothing that can be taken apart. Choose The slide's picture for it instead.`);
+      const patch = await sceneProps(scene, url);
+      if (!patch.steps.length) patch.steps = linesInTurn(patch.pieces);
+      place("rebuilt", (p) => rebuiltWith({ ...p, layout: "full" }, patch, scene));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -630,7 +689,7 @@ export const useDeckImports = ({
           onMake={makeCarousel}
           onShow={showOneAtATime}
           onSide={showSideBySide}
-          sideRoom={MAX_PICTURES - (propsByType.pictures.pictures?.length ?? 0)}
+          sideRoom={maxPictures(propsByType.pictures) - (propsByType.pictures.pictures?.length ?? 0)}
           sideFirst={type === "pictures"}
           onPanel={slidePics.forPanel ? addToPanel : undefined}
           onBack={() => setSlidePics(null)}
@@ -685,5 +744,5 @@ export const useDeckImports = ({
     </>
   );
 
-  return { dropFiles, importPptx, importPptxCharts, chartPicture, importDeck, addSlideFiles, importPptxTables, openRecentDecks, setChart, busy, dialogs };
+  return { dropFiles, importPptx, importPptxCharts, chartPicture, importDeck, addSlideFiles, importPptxTables, openRecentDecks, openFromScript, setChart, busy, dialogs };
 };

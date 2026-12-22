@@ -20,7 +20,7 @@ import { Timeline, timelinePoints } from "./timeline";
 import { Flowchart, flowSteps } from "./flowchart";
 import { Eras } from "./eras";
 import { Carousel, carouselPlan, type CarouselProps } from "./carousel";
-import { MAX_PICTURES, Pictures } from "./pictures";
+import { MAX_GRID, Pictures } from "./pictures";
 import { Rebuilt } from "./rebuilt";
 import { Custom } from "./custom";
 import { GRAPHIC_KINDS, type GraphicType, isOverlay } from "./graphicTypes.mjs";
@@ -568,7 +568,7 @@ export const PAGE_RULES: Record<GraphicType, PageRules> = {
   pictures: page({
     name: (p) => said2(p.title) || firstSaid(p.captions) || "pictures",
     drop: "Drop images, or a .pptx, Keynote or PDF",
-    pictures: { list: "pictures", crops: "crops", noun: "image", max: MAX_PICTURES },
+    pictures: { list: "pictures", crops: "crops", noun: "image", max: MAX_GRID },
     empty: NO_PICTURE,
     background: overFootage,
   }),

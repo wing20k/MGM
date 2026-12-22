@@ -3,7 +3,8 @@
 // other endings ("conduct", "conducting"), and each match comes after the one before.
 
 export type SaidWord = { at: number; text: string; end?: number }; // seconds from where it was read from; `end` when the word ends
-export type SaidMatch = { at: number; phrase: string } | null;
+/** `end`: when its last word has been said, if it was read out (or its words were chosen). */
+export type SaidMatch = { at: number; phrase: string; end?: number } | null;
 
 const STOP = new Set(
   "a an and are as at be but by can do for from has have how i if in into is it its of on or our so that the their them then there these they this to us was we what when where which who why will with you your".split(" "),
@@ -12,6 +13,8 @@ const STOP = new Set(
 /** A text's words, lower case, without punctuation (apostrophes kept inside words). */
 export const wordsOf = (text: string) =>
   text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "") // "Cézanne" is "cezanne", not two words
     .toLowerCase()
     .replace(/[‘’]/g, "'")
     .split(/[^a-z0-9']+/)
@@ -26,7 +29,8 @@ const same = (a: string, b: string) => a === b || (a.length >= 5 && b.length >= 
  * unless another of its words is said within `shared` (6) words: the speaker may still be on the one before;
  * `before` is what comes before the first (the slide that's there from the start). The defaults suit a bullet; a slide is looser (`SLIDE_MATCH`). */
 /** A thing to find, matched its own way (a slide among lines on slides). */
-export type SaidLabel = { text: string; how?: MatchHow };
+/** `pin`: the words chosen for it by hand, first and last (indices). */
+export type SaidLabel = { text: string; how?: MatchHow; pin?: [number, number] };
 export type MatchHow = { keys?: number; share?: number; reach?: number; slack?: number; shared?: number; before?: string };
 
 /**
@@ -39,25 +43,105 @@ const termOf = (label: string) => {
   return keys.length && keys.length <= 4 ? keys : null;
 };
 
+const endOf = (w: SaidWord) => w.end ?? w.at + 0.3;
+const phraseOf = (words: SaidWord[], a: number, b: number) => words.slice(a, Math.min(b + 1, a + 8)).map((w) => w.text.trim()).join(" ");
+const ARTICLES = new Set(["a", "an", "the"]);
+
+/**
+ * A text read out (a quotation, a question on screen; 22 Dec 2026): the first and last of the words said, small words
+ * and all, so it comes in on its first word and can stay until its last. Most of it has to be said, in order and close
+ * together, allowing for words misheard, missed or added; a text of a few words has to be said exactly. Of the places
+ * nearly as good as the best, the earliest. Null when it's only talked about: `matchSaid` then goes by its main words.
+ */
+export const findReading = (text: string, words: SaidWord[], from = 0, to = words.length): [number, number] | null => {
+  const all = wordsOf(text);
+  const short = all.length < 6;
+  const typed = short && ARTICLES.has(all[0]) ? all.slice(1) : all;
+  if (typed.length < 2 || !typed.some((w) => !STOP.has(w))) return null;
+  const spoken = words.slice(from, to).map((w) => wordsOf(w.text)[0] ?? "");
+  if (short) {
+    const p = spoken.findIndex((_, q) => typed.every((w, i) => spoken[q + i] === w));
+    return p < 0 ? null : [from + p, from + p + typed.length - 1];
+  }
+  // The best run of matches ending at each pair of words (a local alignment), and where it began.
+  type Cell = { score: number; n: number; i: number; j: number };
+  const none: Cell = { score: 0, n: 0, i: -1, j: -1 };
+  let above: Cell[] = new Array(spoken.length + 1).fill(none);
+  const ends: (Cell & { lastI: number; lastJ: number })[] = [];
+  typed.forEach((w, i) => {
+    const row: Cell[] = [none];
+    for (let j = 0; j < spoken.length; j++) {
+      const hit = same(w, spoken[j]);
+      const d = above[j];
+      const worth = STOP.has(w) ? 1 : 2;
+      const options: Cell[] = [
+        hit ? { score: d.score + worth, n: d.n + 1, i: d.n ? d.i : i, j: d.n ? d.j : j } : { ...d, score: d.score - 1 },
+        { ...above[j + 1], score: above[j + 1].score - 0.7 },
+        { ...row[j], score: row[j].score - 0.7 },
+      ];
+      const best = options.reduce((x, y) => (y.score > x.score ? y : x));
+      row.push(best.score > 0 ? best : none);
+      if (hit && row[j + 1] === options[0] && best.n >= typed.length * 0.7 && j - best.j < best.n * 1.4) ends.push({ ...best, lastI: i, lastJ: j });
+    }
+    above = row;
+  });
+  if (!ends.length) return null;
+  const top = Math.max(...ends.map((e) => e.score));
+  const good = ends.filter((e) => e.score >= top * 0.85);
+  const first = Math.min(...good.map((e) => e.j));
+  const run = good.filter((e) => e.j < first + typed.length).reduce((x, y) => (y.score > x.score ? y : x));
+  // Its first or last words misheard ("Hofmann" as "Hoffman"): they're still the words either side, in the same sentence.
+  const stops = (k: number) => /[.!?]["”’)]*$/.test(words[from + k].text);
+  let a = run.j;
+  for (let k = run.i; k > 0 && a > 0 && !stops(a - 1); k--) a--;
+  let b = run.lastJ;
+  for (let k = run.lastI; k < typed.length - 1 && b < spoken.length - 1 && !stops(b); k++) b++;
+  return [from + a, from + b];
+};
+
+/** When the last of these lines to be read out has been, going from one to the next with no long gap, or null. */
+export const readUntil = (lines: string[], words: SaidWord[], gap = 15): number | null => {
+  const read = lines.map((l) => findReading(l, words)).filter((r) => !!r).sort((a, b) => a[0] - b[0]);
+  let end: number | null = null;
+  for (const [a, b] of read) {
+    if (words[a].at > (end ?? 0) + gap) break;
+    end = Math.max(end ?? 0, endOf(words[b]));
+  }
+  return end;
+};
+
 /**
  * Where each of `labels` is said in `words` (in time order), or null. A thing's key words are its first six that
  * aren't small words (with none, it isn't matched); a place matches when it starts on one of them and at least
  * half of them (and two, if it has two) are said within a few words of it. Of the places after the previous match, the
  * earliest that's within one word of the best wins. A bullet with a term ("Term – what it means") is looked for by its
- * term first, and by all its words only when the term isn't said.
+ * term first, and by all its words only when the term isn't said. One that's read out starts on its first word
+ * (`findReading`), and one with its words chosen (`pin`) is where they are, the ones before it found before them.
  */
 export const matchSaid = (labels: (string | SaidLabel)[], words: SaidWord[], all: MatchHow = {}): SaidMatch[] => {
   const spoken = words.map((w) => wordsOf(w.text)[0] ?? "");
   let from = 0;
   let before = wordsOf(all.before ?? "").filter((w) => !STOP.has(w));
-  return labels.map((item) => {
+  const pins = labels.map((x) => (typeof x === "string" ? undefined : x.pin));
+  return labels.map((item, index) => {
     const label = typeof item === "string" ? item : item.text;
     const how = typeof item === "string" || !item.how ? all : { ...all, ...item.how };
     // Only small words ("Image 1" has one main word; "the and of" none): nothing to go on.
     const main = wordsOf(label).filter((w) => !STOP.has(w)).slice(0, how.keys ?? 6);
     const last = before;
     before = main;
+    const pin = pins[index];
+    if (pin && words[pin[0]]) {
+      from = pin[1] + 1;
+      return { at: words[pin[0]].at, phrase: phraseOf(words, pin[0], pin[1]), ...(pin[1] > pin[0] ? { end: endOf(words[pin[1]]) } : {}) };
+    }
     if (!main.length) return null;
+    const to = pins.slice(index + 1).find(Boolean)?.[0] ?? spoken.length;
+    const reading = how.keys || termOf(label) ? null : findReading(label, words, from, to);
+    if (reading) {
+      from = reading[1] + 1;
+      return { at: words[reading[0]].at, phrase: phraseOf(words, reading[0], reading[1]), end: endOf(words[reading[1]]) };
+    }
     const find = (keys: string[]) => {
       // Starting on a word the one before has too, another of its own must follow closely.
       const opens = (p: number) => {
@@ -68,12 +152,12 @@ export const matchSaid = (labels: (string | SaidLabel)[], words: SaidWord[], all
       const need = Math.max(Math.min(2, keys.length), Math.ceil(keys.length / (how.share ?? 2)));
       const reach = how.reach ?? keys.length * 3 + 3;
       const places: { p: number; score: number; end: number }[] = [];
-      for (let p = from; p < spoken.length; p++) {
+      for (let p = from; p < to; p++) {
         if (!keys.some((k) => same(k, spoken[p])) || !opens(p)) continue;
         const left = [...keys];
         let score = 0;
         let end = p;
-        for (let q = p; q < Math.min(spoken.length, p + reach) && left.length; q++) {
+        for (let q = p; q < Math.min(to, p + reach) && left.length; q++) {
           const k = left.findIndex((w) => same(w, spoken[q]));
           if (k >= 0) {
             left.splice(k, 1);
@@ -93,7 +177,7 @@ export const matchSaid = (labels: (string | SaidLabel)[], words: SaidWord[], all
     const best = (term && find(term)) || find(main);
     if (!best) return null;
     from = best.p + 1;
-    return { at: words[best.p].at, phrase: words.slice(best.p, Math.min(best.end + 1, best.p + 8)).map((w) => w.text.trim()).join(" ") };
+    return { at: words[best.p].at, phrase: phraseOf(words, best.p, best.end) };
   });
 };
 
@@ -137,6 +221,15 @@ export const sentenceEnd = (words: SaidWord[], from: number, most = 30, pause = 
     if (next && next.at - (words[i].end ?? words[i].at) >= pause) return i;
   }
   return Math.min(words.length, from + most) - 1;
+};
+
+/** Where the sentence being said at `at` seconds starts: the first word of it, or of the next if nothing is. */
+export const sentenceStart = (words: SaidWord[], at: number, most = 40, pause = 0.8) => {
+  const next = words.findIndex((w) => endOf(w) > at + 0.02);
+  if (next < 0) return Math.max(0, words.length - 1);
+  let i = next;
+  while (i > 0 && next - i < most && !/[.!?]["”’)]*$/.test(words[i - 1].text) && words[i].at - endOf(words[i - 1]) < pause) i--;
+  return i;
 };
 
 /** The words from the first at or after `from` seconds to the last that starts before `to`, as indices. */

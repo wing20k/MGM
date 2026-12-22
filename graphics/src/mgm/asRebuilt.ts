@@ -8,7 +8,7 @@ import { type Animation, bgImageUrl, colourById, type CommonProps, hasIn, hasOut
 import { itemAt, type ItemTimes, itemUntil, markedStart } from "./beats";
 import type { Area, LayoutProps } from "./layouts";
 import { ATTR, LINE, markGap, quotePlan, type QuoteProps, quotesInTurn, quotesLayout, quotesOf } from "./quote";
-import { MAX_PICTURES, picturesLayout, picturesPlan, type PicturesProps } from "./pictures";
+import { maxPictures, picturesLayout, picturesPlan, type PicturesProps } from "./pictures";
 import { MOVES, type Piece, type RebuiltProps, type Side, type Step } from "./rebuilt";
 import { DEFAULT_ITEM_MOVES, type ItemMoves, itemOutTimes, takesEdge, takesSide } from "./itemMoves";
 import { bulletIndent, bulletMark, type FullSlideProps, type LowerThirdProps, lowerThirdSizes, popupBoxPlan, type PopupBoxProps, type SidePanelProps, remadeAt, remadeLine, remadePics, remadePlaces, remadeTimes, sidePanelImageTimes, sidePanelPlaces, sidePanelTimes, slideCaption, slidePlan } from "./templates";
@@ -483,7 +483,7 @@ export const picturesAsRebuilt = (p: PicturesProps, natural: Size[]): Partial<Re
   const b = builder();
   const f = frameOf(b, { ...p, layout: "full" });
   const { x: ax, y: ay, w: aw, h: ah } = f.area;
-  const images = (p.pictures ?? []).slice(0, MAX_PICTURES);
+  const images = (p.pictures ?? []).slice(0, maxPictures(p));
   const l = picturesLayout(p, natural, { width: aw, height: ah, u: 1 });
   const plan = picturesPlan(p);
   const reveal = p.reveal ?? "fade";
@@ -492,19 +492,17 @@ export const picturesAsRebuilt = (p: PicturesProps, natural: Size[]): Partial<Re
     const id = b.piece("title", { kind: "text", text: l.titleLines.join("\n"), bold: true, paraGap: 0, lineHeight: 1.15, textSize: wordsAt(l.titleSize, p.textScale) }, { x: ax, y: ay, w: aw, h: room(l.titleLines.length * l.titleSize * 1.15, l.titleSize) });
     fadesIn(b, [id], titleAt, 0.6, p.itemTimes, "title");
   }
-  const stageH = ah - l.titleH;
-  const rowW = l.boxes.reduce((a, q) => a + q.w, 0) + l.gap * Math.max(0, l.boxes.length - 1);
   images.forEach((src, i) => {
     if (isMapSrc(src)) return;
     const at = itemAt(p.itemTimes, `pic:${i}`, plan.at[i]);
     const look = lookAt(p.looks, i, src);
     const s = lookSize(look);
-    const x = ax + (aw - rowW) / 2 + l.boxes.slice(0, i).reduce((a, q) => a + q.w + l.gap, 0);
-    const y = ay + l.titleH + (stageH - l.boxH - l.captionH) / 2;
+    const x = ax + l.spots[i].x;
+    const y = ay + l.spots[i].y;
     const bw = l.boxes[i].w;
     // Smaller than its space, a picture sits on its caption (or in the middle, with none).
     const pic = { x: x + (bw - bw * s) / 2, y: y + (l.captionH > 0 ? l.boxH - l.boxH * s : (l.boxH - l.boxH * s) / 2), w: bw * s, h: l.boxH * s };
-    const id = b.piece(`picture-${i + 1}`, { kind: "picture", src, crop: p.crops?.[i] ?? null, ...pictureLook(look) }, pic);
+    const id = b.piece(`picture-${i + 1}`, { kind: "picture", src, crop: l.crops[i], ...pictureLook(look) }, pic);
     if (reveal === "move") {
       b.step(id, moveIn(p.itemMoves, at));
     } else if (reveal === "cut") b.step(id, { move: "appear", at });

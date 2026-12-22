@@ -75,6 +75,13 @@ export const FIXTURES = [
   { name: "times-chart-bars", type: "chart", props: { grow: "oneByOne", charts: [{ chartType: "bar", dataText: "A, 3\nB, 5\nC, 2\nD, 4" }], revealTimes: [1, 2.5] } },
   { name: "times-chart-whole", type: "chart", props: { charts: [{ chartType: "line", dataText: "2019, 3\n2020, 5\n2021, 4" }], revealTimes: [2.4] } },
   { name: "times-quote", type: "quote", props: { quote: "A short quote goes here, in the speaker's own words.", attribution: "Name", revealTimes: [2.2] } },
+  // A long statement typed on one line wraps to a readable size, in every style (22 Dec 2026).
+  ...["corners", "box", "side", "split", "underline", "block", "plain", "focus", "typewriter", "stack"].map((style) => ({
+    name: `text-long-${style}`,
+    type: "framed",
+    props: { text: 'What does it mean for a river to "remember its course"? What kinds of change can water make which ordinary weather (or even a great storm) often fails to leave?', style, backdrop: "brand", durationInSeconds: 14 },
+  })),
+  { name: "text-long-footage", type: "framed", props: { text: "A river takes the easiest way down, and over a very long time it makes that way *easier still* for all the water that follows", style: "side", place: "lowerLeft" } },
   { name: "times-text", type: "framed", props: { text: "Every great story starts with a question", revealTimes: [1.8] } },
   { name: "times-kinetic", type: "kinetic", props: { text: "Every great story\nstarts with a *question*", revealTimes: [1.6] } },
   { name: "popupBox-lines-move", type: "popupBox", props: { heading: "Three things", text: "Plan the shoot\nFilm the talk\nEdit and share", stagger: 0.6, lineReveal: "move", lineMoves: { in: "grow-in", from: "left" } } },
@@ -643,6 +650,10 @@ export const FIXTURES = [
     },
   },
   { name: "pictures-three", type: "pictures", props: { title: "Side by side", pictures: [P("landscape"), P("portrait"), P("square")], captions: ["One", "Two", "Three"], comeIn: "turn", reveal: "up" } },
+  { name: "pictures-four", type: "pictures", props: { title: "Four", pictures: [P("landscape"), P("portrait"), P("square"), P("landscape")], captions: ["One", "Two", "Three", "Four"] } },
+  { name: "pictures-grid-4", type: "pictures", props: { title: "Two by two", arrange: "grid", pictures: [P("landscape"), P("landscape"), P("landscape"), P("landscape")], captions: ["One", "Two", "Three", "Four"] } },
+  { name: "pictures-grid-5", type: "pictures", props: { arrange: "grid", pictures: [P("landscape"), P("portrait"), P("square"), P("landscape"), P("portrait")], comeIn: "turn", between: 0.3, reveal: "move" } },
+  { name: "pictures-grid-9-fill", type: "pictures", props: { title: "Three by three", arrange: "grid", gridFit: "fill", pictures: Array.from({ length: 9 }, (_, i) => P(["landscape", "portrait", "square"][i % 3])) } },
   { name: "pictures-map", type: "pictures", props: { pictures: [MAP, P("portrait")] } },
   // Routes on a map zooming from the World to Europe: one sets off during the zoom, so it has to stay on its places.
   {

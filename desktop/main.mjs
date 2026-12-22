@@ -44,6 +44,7 @@ const bundledFfmpeg = path.join(bundledBinDir, "ffmpeg");
 const bundledFfprobe = path.join(bundledBinDir, "ffprobe");
 if (!process.env.MGM_FFMPEG && fs.existsSync(bundledFfmpeg)) process.env.MGM_FFMPEG = bundledFfmpeg;
 if (!process.env.MGM_FFPROBE && fs.existsSync(bundledFfprobe)) process.env.MGM_FFPROBE = bundledFfprobe;
+if (!process.env.MGM_TRANSCRIBE) process.env.MGM_TRANSCRIBE = path.join(bundledBinDir, "transcribe");
 
 let mainWindow = null;
 let serverOrigin = null;

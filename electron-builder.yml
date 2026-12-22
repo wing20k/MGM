@@ -46,3 +46,4 @@ extraResources:
     filter:
       - ffmpeg
       - ffprobe
+      - transcribe

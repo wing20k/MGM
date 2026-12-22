@@ -29,6 +29,7 @@ import {
 } from "./deck";
 import { ChartPicker, DeckPicker, PicturePicker, RecentDecks, SlidePicker, type Suggest, TablePicker } from "./DeckPickers";
 import { withPicturesAdded } from "./pictureLists";
+import { withoutTimesOf } from "./identity";
 
 const tooManyPictures = (room: number) =>
   room > 0 ? `Pictures takes up to ${MAX_PICTURES}, so only the first ${room} of those went in.` : `Pictures already has ${MAX_PICTURES}. Remove one to add another.`;
@@ -56,7 +57,8 @@ export const useDeckImports = ({
   setPropsByType: Setter<Record<GraphicType, Props>>;
   setError: (e: string) => void;
   setTemplateNote: (n: string) => void;
-  // Makes that type's graphic a new one, if it's been exported: called before new content takes the old one's place.
+  // Puts that type's timings back to default, and makes it a new graphic if it's been exported: called before new content
+  // takes the old one's place.
   startNew: (t: GraphicType) => void;
 }) => {
   // Pictures go on the end of what's there, which is still the same graphic; into an emptied one, they're a new one.
@@ -66,8 +68,9 @@ export const useDeckImports = ({
   const latest = useRef(propsByType);
   latest.current = propsByType;
   // A chart or table is a new graphic when it's the only one; one of several is a change to the same graphic.
-  const startIfOnlyChart = () => {
-    if (chartSpecs(latest.current.chart as ChartProps).length < 2) startNew("chart");
+  const startChart = (n: number) => {
+    if (chartSpecs(latest.current.chart as ChartProps).length < 2) return startNew("chart");
+    setPropsByType((all) => ({ ...all, chart: { ...all.chart, itemTimes: withoutTimesOf(all.chart.itemTimes, `chart:${n}`) } }));
   };
   const [slides, setSlides] = useState<Slide[] | null>(null);
   // The last .pptx dropped or imported, read for suggestions (shown in its pickers).
@@ -122,8 +125,8 @@ export const useDeckImports = ({
   };
 
   const setChart = (i: number, patch: Partial<ChartSpec>) => {
-    const specs = chartSpecs(props as ChartProps);
-    set({ charts: specs.map((c, k) => (k === i ? { ...c, ...patch } : c)) });
+    // From the chart as it is by then: loading one may have just reset its timings.
+    setPropsByType((all) => ({ ...all, [type]: { ...all[type], charts: chartSpecs(all[type] as ChartProps).map((c, k) => (k === i ? { ...c, ...patch } : c)) } }));
   };
 
   // Real charts in a .pptx, to bring their numbers into one of the charts.
@@ -154,8 +157,8 @@ export const useDeckImports = ({
   };
 
   const pickChart = (c: DeckChart) => {
-    startIfOnlyChart();
-    set(chartFromDeck(props as ChartProps, chartTarget, c));
+    startChart(chartTarget);
+    setPropsByType((all) => ({ ...all, chart: { ...all.chart, ...chartFromDeck(all.chart as ChartProps, chartTarget, c) } }));
     setDeckCharts(null);
   };
 
@@ -166,7 +169,7 @@ export const useDeckImports = ({
     if (isDeck(file)) return importDeck(file);
     try {
       const r = await upload(file);
-      startIfOnlyChart();
+      startChart(chart);
       setChart(chart, { image: r.url, chartType: "picture", crop: null, focus: null });
       if (r.animated) setTemplateNote(animatedNote([file.name]));
     } catch (e) {
@@ -579,7 +582,7 @@ export const useDeckImports = ({
     }
     if (sg.kind === "chart") {
       const c = suggestions.charts[sg.chart];
-      startIfOnlyChart();
+      startChart(0);
       setPropsByType((all) => ({ ...all, chart: { ...all.chart, ...chartFromDeck(all.chart as ChartProps, 0, c) } }));
       setType("chart");
       return closeAll();
@@ -642,7 +645,7 @@ export const useDeckImports = ({
           suggest={suggest}
           onChange={setDeck}
           onChartPage={(url) => {
-            startIfOnlyChart();
+            startChart(chartTarget);
             setChart(chartTarget, { image: url, chartType: "picture", crop: null, focus: null });
             setDeck(null);
           }}
@@ -670,6 +673,7 @@ export const useDeckImports = ({
           suggest={suggest}
           onPick={(t) => {
             if (!props.more?.length) startNew("table");
+            else set({ itemTimes: withoutTimesOf(props.itemTimes, `table:${tableTarget}`) });
             if (tableTarget === 0) set({ title: t.title, dataText: tableText(t.rows) });
             else set({ more: (props.more ?? []).map((m: Props, i: number) => (i === tableTarget - 1 ? { ...m, heading: m.heading || t.title, dataText: tableText(t.rows) } : m)) });
             setDeckTables(null);

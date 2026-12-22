@@ -9,7 +9,6 @@ import { api, newId, type Props, storage, useFeatures } from "./api";
 import { momentsOf, playhead, previewBeats } from "./Beats";
 import { timecodeAfter } from "../src/mgm/timecode.mjs";
 import { TimelineCheck } from "./TimelineCheck";
-import { Segmented } from "./controls";
 import { exportedAs } from "./identity";
 import { fpsForSequence, OUT_OF_DATE, premiereSpot, sizeForSequence, usePremiere } from "./premiere";
 import { FRAME_RATES, rateLabel } from "./frameRates";
@@ -77,6 +76,8 @@ const RESOLVE_KEY = "mgm-add-to-resolve";
 // The same for Premiere's.
 const PREMIERE_KEY = "mgm-add-to-premiere";
 const PREMIERE_PLACE_KEY = "mgm-premiere-timeline";
+// "Close after exporting", in the Export window.
+const CLOSE_KEY = "mgm-export-close";
 const TIMELINE_KEY = "mgm-on-timeline";
 // "Replace earlier versions": on unless it's been unticked.
 const REPLACE_KEY = "mgm-replace-earlier";
@@ -257,15 +258,12 @@ export const useExportSettings = ({
     if (r.folder) setFolder(r.folder);
   };
 
-  // Once exported, a graphic can be exported again as a new version of itself or as a graphic of its own. The Export view
-  // has a choice, which starts as a fix for one that was opened and a new graphic otherwise; the bar has a button for each.
+  // Once exported, a graphic can be exported again as a new version of itself or as a graphic of its own: a button for each.
   const again = !!props.graphicId;
   const lastExport = again ? items.find((i) => i.props?.graphicId === props.graphicId) : undefined;
-  const [newChoice, setNewChoice] = useState<{ id: string; asNew: boolean } | null>(null);
-  const asNewByDefault = newChoice && newChoice.id === props.graphicId ? newChoice.asNew : !opened;
 
   /** Queues the export; true when it went into the queue. `asNew`: as a graphic of its own (when it's been exported). */
-  const exportIt = async (asNew = asNewByDefault) => {
+  const exportIt = async (asNew: boolean) => {
     setError("");
     setBusy(true);
     try {
@@ -369,8 +367,6 @@ export const useExportSettings = ({
     exportIt,
     again,
     lastName: lastExport?.name ?? name,
-    asNew: asNewByDefault,
-    setAsNew: (asNew: boolean) => setNewChoice({ id: props.graphicId, asNew }),
     replaces: addToResolve && wantReplace,
     opened,
     saveStill,
@@ -446,6 +442,29 @@ const REPLACE_TIP = (x: ExportSettings) =>
   x.replaces ? "Exports a new version, which takes the last one's place in Resolve. The old file stays." : "Exports a new version of this graphic. The old file stays.";
 const AS_NEW_TIP = "Exports it as a graphic of its own: nothing is replaced, and it goes at the playhead unless you've timed it again.";
 
+/** Export, or once it's been exported a button for each way to export it again. The likelier one is highlighted. */
+const ExportButtons: React.FC<{ x: ExportSettings; onDone?: () => void }> = ({ x, onDone }) => {
+  const go = async (asNew: boolean) => {
+    if (await x.exportIt(asNew)) onDone?.();
+  };
+  if (!x.again)
+    return (
+      <button className="primary" disabled={!x.canExport} title={x.blocked || undefined} onClick={() => void go(false)}>
+        {x.busy ? "Queuing…" : "Export"}
+      </button>
+    );
+  return (
+    <div className="export-buttons">
+      <button className={x.opened ? "primary" : ""} disabled={!x.canExport} title={x.blocked || REPLACE_TIP(x)} onClick={() => void go(false)}>
+        {againLabel(x)}
+      </button>
+      <button className={x.opened ? "" : "primary"} disabled={!x.canExport} title={x.blocked || AS_NEW_TIP} onClick={() => void go(true)}>
+        {x.busy ? "Queuing…" : "Export as new"}
+      </button>
+    </div>
+  );
+};
+
 /**
  * The quick export under the preview (20 Dec 2026): the name, a line saying where it goes and how, Save still and
  * Export, with the last settings. Everything else is in the Export view.
@@ -475,20 +494,7 @@ export const QuickExport: React.FC<{
         </button>
         <button onClick={onSettings}>Export settings…</button>
         <StillButton x={x} />
-        {x.again ? (
-          <>
-            <button className={x.opened ? "primary" : ""} disabled={!x.canExport} title={x.blocked || REPLACE_TIP(x)} onClick={() => void x.exportIt(false)}>
-              {againLabel(x)}
-            </button>
-            <button className={x.opened ? "" : "primary"} disabled={!x.canExport} title={x.blocked || AS_NEW_TIP} onClick={() => void x.exportIt(true)}>
-              {x.busy ? "Queuing…" : "Export as new"}
-            </button>
-          </>
-        ) : (
-          <button className="primary" disabled={!x.canExport} title={x.blocked || undefined} onClick={() => void x.exportIt()}>
-            {x.busy ? "Queuing…" : "Export"}
-          </button>
-        )}
+        <ExportButtons x={x} />
       </div>
       <div className="export-notes">
         {x.format === "mp4" && x.overlay && <span className="hint warn">MP4 has no transparency: choose ProRes in Export settings to keep it see-through over footage.</span>}
@@ -595,9 +601,7 @@ export const ExportView: React.FC<{
   const where = [x.addToResolve ? (x.onTimeline ? "Resolve's timeline" : "Resolve's media pool") : "", x.addToPremiere ? (x.wantPremierePlace ? "Premiere's sequence" : "Premiere") : ""]
     .filter(Boolean)
     .join(" and ");
-  const exportAndClose = async () => {
-    if (await x.exportIt()) onClose();
-  };
+  const [closeAfter, setCloseAfter] = useState(() => storage.get(CLOSE_KEY) === "1");
   return (
     <div className="modal" onClick={onClose}>
       <div className="modal-body export-view" role="dialog" aria-label="Export" onClick={(e) => e.stopPropagation()}>
@@ -753,18 +757,12 @@ export const ExportView: React.FC<{
             <StillNote still={x.still} />
             {x.error && <span className="error">{x.error}</span>}
           </div>
-          {x.again && (
-            <Segmented
-              value={x.asNew ? "new" : "again"}
-              options={[["again", againLabel(x)], ["new", "As new"]]}
-              onChange={(v) => x.setAsNew(v === "new")}
-            />
-          )}
+          <label className="check">
+            <input type="checkbox" checked={closeAfter} onChange={(e) => (setCloseAfter(e.target.checked), storage.set(CLOSE_KEY, e.target.checked ? "1" : null))} />
+            Close after exporting
+          </label>
           <StillButton x={x} />
-          <button disabled={!x.canExport} onClick={() => void exportAndClose()}>Export and close</button>
-          <button className="primary" disabled={!x.canExport} title={x.blocked || undefined} onClick={() => void x.exportIt()}>
-            {x.busy ? "Queuing…" : "Export"}
-          </button>
+          <ExportButtons x={x} onDone={closeAfter ? onClose : undefined} />
         </footer>
       </div>
     </div>

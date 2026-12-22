@@ -3,12 +3,14 @@
 ## 4.5.0
 
 ### Added
-- **Export as new** and **Replace “name”**: once a graphic has been exported, the Export bar has a button for each, so it's plain whether the next export replaces the last one in Resolve or is a graphic of its own
+- **Export as new** and **Replace “name”**: once a graphic has been exported, the Export bar and the Export window have a button for each, so it's plain whether the next export replaces the last one in Resolve or is a graphic of its own
 - **Time from what's said…** has its own button beside **Timings from Resolve…**. It needs no markers, and offers to have Resolve transcribe the clip if it hasn't been
 
 ### Changed
 - **The last marker is where the graphic ends**, with its out animation finished by then. Before, the out animation started there and the graphic ran on past the marker. The dialog says if the marker is too soon after the last thing to come in. Graphics already timed keep their lengths
 - **Loading a new slide starts a new graphic.** After an export, another slide's words, a chart, a table or a slide to rebuild no longer replaces the last graphic on the timeline or goes to its place. **Replace “name” instead** goes back
+- The Export window's **Export and close** is now a tick box, **Close after exporting**, which it remembers
+- **A newly loaded slide starts with default timings** and length, rather than keeping the last one's. The look, and the gap between bullets, stay
 - **What's said finds bullets better**: one written "Term – what it means" is found where the term is said
 - **Exports are faster**: frames where nothing has changed aren't captured again. Custom graphics are still captured frame by frame
 

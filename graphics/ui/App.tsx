@@ -38,7 +38,7 @@ import { useDraft } from "./useDraft";
 import { useUndo } from "./useUndo";
 import { useWindowDrop } from "./useWindowDrop";
 import { useDeckImports } from "./useDeckImports";
-import { asLastGraphic, asNewGraphic, type LastGraphic } from "./identity";
+import { asLastGraphic, type LastGraphic, readyForNew } from "./identity";
 import { EditInRebuilder } from "./EditInRebuilder";
 
 // The colour the graphics follow (27 Nov 2026): the last one picked, remembered on this Mac; Dark Green before any
@@ -349,16 +349,17 @@ export const App: React.FC = () => {
     setOrigins((o) => ({ ...o, [type]: {} }));
     setTemplateNote("");
   };
-  // A new slide, chart or table loaded over one that's been exported is a new graphic (22 Dec 2026): its exports don't
+  // A new slide, chart or table loaded over another starts with default timings, not the last one's. Over one that's been
+  // exported it's a new graphic too (22 Dec 2026): its exports don't
   // replace the last one's or go to its place, and it's named afresh. Replace it instead (by Export) goes back.
   // Called before the new content goes in; what's loaded after a wait is checked against the graphic as it is then.
   const now = useRef({ propsByType, names });
   now.current = { propsByType, names };
   const startNew = (t: GraphicType) => {
     const was = now.current.propsByType[t];
-    if (!was.graphicId) return;
     const wasName = now.current.names[t] ?? suggestedName(t, was);
-    setPropsByType((all) => ({ ...all, [t]: asNewGraphic(all[t], wasName) }));
+    setPropsByType((all) => ({ ...all, [t]: readyForNew(t, all[t], wasName) }));
+    if (!was.graphicId) return;
     setNames((n) => Object.fromEntries(Object.entries(n).filter(([k]) => k !== t)));
     setOrigins((o) => ({ ...o, [t]: {} }));
     setTemplateNote(`A new graphic: “${wasName}” stays as it was exported.`);

@@ -473,7 +473,10 @@ main > .beats-wrap .tl-rows { height: clamp(110px, 16vh, 168px); max-height: cla
 .export-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .export-fields .ef-name { flex: 0 1 140px; width: auto; min-width: 100px; }
 .export-fields > button { flex: none; white-space: nowrap; }
-.export-fields .primary { width: 110px; margin: 0; padding: 8px 10px; }
+/* The two ways to export again stay side by side, at the right, when they need a line of their own. */
+.export-buttons { flex: none; display: flex; gap: 8px; margin-left: auto; }
+.export-buttons button { white-space: nowrap; }
+.export-fields .primary { width: auto; min-width: 110px; margin: 0; padding: 8px 10px; }
 /* The summary is a button (it opens the settings) that reads as a line of text. */
 .export-fields .export-summary { flex: 1 1 0; min-width: 120px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; padding: 4px 6px; background: none; border: 1px solid transparent; box-shadow: none; text-align: left; font-size: 12.5px; font-weight: 400; color: var(--muted); white-space: normal; }
 .export-fields .export-summary:hover { background: var(--panel-2); border-color: var(--line); }
@@ -522,8 +525,9 @@ main > .beats-wrap .tl-rows { height: clamp(110px, 16vh, 168px); max-height: cla
 .ev-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
 .ev-foot-notes { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ev-foot-notes .hint, .ev-foot-notes .error { margin: 0; }
-.ev-foot > button { flex: none; }
-.ev-foot .primary { width: 120px; margin: 0; padding: 8px 10px; }
+.ev-foot > button { flex: none; white-space: nowrap; }
+.ev-foot .check { margin: 0; white-space: nowrap; }
+.ev-foot .primary { width: auto; min-width: 120px; margin: 0; padding: 8px 10px; }
 .exports-list .list-head { align-items: center; margin-bottom: 4px; }
 @media (max-width: 1100px) {
   .ev-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); overflow-y: auto; }

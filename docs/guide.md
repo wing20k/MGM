@@ -305,7 +305,7 @@ goes there too; an amber **Markers, this export only** when Markers on the clip 
 still** and **Export**, which exports with the settings as they are. **Export settings…**, the line itself or
 **Exports** in the heading opens the **Export** window: a still of the graphic fully in, the output settings (name,
 folder, format, size, frame rate, and the file name it will have), Resolve and Premiere with each option written out,
-and the exports list. **Export and close** exports and closes it; **Esc** closes it. The Exports button shows progress
+and the exports list. Tick **Close after exporting** to have it close once an export is queued; **Esc** closes it. The Exports button shows progress
 while something's exporting. **Large preview** hides the form and the row of
 graphics. Behind a graphic over footage, the preview shows a **Checkerboard**, **Black** or a **Video frame** (a still from your footage), and **Safe areas** shows the action and title safe lines. **Keys**, as in Resolve: **Space** plays or pauses the preview, **←** and **→** step a frame
 (with **Shift**, a second); not while you're typing in a box. The app's window opens the size of a 1080p screen, or the whole screen if
@@ -616,7 +616,7 @@ past the start of the next clip on its track (the Exports list warns if one had 
 short); one you'd trimmed keeps its trim, unless the new version ends sooner. The old file
 stays on disk: nothing is deleted. Untick it to add a new version beside the old one instead.
 
-**A new graphic, or a new version?** The first export of a graphic is just **Export**. After that the Export bar has two
+**A new graphic, or a new version?** The first export of a graphic is just **Export**. After that there are two
 buttons:
 
 - **Replace “name”** exports a new version of the same graphic, which takes the last one's place in Resolve. (With
@@ -625,11 +625,12 @@ buttons:
   timed it again since the last export.
 
 The highlighted one is the likelier: **Export as new** as you work, **Replace** for a graphic you've opened from Resolve,
-the Exports list or Team graphics. In the Export window it's a choice beside the buttons.
+the Exports list or Team graphics. The Export window has the same two buttons.
 
 Loading another slide's words, a chart, a table or a slide to rebuild over a graphic you've exported starts a new graphic
 by itself, with a new name, and so does adding pictures once the old ones are removed. If you meant to correct the last
-one, click **Replace “name” instead** under the bar, or Undo. Adding to what's there (another slide, one more
+one, click **Replace “name” instead** under the bar (its timings come back too), or Undo. Whether or not the last one was
+exported, what you load starts with the default timings and length; the look, and the gap between bullets, stay. Adding to what's there (another slide, one more
 picture, a second chart) is still the same graphic.
 
 **Markers on the clip** (beside them; off to start with, and off again after each export): puts a Lavender marker on

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { PieceCaptions } from "./CaptionField";
 import {
   canGoByLine,
   LINE_GAP,
@@ -367,6 +368,7 @@ export const RebuiltForm: React.FC<FormProps & { onDeck: (f: File) => void; onEr
                 ))}
               </details>
             )}
+            <PieceCaptions props={props} set={set} />
             <div className="slot-buttons">
               <FileButton small label={pieces.length ? "Rebuild another slide…" : "Choose a deck…"} accept=".pptx" onFile={onDeck} />
               <button onClick={() => setLayout(true)}>{pieces.length ? "Edit layout…" : "Start with pictures…"}</button>

@@ -14,8 +14,11 @@ import { fillTimes, findReading, matchSaid, matchWords, readUntil, type SaidWord
 export type ScriptOption = { key: string; label: string } & (
   | { kind: "patch"; type: GraphicType; patch: Props }
   | { kind: "chart"; chart: DeckChart }
-  | { kind: "rebuild" | "slide"; slide: number }
-  | { kind: "pictures"; as: "fullSlide" | "pictures" | "carousel"; slide: number; grid?: boolean }
+  | { kind: "rebuild"; slide: number }
+  | { kind: "slide"; slide: number; alt?: string; notes?: string } // with what the deck says about its picture
+  | { kind: "pictures"; as: "fullSlide" | "pictures" | "carousel"; slide: number; grid?: boolean; slides?: number[] } // `slides`: of several, made one graphic
+  | { kind: "slides"; slide: number; slides: number[]; about: { slide: number; alt?: string; notes?: string }[] }
+  | { kind: "beside"; slide: number; words: string; source?: string }
 );
 export type DeckRead = { slides: DeckInfo[]; charts: DeckChart[] };
 
@@ -31,8 +34,8 @@ const statement = (words: string) => {
   return { ...patch, ...(patch.more?.length ? { style: "plain", arrange: "stacked" } : { style: "words", arrange: undefined }), backdrop: "brand", mark: "highlight" };
 };
 
-/** What a cue could be made as. None: it's for the editor (a note, a picture to find) or its slide isn't there. */
-export const optionsFor = (cue: Cue, deck: DeckRead | null): ScriptOption[] => {
+/** What a cue could be made as. `near`: the slides asked for either side of it, whose picture its words could go beside. None: it's for the editor (a note, a picture to find) or its slide isn't there. */
+export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = []): ScriptOption[] => {
   const out: ScriptOption[] = [];
   const add = (label: string, type: GraphicType, patch: Props) => out.push({ key: `${type}`, label, kind: "patch", type, patch });
   const list = () => cue.items && cue.items.length > 1 && add(`Side panel: the script's ${cue.items.length} lines`, "sidePanel", { heading: "", bullets: cue.items });
@@ -46,6 +49,15 @@ export const optionsFor = (cue: Cue, deck: DeckRead | null): ScriptOption[] => {
       if (!cue.items?.length || cue.items.length < 2) add("Side panel", "sidePanel", { heading: "", bullets: cue.words.split("\n") });
       add("Pop-up box", "popupBox", { text: cue.words.replace(/\n/g, " ") });
     }
+    const words = cue.words ?? cue.items?.join("\n");
+    const beside = [...new Set([...(cue.beside ? [cue.beside] : []), ...near])].flatMap((n): ScriptOption[] => {
+      const pics = deck?.slides.find((s) => s.n === n)?.realPictures ?? 0;
+      return words && pics ? [{ key: `beside:${n}`, label: `Beside slide ${n}'s ${pics > 1 ? "biggest " : ""}picture`, kind: "beside", slide: n, words, ...(cue.source ? { source: cue.source } : {}) }] : [];
+    });
+    // First, if the script asks for it.
+    const asked = beside.filter((o) => o.key === `beside:${cue.beside}`);
+    out.unshift(...asked);
+    out.push(...beside.filter((o) => !asked.includes(o)));
     return out;
   }
   const info = cue.kind === "slide" ? deck?.slides.find((s) => s.n === cue.slide) : undefined;
@@ -53,7 +65,7 @@ export const optionsFor = (cue: Cue, deck: DeckRead | null): ScriptOption[] => {
   const charts = deck!.charts.map((c, index) => ({ c, index })).filter((x) => x.c.slide === info.n);
   const full: ScriptOption[] = [
     { key: "rebuilt", label: "Full screen: Slide Rebuilder", kind: "rebuild", slide: info.n },
-    { key: "fullSlide", label: "Full screen: the slide's picture", kind: "slide", slide: info.n },
+    { key: "fullSlide", label: "Full screen: the slide's picture", kind: "slide", slide: info.n, ...(info.alts?.length === 1 ? { alt: info.alts[0] } : {}), notes: info.notes },
   ];
   // Its pictures without the slide round them, laid out another way.
   const n = info.realPictures ?? 0;
@@ -93,6 +105,37 @@ export const optionsFor = (cue: Cue, deck: DeckRead | null): ScriptOption[] => {
   return first ? [first, ...full, ...out.filter((o) => o !== first)] : [...full, ...out];
 };
 
+/** What several slides can be as one graphic: their pictures, or the whole slides one after another. */
+export const joinedOptions = (slides: number[], deck: DeckRead | null): ScriptOption[] => {
+  const infos = slides.flatMap((n) => deck?.slides.find((s) => s.n === n) ?? []);
+  if (!infos.length || infos.length < slides.length) return [];
+  const list = slides.join("-");
+  const n = infos.reduce((t, s) => t + (s.realPictures ?? 0), 0);
+  const pics = (as: "fullSlide" | "pictures" | "carousel", label: string, grid = false): ScriptOption => ({ key: `joined:${grid ? "grid" : as}:${list}`, label, kind: "pictures", as, slide: slides[0], slides, ...(grid ? { grid } : {}) });
+  const whole: ScriptOption = {
+    key: `joined:slides:${list}`,
+    label: `The ${slides.length} slides, one after another`,
+    kind: "slides",
+    slide: slides[0],
+    slides,
+    about: infos.map((s) => ({ slide: s.n, ...(s.alts?.length === 1 ? { alt: s.alts[0] } : {}), notes: s.notes })),
+  };
+  if (n < 2) return [whole];
+  const made = [
+    pics("fullSlide", `Their ${n} pictures: one at a time`),
+    pics("pictures", n > MAX_PICTURES ? `Their first ${MAX_PICTURES} pictures: side by side` : `Their ${n} pictures: side by side`),
+    ...(n > 2 ? [pics("pictures", n > MAX_GRID ? `Their first ${MAX_GRID} pictures: grid` : `Their ${n} pictures: grid`, true)] : []),
+    pics("carousel", `Their ${n} pictures: carousel`),
+  ];
+  // Pictures first, if every slide has one: otherwise some would be missing.
+  return infos.every((s) => s.realPictures) ? [...made, whole] : [whole, ...made];
+};
+/** The same kind of graphic for other slides, when one's added to them. */
+export const sameJoined = (key: string, options: ScriptOption[]): ScriptOption | undefined => {
+  const kind = key.match(/^joined:(\w+):/)?.[1];
+  return options.find((o) => o.key.startsWith(`joined:${kind}:`)) ?? options[0];
+};
+
 /** Steps that bring a slide's lists in a line at a time, top to bottom, for a slide without animation of its own. */
 export const linesInTurn = (pieces: Piece[]): Step[] => {
   let at = 0.5;
@@ -107,10 +150,37 @@ export const linesInTurn = (pieces: Piece[]): Step[] => {
 };
 
 /** Where a cue's graphic goes: `at` and `until` (when the next comes) and the words, in seconds from the timeline's start. */
-export type When = { timeline: string; fps: number; at: number; until: number | null; words: SaidWord[] };
+export type When = { timeline: string; fps: number; at: number; until: number | null; words: SaidWord[]; each?: { slide: number; at: number }[] }; // `each`: when each of several slides comes
 const OWN_LINES = new Set<GraphicType>(["sidePanel", "popupBox", "table", "chart", "stats", "timeline", "rebuilt"]);
 export const LEAD = 0.5; // comes in this long before its time, for its way in
 const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Several slides' pictures (`from`: the slide each is from), each coming when its slide does. Asked for all together, they share the time as before. */
+export const timedEach = (type: GraphicType, props: Props, when: When, from: number[]): Props => {
+  const timed = timedAt(type, props, when);
+  const start = Math.max(0, when.at - LEAD);
+  const slides = [...new Set(from)];
+  const at = slides.map((n) => when.each?.find((e) => e.slide === n)?.at);
+  if (slides.length < 2 || at.some((t, i) => t === undefined || (i > 0 && t < at[i - 1]! + 1))) return timed;
+  const begins = at.map((t, i) => (i ? Math.max(0, t! - LEAD - start) : 0));
+  const room = when.until === null ? Infinity : when.until - LEAD - start;
+  const last = begins.at(-1)!;
+  // The most the last slide stays, with nothing else coming: longer if it has several pictures to get through.
+  const LAST = Math.max(8, 4 * from.filter((n) => n === slides.at(-1)).length);
+  const end = Math.max(last + 2, Math.min(room, last + LAST));
+  // A slide with several pictures shares its time between them.
+  const starts = from.map((n, i) => {
+    const k = slides.indexOf(n);
+    const of = from.filter((x) => x === n).length;
+    return begins[k] + (((begins[k + 1] ?? end) - begins[k]) * (i - from.indexOf(n))) / of;
+  });
+  const lasts = starts.map((s, i) => (starts[i + 1] ?? end) - s);
+  if (type === "fullSlide") return { ...timed, slideTimes: lasts.map((t) => r2(Math.max(0.5, t))) };
+  if (type === "carousel") return { ...timed, imageTimes: lasts.map((t, i) => r2(Math.max(0.5, i < lasts.length - 1 ? t - (props.turn ?? 0.8) : t))) };
+  if (type !== "pictures") return timed;
+  const own = Object.fromEntries(starts.slice(1).map((s, i) => [`pic:${i + 1}`, { at: r2(s) }]));
+  return { ...timed, itemTimes: { ...props.itemTimes, ...own }, durationInSeconds: r2(end) };
+};
 
 /** The graphic put in its place, its lines timed to where they're said before the next one comes. */
 export const timedAt = (type: GraphicType, props: Props, when: When): Props => {

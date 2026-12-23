@@ -24,7 +24,7 @@ const sizeOf = (src: string) =>
 const sizesOf = (list: string[] | undefined) => Promise.all((list ?? []).map(sizeOf));
 
 /** Words measured as the browser sets them, with the brand font, so the copy's words sit where the graphic's do. */
-const measured = async (): Promise<Measure> => {
+export const measured = async (): Promise<Measure> => {
   await document.fonts.ready;
   const g = document.createElement("canvas").getContext("2d")!;
   const font = (size: number, weight: number, italic?: boolean) => {

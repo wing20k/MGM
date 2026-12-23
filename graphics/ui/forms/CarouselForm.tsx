@@ -2,6 +2,7 @@ import { isMapSrc, mapHold } from "../../src/mgm/mapSrc";
 import { EditMapButton } from "../MapEditor";
 import { SlotAdd, SlotRow } from "../SlotList";
 import React, { useState } from "react";
+import { CaptionAll, CaptionField } from "./CaptionField";
 import { carouselEnlargements } from "../../src/mgm/quality";
 import { carouselPlan, type CarouselProps } from "../../src/mgm/carousel";
 import { ExtrasOnSlide } from "../Extras";
@@ -59,6 +60,7 @@ export const CarouselForm: React.FC<
           <label>Style</label>
           <Segmented value={props.carousel ?? "row"} options={[["row", "Row"], ["ring", "Ring"]]} onChange={(v) => set({ carousel: v })} />
           <label>Images <Tip text="Portrait, landscape or a mix: each keeps its shape. Three to eight images work best." /></label>
+          <CaptionAll props={props} list={images} captions={lists.captions} onChange={(v) => set({ captions: v })} />
           {images.map((src, i) => {
             // Its extras (callouts became extras pinned to it, 15 Nov 2026).
             const mine = (props.extras ?? []).filter((x: { slide?: number }) => x.slide === i).length;
@@ -77,8 +79,7 @@ export const CarouselForm: React.FC<
                 onMove={(by) => moveOpen(i, by)}
                 onRemove={() => remove(i)}
               >
-                <label>Caption</label>
-                <input className="inline" value={lists.captions[i] ?? ""} placeholder="None" onChange={(e) => setAt("captions", i, e.target.value || null)} />
+                <CaptionField props={props} src={src} value={lists.captions[i]} onChange={(v) => setAt("captions", i, v)} />
                 <label title="How long this image stays in the centre. Leave empty to use the time under Timing.">Time (s)</label>
                 <div className="with-playhead">
                   <input type="number" min={0.5} step={0.5} placeholder={String(hold)} value={lists.imageTimes[i] ?? ""} onChange={(e) => setAt("imageTimes", i, e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0))} />

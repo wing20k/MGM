@@ -28,8 +28,11 @@ export type ScriptSet = {
   look?: Props; // the colour and background every graphic opened from it has
   graphics: Record<string, SetGraphic>;
   leaveOut: Record<string, boolean>; // not to go with Export all ready
+  off: Record<string, boolean>; // taken off the list
+  joined: Record<string, string>; // slides made one graphic with an earlier one: the cue it's listed under
+  ids?: Record<string, Partial<Record<GraphicType, string>>>; // which graphics cues had before starting again, so exports replace them
 };
-export const freshSet = (name: string, lines: ScriptLine[]): ScriptSet => ({ name, lines, splits: [], joins: [], decks: {}, sides: {}, picks: {}, graphics: {}, leaveOut: {} });
+export const freshSet = (name: string, lines: ScriptLine[]): ScriptSet => ({ name, lines, splits: [], joins: [], decks: {}, sides: {}, picks: {}, graphics: {}, leaveOut: {}, off: {}, joined: {} });
 
 export const markOf = (p: Props): Mark | null => {
   const m = p.fromScript;
@@ -59,7 +62,7 @@ export const savedAs = (s: ScriptSet, cue: string, key: string): Version | undef
 };
 
 // The frame rate follows the timeline that's open, so it isn't a change of theirs.
-const NOT_ITS_LOOK = new Set(["fps", "graphicId", "lastGraphic", "fromScript", "madeFrom", "assetBase", "premiereAt"]);
+const NOT_ITS_LOOK = new Set(["fps", "graphicId", "lastGraphic", "fromScript", "madeFrom", "assetBase", "premiereAt", "deckWords"]);
 const tidy = (v: unknown): unknown => {
   if (Array.isArray(v)) return v.map(tidy);
   if (!v || typeof v !== "object") return v;
@@ -141,6 +144,27 @@ export const eachGraphic = (s: ScriptSet, fn: <V extends Version>(g: V, cue: str
     }),
   ),
 });
+
+const PER_CUE = ["graphics", "picks", "sides", "leaveOut", "off", "joined"] as const;
+/** These cues as the script has them, with nothing made or chosen for them yet. */
+export const restarted = (s: ScriptSet, cues: string[]): ScriptSet => {
+  const gone = new Set(cues);
+  const ids = { ...s.ids };
+  for (const c of cues) {
+    const g = s.graphics[c];
+    if (!g) continue;
+    const had = [...Object.values(g.others ?? {}), g].flatMap((v) => (v.props.graphicId ? [[v.type, v.props.graphicId]] : []));
+    if (had.length) ids[c] = { ...ids[c], ...Object.fromEntries(had) };
+  }
+  const without = Object.fromEntries(PER_CUE.map((k) => [k, Object.fromEntries(Object.entries(s[k]).filter(([c]) => !gone.has(c)))]));
+  return { ...s, ...without, ids };
+};
+/** Those cues as they were in `was`, after all. */
+export const putBackCues = (s: ScriptSet, was: ScriptSet, cues: string[]): ScriptSet => {
+  const own = (from: Record<string, unknown>) => Object.fromEntries(Object.entries(from).filter(([c]) => cues.includes(c)));
+  const now = restarted(s, cues);
+  return { ...now, ...Object.fromEntries(PER_CUE.map((k) => [k, { ...now[k], ...own(was[k]) }])), ids: was.ids };
+};
 
 /** Names for graphics going out together: two of a kind with one name would be versions of each other. */
 export const ownNames = (list: { type: GraphicType; name: string }[], taken: { type: GraphicType; name: string }[] = []): string[] => {

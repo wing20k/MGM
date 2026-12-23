@@ -13,7 +13,7 @@
 
 export type DeckPara = { text: string; level: number; bullet: boolean | null };
 export type DeckBox = { x?: number; y?: number; w?: number; h?: number; title: boolean; paras: DeckPara[] };
-export type DeckInfo = { n: number; boxes: DeckBox[]; tables: string[][][]; pictures: number; builds: boolean; diagrams: number; realPictures?: number };
+export type DeckInfo = { n: number; boxes: DeckBox[]; tables: string[][][]; pictures: number; builds: boolean; diagrams: number; realPictures?: number; alts?: string[]; notes?: string };
 
 export type FullSlideMode = "builds" | "text" | "zoom";
 export type Suggestion =

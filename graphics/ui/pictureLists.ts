@@ -6,6 +6,7 @@ import { type ItemTimes, renumberItems } from "../src/mgm/beats";
 import type { Callout } from "../src/mgm/callouts";
 import type { Extra } from "../src/mgm/extras";
 import type { Crop } from "../src/mgm/templates";
+import { cleanAlt, withDeckWords } from "./deckWords";
 
 type Props = Record<string, any>;
 type Lists = Record<string, unknown[]>;
@@ -43,7 +44,7 @@ const pinnedWithout = (extras: Extra[], i: number) =>
   extras.filter((e) => e.slide !== i).map((e) => (typeof e.slide === "number" && e.slide > i ? { ...e, slide: e.slide - 1 } : e));
 
 /** A picture taken out of a slide, with its crop and the description it had in the deck. */
-type NewPicture = { url: string; crop: Crop | null; alt?: string };
+type NewPicture = { url: string; crop: Crop | null; alt?: string; notes?: string };
 
 /**
  * Props with `pics` on the end of the list in `keys.list`, each with its crop and
@@ -60,9 +61,10 @@ export const withPicturesAdded = (
   const pad = (key: string) => byPosition(have.length, props[key]);
   return {
     ...props,
+    deckWords: withDeckWords(props.deckWords, pics),
     [keys.list]: [...have, ...pics.map((p) => p.url)],
     [keys.crops]: [...pad(keys.crops), ...pics.map((p) => p.crop)],
-    [keys.captions]: [...pad(keys.captions), ...pics.map((p) => (altAsCaptions && p.alt ? p.alt : null))],
+    [keys.captions]: [...pad(keys.captions), ...pics.map((p) => (altAsCaptions && cleanAlt(p.alt)) || null)],
     ...Object.fromEntries((keys.empty ?? []).map((key) => [key, [...pad(key), ...pics.map(() => null)]])),
   };
 };

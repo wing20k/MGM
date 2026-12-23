@@ -1169,8 +1169,10 @@ app.post("/api/pptx-deck", async (req, res) => {
   try {
     const body = await deckOf(req);
     const counts = await pictureCounts(body).catch(() => []);
-    const real = Object.fromEntries(counts.map((c) => [c.n, c.total - c.decoration]));
-    const slides = (await readDeck(body)).map((s) => ({ ...s, realPictures: real[s.n] ?? 0 }));
+    const real = Object.fromEntries(counts.map((c) => [c.n, { realPictures: c.total - c.decoration, alts: c.alts, notes: c.notes }]));
+    // A picture filling a slide with nothing else on it is the slide, not its background.
+    const whole = new Set(counts.filter((c) => c.sole).map((c) => c.n));
+    const slides = (await readDeck(body)).map((s) => ({ ...s, realPictures: 0, ...real[s.n], ...(whole.has(s.n) && !s.boxes.length && !s.tables.length ? { realPictures: 1 } : {}) }));
     res.json({ slides, charts: await readCharts(body) });
     if (req.query.name) await rememberDeck(body, String(req.query.name)).catch(() => {});
   } catch (err) {

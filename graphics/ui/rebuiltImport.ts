@@ -109,15 +109,17 @@ export const sceneProps = async (scene: Scene, slideImage?: string) => {
   return { pieces: await withDrawn(pieces), steps, aspect: scene.aspect, notes: scene.notes, ...(slideImage ? { slideImage } : {}) };
 };
 
-/** A dropped picture as a new piece in the middle of the frame, a third of its height (or narrower). */
-/** A dropped picture as a piece in the middle of the frame (`frameAspect`: its width over height; a side panel's is narrow). */
-export const pictureAsPiece = async (url: string, name: string, existing: Piece[], frameAspect = 16 / 9): Promise<Piece> => {
-  const size = await new Promise<{ w: number; h: number }>((done) => {
+export const pictureSize = (url: string) =>
+  new Promise<{ w: number; h: number }>((done) => {
     const img = new Image();
     img.onload = () => done({ w: img.naturalWidth || 1, h: img.naturalHeight || 1 });
     img.onerror = () => done({ w: 1, h: 1 });
     img.src = url;
   });
+
+/** A dropped picture as a piece in the middle of the frame (`frameAspect`: its width over height; a side panel's is narrow). */
+export const pictureAsPiece = async (url: string, name: string, existing: Piece[], frameAspect = 16 / 9): Promise<Piece> => {
+  const size = await pictureSize(url);
   const aspect = size.w / size.h;
   const most = frameAspect < 1 ? 0.8 : 0.45;
   let h = 1 / 3;

@@ -17,6 +17,8 @@ export type Cue = {
   words?: string;
   source?: string;
   items?: string[];
+  beside?: number; // a slide whose picture the script wants its words next to
+  spent?: boolean; // it only said how the one after it goes, so there's nothing to make for it
   pos: number; // how many of the video's spoken words come before it
   from: number; // and before the paragraph it's in or follows, for a cue written after its words
   line: number; // the script's line it's on
@@ -73,6 +75,14 @@ export const readCue = (inner: string): Read => {
   return { kind: "note" };
 };
 
+/** “Display the below quotations next to the image on slide 4”: the next words go beside that slide's picture. Later ones can too, chosen from the list. */
+export const readBeside = (inner: string): number | null => {
+  const slide = inner.match(/\bslides?\s*(\d{1,3})\b/i);
+  const quote = /\b(?:below|following|next|these|this)\s+(?:\w+\s+)?quot(?:e|ation)s?\b|\bquot(?:e|ation)s?\s+below\b/i.test(inner);
+  if (!slide || !quote || !/\b(?:next to|beside|alongside|along with|together with|with)\b/i.test(inner)) return null;
+  return Number(slide[1]);
+};
+
 /** Pasted words as lines; a bullet's mark is taken off. */
 export const scriptLines = (text: string): ScriptLine[] =>
   text.split(/\r?\n/).map((l) => {
@@ -87,11 +97,13 @@ export const readScript = (lines: ScriptLine[], { splits = [], joins = [] }: { s
   let v: ScriptVideo | null = null;
   let para = 0; // where the last paragraph with words began
   let waiting: { cue: Cue; wants: "next" | "list" } | null = null;
+  let beside: { slide: number; by: Cue } | null = null;
   const start = (name: string, line: number) => {
     v = { id: `v${line}`, name, line, spoken: [], cues: [] };
     videos.push(v);
     para = 0;
     waiting = null;
+    beside = null;
   };
   const add = (inner: string, raw: string, inline: boolean, line: number) => {
     const { wants, ...read } = readCue(inner);
@@ -101,6 +113,14 @@ export const readScript = (lines: ScriptLine[], { splits = [], joins = [] }: { s
     const cue: Cue = { id: n > 1 ? `${key}#${n}` : key, raw, ...read, pos: v!.spoken.length, from: para, line, inline };
     v!.cues.push(cue);
     if (wants) waiting = { cue, wants };
+    const how = readBeside(inner);
+    if (how) beside = { slide: how, by: cue };
+    else if (cue.slide) beside = null;
+    else if (beside && cue.kind === "words") {
+      cue.beside = beside.slide;
+      Object.assign(beside.by, { kind: "note", spent: true });
+      beside = null;
+    }
     return cue;
   };
   let ended = false; // the line before said a part ends

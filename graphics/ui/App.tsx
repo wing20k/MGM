@@ -32,7 +32,7 @@ import { TeamGraphics } from "./TeamGraphics";
 import { PodcastWorkspace } from "./Podcast";
 import { type OpenedCue, ScriptWindow } from "./ScriptWindow";
 import type { When } from "./scriptGraphics";
-import { cueWords, eachGraphic, exportOf, followLook, type Mark, markOf, movedTo, ownNames, savedAs, settled, signature, type Version } from "./scriptSet";
+import { cueWords, eachGraphic, exportOf, followLook, type Mark, markOf, movedTo, ownNames, putBackCues, restarted, savedAs, type ScriptSet, settled, signature, type Version } from "./scriptSet";
 import { useScriptSet } from "./useScriptSet";
 import { momentsOf, previewBeats } from "./Beats";
 import { BackgroundOptions } from "./BackgroundPicker";
@@ -424,10 +424,10 @@ export const App: React.FC = () => {
     const m: Mark = { set: set.id, cue: from.cue, key, ...(from.when ? { at: from.when.at } : {}) };
     void decks.openFromScript(o, from.deck, from.when, { ...from.look, fontOverride: currentFont() }, (all, t) => {
       // Made again, it's still the same graphic: its next export is a new version of it.
-      const next = { ...all, [t]: { ...all[t], lastGraphic: undefined, graphicId: was?.type === t ? was.props.graphicId : undefined } };
+      const next = { ...all, [t]: { ...all[t], lastGraphic: undefined, graphicId: (was?.type === t ? was.props.graphicId : undefined) ?? set.ids?.[from.cue]?.[t] } };
       return markedOnly(next, t, m);
     }, (t) => {
-      nameIt(t, "slide" in o && t !== "chart" ? `Slide ${o.slide}` : undefined);
+      nameIt(t, o.kind === "beside" ? `Quote ${o.words.replace(/[^\p{L}\p{N} ]/gu, "").trim().split(/\s+/).slice(0, 5).join(" ")}` : "slides" in o && o.slides ? `Slides ${o.slides.join(" ")}` : "slide" in o && t !== "chart" ? `Slide ${o.slide}` : undefined);
       setBeforeExample((b) => ({ ...b, [t]: undefined }));
     });
   };
@@ -480,6 +480,15 @@ export const App: React.FC = () => {
   };
   const settleCues = (whens: Record<string, When>) => changeSet((g, c) => (whens[c] ? settled(g, whens[c]) : g));
   const moveCues = (moves: Record<string, When>) => changeSet((g, c) => (moves[c] ? movedTo(g, moves[c]) : g));
+
+  // A video's cues from the start. Ones still in the editor are only graphics from here on.
+  const loosen = (cues: string[]) => setPropsByType((all) => {
+    const id = sets.set?.id;
+    const its = (p: Props) => { const m = markOf(p); return !!m && m.set === id && cues.includes(m.cue); };
+    return Object.fromEntries(GRAPHIC_TYPES.map((t) => [t, its(all[t]) ? { ...all[t], fromScript: undefined } : all[t]])) as Record<GraphicType, Props>;
+  });
+  const restartCues = (cues: string[]) => (loosen(cues), sets.change((x) => restarted(x, cues)));
+  const undoRestart = (was: ScriptSet, cues: string[]) => (loosen(cues), sets.change((x) => putBackCues(x, was, cues)));
 
   // Its export went into the queue: what it was then, to tell when it's changed since.
   const noteSent = (t: GraphicType, sent: Props, n: string, id: string) => {
@@ -1109,6 +1118,8 @@ export const App: React.FC = () => {
           onLook={cueLook}
           onMove={moveCues}
           onSettle={settleCues}
+          onRestart={restartCues}
+          onUndoRestart={undoRestart}
           onScreen={mark && mark.set === sets.set?.id ? mark.cue : null}
           items={exports.items}
           itemsLoaded={exports.loaded}

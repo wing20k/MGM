@@ -14,6 +14,7 @@ import path from "node:path";
 import JSZip from "jszip";
 import { CONVERT_IMAGE as CONVERT, convertToPng, KEEP_IMAGE as KEEP } from "./convert-image.mjs";
 import { decode, relsMap, resolve, slideOrder } from "./pptx.mjs";
+import { notesText } from "./slide-scene.mjs";
 
 const SMALL = 0.015; // a picture under 1.5% of the slide's area looks like a logo or icon
 
@@ -90,13 +91,13 @@ export async function picturesOnSlides(buffer, slides, uploads) {
   return out;
 }
 
-/** How many pictures each slide has, and how many of those look like decoration, without saving any. */
+/** How many pictures each slide has, how many of those look like decoration, the others' alt text, and the slide's notes, without saving any. */
 export async function pictureCounts(buffer) {
   const deck = await openDeck(buffer);
   const counts = [];
   for (let n = 1; n <= deck.order.length; n++) {
-    const { pictures } = await readSlide(deck, n, null);
-    counts.push({ n, total: pictures.length, decoration: pictures.filter((p) => p.decoration).length });
+    const { pictures, notes } = await readSlide(deck, n, null);
+    counts.push({ n, total: pictures.length, decoration: pictures.filter((p) => p.decoration).length, sole: pictures.length === 1 && !!pictures[0].why?.startsWith("fills"), alts: pictures.filter((p) => !p.decoration).map((p) => p.alt), notes });
   }
   return counts;
 }
@@ -187,5 +188,5 @@ const readSlide = async ({ zip, read, W, H, order, relsOf, repeated }, n, upload
     const rowGap = Math.min(a.place?.h ?? 0, b.place?.h ?? 0) / 2;
     return Math.abs(ay - by) > rowGap ? ay - by : (a.place?.x ?? 0) - (b.place?.x ?? 0);
   });
-  return { pictures, skipped };
+  return { pictures, skipped, notes: await notesText(read, slidePath, rels).catch(() => "") };
 };

@@ -2,6 +2,7 @@
 // GraphicForms.tsx.
 
 import React, { useState } from "react";
+import { CaptionAll, CaptionField } from "./forms/CaptionField";
 import type { GraphicType } from "../src/mgm/registry";
 import { ExtrasOnSlide } from "./Extras";
 import { fontSans, fontSerif } from "../src/mgm/shared";
@@ -315,6 +316,7 @@ const PanelImages: React.FC<{
   return (
     <>
       <label>Images <span className="muted">(optional)</span> <Tip text="Each image replaces the one before, in the same spot." /></label>
+      <CaptionAll props={props} list={images} captions={captions} onChange={(v) => set({ panelCaptions: v })} />
       {images.map((src, i) => (
         <SlotRow
           key={`${src}-${i}`}
@@ -330,8 +332,7 @@ const PanelImages: React.FC<{
           onMove={(by) => move(i, by)}
           onRemove={() => remove(i)}
         >
-          <label>Caption</label>
-          <input className="inline" value={captions[i] ?? ""} placeholder="None" onChange={(e) => set({ panelCaptions: captions.map((c, k) => (k === i ? e.target.value || null : c)) })} />
+          <CaptionField props={props} src={src} value={captions[i]} onChange={(v) => set({ panelCaptions: captions.map((c, k) => (k === i ? v : c)) })} />
           <label title="When this image comes in, in seconds from the start of the graphic. Leave empty to follow on from the image before.">Comes in at (s)</label>
           <div className="with-playhead">
             <input type="number" min={0} step={0.1} placeholder={starts[i]?.toFixed(1)} value={times[i] ?? ""} onChange={(e) => setTime(i, e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0))} />
@@ -426,6 +427,7 @@ const FullSlideForm: React.FC<{
       content={
         <>
           <label>Slides <Tip text="Import from .pptx (or Keynote or PDF) lets you pick slides. Images are added in file-name order." /></label>
+          <CaptionAll props={props} list={slides} captions={captions} onChange={(v) => set({ captions: v })} />
           {slides.map((src, i) => {
             // Its extras (callouts became extras pinned to it, 15 Nov 2026).
             const mine = (props.extras ?? []).filter((x: { slide?: number }) => x.slide === i).length;
@@ -508,8 +510,7 @@ const FullSlideForm: React.FC<{
                   </>
                 ) : (
                   <>
-                <label>Caption</label>
-                <input className="inline" value={captions[i] ?? ""} placeholder="None" onChange={(e) => set({ captions: captions.map((c, k) => (k === i ? e.target.value || null : c)) })} />
+                <CaptionField props={props} src={src} value={captions[i]} onChange={(v) => set({ captions: captions.map((c, k) => (k === i ? v : c)) })} />
                 <label title="This slide's time. Leave empty to use the default.">Time (s)</label>
                 <div className="with-playhead">
                   <input type="number" min={0.5} step={0.5} placeholder={String(defaultTime)} value={times[i] ?? ""} onChange={(e) => setTime(i, e.target.value)} />

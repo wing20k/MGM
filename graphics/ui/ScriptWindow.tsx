@@ -5,9 +5,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { BrandProfile } from "../src/brand";
 import { api, deckApi, deckIsAt, type Props, useFeatures } from "./api";
 import { BackgroundPicker } from "./BackgroundPicker";
-import { type DeckRead, optionsFor, type ScriptOption, type When } from "./scriptGraphics";
+import { type DeckRead, joinedOptions, optionsFor, sameJoined, type ScriptOption, type When } from "./scriptGraphics";
 import { type ExportSettings, type Item, shortFolder } from "./Exports";
-import { GRAPHICS } from "../src/mgm/registry";
+import { durationInFrames, GRAPHICS, type GraphicType } from "../src/mgm/registry";
 import { canGo, exportOf, freshSet, markOf, movedSince, savedAs, type ScriptSet, type SetState, stateOf } from "./scriptSet";
 import type { ScriptSets, SetInfo } from "./useScriptSet";
 import { type Cue, readScript, type ScriptLine, scriptLines, type ScriptVideo } from "./script";
@@ -37,6 +37,15 @@ const NOTE: Partial<Record<Cue["kind"], string>> = {
 
 let lastSaid: { set: string; said: Said } | null = null;
 
+/** From when to when a graphic's on screen, on the timeline it's placed on. */
+const spanOf = (g: { type: GraphicType; props: Props }, when: When) => {
+  const at = g.props.resolveAt;
+  if (at?.timeline !== when.timeline) return "";
+  const from = at.frame / when.fps;
+  const long = durationInFrames({ ...g.props, fps: when.fps } as never) / when.fps;
+  return `On screen ${clock(from)} to ${clock(from + long)}. `;
+};
+
 /** Where a cue's graphic is up to. */
 const SetNote: React.FC<{ state: SetState; item?: Item }> = ({ state, item }) =>
   state === "new" ? null : (
@@ -61,6 +70,8 @@ export const ScriptWindow: React.FC<{
   look: Props;
   onLook: (was: Props, now: Props) => void;
   onMove: (moves: Record<string, When>) => void;
+  onRestart: (cues: string[]) => void;
+  onUndoRestart: (was: ScriptSet, cues: string[]) => void;
   onSettle: (whens: Record<string, When>) => void; // placed by hand since: right where their words are now
   onScreen: string | null; // the cue whose graphic is in the editor
   items: Item[];
@@ -68,7 +79,7 @@ export const ScriptWindow: React.FC<{
   x: ExportSettings;
   onExportAll: (cues: string[], say: (text: string) => void) => Promise<string>;
   onExportSettings: () => void;
-}> = ({ sets, onOpen, onClose, brand, look: screenLook, onLook, onMove, onSettle, onScreen, items, itemsLoaded, x, onExportAll, onExportSettings }) => {
+}> = ({ sets, onOpen, onClose, brand, look: screenLook, onLook, onMove, onSettle, onRestart, onUndoRestart, onScreen, items, itemsLoaded, x, onExportAll, onExportSettings }) => {
   const { resolveEnabled } = useFeatures();
   const saved = sets.set;
   const [pasting, setPasting] = useState("");
@@ -85,6 +96,7 @@ export const ScriptWindow: React.FC<{
   const deckPicker = useRef<HTMLInputElement>(null);
   const change = (patch: Partial<ScriptSet>) => sets.change((s) => ({ ...s, ...patch }));
   const [earlier, setEarlier] = useState<SetInfo[]>([]);
+  const [undo, setUndo] = useState<{ was: ScriptSet; video: string; cues: string[] } | null>(null); // the list as it was before starting again
   const [note, setNote] = useState(""); // how the last Export all went
   const findEarlier = () => api<{ sets: SetInfo[] }>("/api/sets").then((r) => setEarlier(r.sets), () => {});
   useEffect(() => {
@@ -177,18 +189,28 @@ export const ScriptWindow: React.FC<{
 
   /* Each cue with its time and what it could be. */
   const map = lined.videos[k];
-  const rows = (video?.cues ?? []).map((cue) => {
+  const off = (video?.cues ?? []).filter((c) => saved?.off[c.id]);
+  const ids = new Set(video?.cues.map((c) => c.id));
+  const listed = (video?.cues ?? []).filter((c) => !saved?.off[c.id]);
+  // One joined to a cue that's gone from the script (or the list) is by itself.
+  const headOf = (c: Cue) => { const h = saved?.joined[c.id]; return h && ids.has(h) && !saved?.off[h] ? h : null; };
+  const rows = listed.filter((c) => !headOf(c)).map((cue) => {
+    const others = listed.filter((c) => headOf(c) === cue.id);
     const own = cue.kind === "words" && cue.words ? [cue.words] : [];
     const slide = cue.kind === "slide" ? deck?.read.slides.find((s) => s.n === cue.slide) : undefined;
     const lines = slide?.boxes.flatMap((b) => b.paras.map((q) => q.text)) ?? [];
     const at = (side?: Side) => (said && map ? placeCue(cue, map.map, lined.spoken, said.words, own, side, lines) : null);
     const [after, before] = [at("after"), at("before")];
-    const options = optionsFor(cue, deck?.read ?? null);
+    // The slides asked for before and after it.
+    const near = [video!.cues.filter((c) => c.slide && c.pos <= cue.pos && c !== cue).at(-1), video!.cues.find((c) => c.slide && c.pos > cue.pos)].flatMap((c) => c?.slide ?? []);
+    const options = others.length ? joinedOptions([cue, ...others].map((c) => c.slide!), deck?.read ?? null) : optionsFor(cue, deck?.read ?? null, near);
     const made = saved?.graphics[cue.id];
     const key = saved?.picks[cue.id] ?? made?.key ?? "";
     const known = options.some((o) => o.key === key) || (!!saved && !!savedAs(saved, cue.id, key));
     return {
       cue,
+      with: others,
+      each: others.length && said && map ? [cue, ...others].flatMap((c) => { const t = placeCue(c, map.map, lined.spoken, said.words, [], saved?.sides[c.id]).at; return t == null ? [] : [{ slide: c.slide!, at: t }]; }) : undefined,
       made,
       key: known ? key : (options[0]?.key ?? made?.key ?? ""),
       place: at(saved?.sides[cue.id]),
@@ -210,7 +232,7 @@ export const ScriptWindow: React.FC<{
     const at = r.place?.at;
     if (!said?.timeline || at == null) return null;
     const next = timed.filter((y) => y.cue.kind !== "note" && y.place!.at! > at + 1).map((y) => y.place!.at!);
-    return { timeline: said.timeline.id, fps: said.fps, at, until: next.length ? Math.min(...next) : null, words: said.words };
+    return { timeline: said.timeline.id, fps: said.fps, at, until: next.length ? Math.min(...next) : null, words: said.words, ...(r.each ? { each: r.each } : {}) };
   };
   const open = (r: (typeof rows)[number], afresh = false) => {
     if (!r.key || !saved) return;
@@ -229,7 +251,8 @@ export const ScriptWindow: React.FC<{
 
   /* Where each graphic is up to, and the ones to send. */
   const states = rows.map((r) => {
-    const state = stateOf(r.made, items, itemsLoaded);
+    // Set to be made another way, it's not what's there now until it's opened.
+    const state = r.made && r.made.key !== r.key ? "new" : stateOf(r.made, items, itemsLoaded);
     const when = r.made && (canGo(state) || state === "done") ? whenOf(r) : null;
     const moved = r.made && when ? movedSince(r.made, when) : null;
     return { state, when, moved: state === "done" && moved === "unplaced" ? null : moved };
@@ -242,6 +265,30 @@ export const ScriptWindow: React.FC<{
   const sendAll = () => {
     setNote("");
     void work("Sending them to the export queue…", async () => setNote(await onExportAll(goes.map((r) => r.cue.id), setBusy)));
+  };
+  // Slides as one graphic: kept the way the first was made, if that's one of several already.
+  const joinUp = (r: (typeof rows)[number], to: (typeof rows)[number]) => {
+    if (!saved) return;
+    const cues = [to.cue, ...to.with, r.cue, ...r.with];
+    const how = sameJoined(to.key, joinedOptions(cues.map((c) => c.slide!), deck?.read ?? null));
+    change({ joined: { ...saved.joined, ...Object.fromEntries([r.cue, ...r.with].map((c) => [c.id, to.cue.id])) }, picks: how ? { ...saved.picks, [to.cue.id]: how.key } : saved.picks });
+  };
+  const separate = (r: (typeof rows)[number]) => {
+    if (!saved) return;
+    const not = (list: Record<string, string>, gone: string[]) => Object.fromEntries(Object.entries(list).filter(([c]) => !gone.includes(c)));
+    // Back to what the first was by itself, if it was made.
+    const alone = [r.made, ...Object.values(r.made?.others ?? {})].flatMap((v) => v ?? []).find((v) => !v.key.startsWith("joined:"));
+    const picks = not(saved.picks, [r.cue.id]);
+    change({ joined: not(saved.joined, r.with.map((c) => c.id)), picks: { ...picks, ...(alone ? { [r.cue.id]: alone.key } : { [r.cue.id]: optionsFor(r.cue, deck?.read ?? null)[0]?.key ?? "" }) } });
+  };
+  const begun = !!saved && !!video?.cues.some((c) => [saved.graphics, saved.picks, saved.sides, saved.leaveOut, saved.off, saved.joined].some((x) => c.id in x));
+  const restart = () => {
+    if (!saved || !video) return;
+    if (!window.confirm(`Start “${video.name}” again? Its graphics are made from the script again, without your changes. Other videos, the deck and anything you've exported stay.`)) return;
+    const cues = video.cues.map((c) => c.id);
+    setUndo({ was: saved, video: video.id, cues });
+    setNote("");
+    onRestart(cues);
   };
   const goTo = (t: number) => said?.timeline && void api("/api/resolve/playhead", { timeline: said.timeline.id, frame: Math.round(t * said.fps) }).catch((e) => setError((e as Error).message));
 
@@ -309,6 +356,9 @@ export const ScriptWindow: React.FC<{
               )}
               <button onClick={() => deckPicker.current?.click()}>{mine ? "Change deck…" : "Choose its deck…"}</button>
               <span className="hint">{mine ? mine.name : slidesIn(video).length ? "Its slides need the .pptx" : ""}</span>
+              <span className="spacer" />
+              {undo?.video === video.id && <button onClick={() => (onUndoRestart(undo.was, undo.cues), setUndo(null))}>Undo starting again</button>}
+              <button disabled={!!busy || !begun} title="Every graphic in this video from the script again, without your changes" onClick={restart}>Start this video again…</button>
             </div>
             <div className="script-bar">
               <span className="slider-name">Background</span>
@@ -347,11 +397,13 @@ export const ScriptWindow: React.FC<{
                     {r.place?.at != null ? <button className="link" title="Move Resolve's playhead there" onClick={() => goTo(r.place!.at!)}>{clock(r.place.at)}</button> : <span className="hint">{said ? "Not yet" : "–"}</span>}
                   </div>
                   <div>
-                    <p className="raw" title={r.cue.raw}>{r.cue.raw}</p>
+                    {[r.cue, ...r.with].map((c) => <p key={c.id} className="raw" title={c.raw}>{c.raw}</p>)}
                     <p className="hint">
                       {r.made && <SetNote state={states[i].state} item={exportOf(r.made, items)} />}
-                      {r.made && !r.made.sent && Object.values(r.made.others ?? {}).some((v) => v.sent) && "It was exported another way before: that clip stays until you delete it. "}
-                      {r.cue.id === onScreen && "On screen now. "}
+                      {r.made && !r.made.sent && (Object.values(r.made.others ?? {}).some((v) => v.sent) || Object.keys(saved.ids?.[r.cue.id] ?? {}).some((t) => t !== r.made!.type)) && "It was exported another way before: that clip stays until you delete it. "}
+                      {r.made && r.made.key !== r.key && "Open it to make it this way. "}
+                      {r.made && states[i].when && spanOf(r.made, states[i].when!)}
+                      {r.cue.id === onScreen && "In the editor. "}
                       {r.cue.id === hereId && "At the playhead. "}
                       {states[i].moved && (
                         <>
@@ -364,7 +416,7 @@ export const ScriptWindow: React.FC<{
                       {r.made && r.options.some((o) => o.key === r.key) && (
                         <button className="link" title="Makes it from the script again, without your changes" onClick={() => window.confirm("Make this one from the script again? Your changes to it go.") && open(r, true)}>Start again</button>
                       )}{" "}
-                      {r.either && r.place && (
+                      {r.either && r.place && !r.cue.spent && (
                         <>
                           Goes with the words {r.place.side} it{r.place.how === "own" ? ", where it's read out" : ""}.{" "}
                           <button className="link" onClick={() => change({ sides: { ...saved.sides, [r.cue.id]: r.place!.side === "after" ? "before" : "after" } })}>
@@ -376,7 +428,12 @@ export const ScriptWindow: React.FC<{
                         <button className="link" title="This cue and the ones after it are another video" onClick={() => change({ splits: [...saved.splits, r.cue.line], joins: saved.joins.filter((l) => l !== r.cue.line), video: `v${r.cue.line}` })}>
                           New video from here
                         </button>
-                      )}
+                      )}{" "}
+                      {r.with.length > 0 && <button className="link" title="Each slide a graphic of its own again" onClick={() => separate(r)}>Separate them</button>}{" "}
+                      {i > 0 && deck && r.cue.kind === "slide" && rows[i - 1].cue.kind === "slide" && (
+                        <button className="link" title="One graphic with both slides' pictures: one at a time, side by side, a grid or a carousel" onClick={() => joinUp(r, rows[i - 1])}>Join with the one above</button>
+                      )}{" "}
+                      <button className="link" title="Takes it off the list. You can put it back from the bottom." onClick={() => change({ off: { ...saved.off, [r.cue.id]: true } })}>Leave out</button>
                     </p>
                   </div>
                   <div>
@@ -388,13 +445,24 @@ export const ScriptWindow: React.FC<{
                         ))}
                       </select>
                     ) : (
-                      <span className="hint">{NOTE[r.cue.kind] ?? (r.cue.kind === "slide" ? (deck ? `The deck has no slide ${r.cue.slide}` : "Choose the deck first") : "Its words weren't found: add it by hand")}</span>
+                      <span className="hint">{r.cue.spent ? "Goes with the one after it" : NOTE[r.cue.kind] ?? (r.cue.kind === "slide" ? (deck ? `The deck has no slide ${r.cue.slide}` : "Choose the deck first") : "Its words weren't found: add it by hand")}</span>
                     )}
                   </div>
                   <div>{r.key && <button disabled={!!busy} className={r.cue.id === hereId ? "on" : ""} onClick={() => open(r)}>Open</button>}</div>
                 </div>
               ))}
             </div>
+            {off.length > 0 && (
+              <details className="script-off hint">
+                <summary>{off.length} left out</summary>
+                {off.map((c) => (
+                  <div key={c.id}>
+                    <span className="raw">{c.raw}</span>
+                    <button className="link" onClick={() => change({ off: Object.fromEntries(Object.entries(saved.off).filter(([id]) => id !== c.id)) })}>Put back</button>
+                  </div>
+                ))}
+              </details>
+            )}
             <div className="script-bar script-export">
               <button className="primary" disabled={!!busy || !goes.length || !x.folder} onClick={sendAll}>
                 {goes.length ? `Export all ready (${goes.length})` : "Export all ready"}

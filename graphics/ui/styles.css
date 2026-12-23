@@ -576,6 +576,12 @@ main > .beats-wrap .tl-rows { height: clamp(110px, 16vh, 168px); max-height: cla
 .slot-name { color: var(--text); }
 .slot-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
 .slot-buttons button { padding: 3px 9px; font-size: 12.5px; }
+.deck-words { grid-column: 1 / -1; display: grid; gap: 4px; margin: 4px 0 8px; }
+.piece-caption { grid-column: 1 / -1; margin-bottom: 6px; }
+.piece-caption textarea { width: 100%; min-height: 0; }
+.deck-words button { width: 100%; margin: 0; padding: 4px 9px; font-size: 12.5px; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.deck-words button b { color: var(--muted); font-weight: 600; margin-right: 4px; }
+.deck-words button.on, .deck-words button.on b { border-color: var(--accent); color: var(--accent); }
 .slot-buttons button.has { border-color: var(--accent); color: var(--accent); }
 .slot-add { margin-top: 6px; }
 .slot-add.empty { padding: 14px; border: 1px dashed var(--line); border-radius: 6px; text-align: center; }
@@ -1195,6 +1201,9 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .set-state { margin-right: 6px; font-weight: 600; color: var(--text); }
 .set-state.done { color: var(--accent); }
 .set-state.failed, .set-state.changed { color: #e0a04a; }
+.script-window > .script-off { max-height: 22vh; overflow: auto; }
+.script-off > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 4px 0; }
+.script-off .raw { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .script-sets { overflow: auto; min-height: 0; }
 .script-window > .script-sets { flex: 0 1 auto; }
 .script-sets h4 { margin: 8px 0; }

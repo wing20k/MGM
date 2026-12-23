@@ -899,18 +899,31 @@ the dialog and it carries on.
 7. **Export all ready** sends every one you've opened to the export queue, with the settings in **Export settings…**. Or export each as you go.
 
 The list says where each graphic is up to: **Ready to export** (you've opened it), **Exporting**, **Exported**, **Changed since its export** or
-**Its export failed**.
+**Its export failed**. It also says from when to when it's on screen. If you choose another way to make one, open it: until then it isn't
+exported with the rest.
 
 - **Export all ready** leaves out what's exported and unchanged. Untick one to leave it out as well. A changed one goes out as a new version,
   and one that fails doesn't stop the rest. With **On the timeline** on, only graphics with a place on the open timeline go there. The others
   go to the media pool, and the list says how many.
 - **If the cut moves**, graphics whose words are now somewhere else say so. **Move it with them** moves its place by the same amount, keeping its
   timings. For one that's exported, check whether its clip moved with the cut before exporting it again.
-- **Start again** makes a graphic from the script again, without your changes.
+- **Start again** makes a graphic from the script again, without your changes. **Start this video again…** (top right) does that for the whole
+  video. Your other videos, the deck and exported files stay, and **Undo starting again** brings your graphics back until you close the list.
+  With **Replace earlier versions** on, exporting them again replaces the clips from before, unless one is now a different kind of graphic.
+- **Leave out** takes a graphic off the list, such as one you've put in with another. **Left out**, under the list, has it to **Put back**.
+  If it's been exported, delete its clip from the timeline yourself.
 - If you export a graphic, then make it another way and export that, delete the first one's clip from the timeline yourself.
 
 - The list beside each cue is what it can be made as. For a slide with several pictures that includes just the pictures, without the slide
   round them: **one at a time**, **side by side** (up to four), a **grid** (up to nine) or a **carousel**.
+- **Words beside a picture:** a line such as `[Display the below quotations next to the image on slide 4]` makes the next quotation
+  open with that slide's picture on the left. For the ones after it, or any other words, choose
+  **Beside slide 4's picture** from the list: it's there for the slides asked for just before and after them. It's timed to the words
+  and opens in the Slide Rebuilder, so you can move and size either part.
+- **Several slides as one graphic:** **Join with the one above** puts a slide in with the slide listed before it, and you can join more to
+  those. They can be their pictures **one at a time**, **side by side**, a **grid** or a **carousel**, or the whole slides one after
+  another. Each picture comes in when its slide does in the script, so one can stay up a while if the next is much later. Slides asked
+  for all together share the time. **Separate them** makes them graphics of their own again, as they were.
 - **Background** sets the colour and background of all the script's graphics, apart from any you've given their own. Until you
   choose, they take the last graphic's. You can still change one by itself on its Stage card. A few short points start as a side panel; longer slides, and ones with a picture,
   start full screen.
@@ -926,6 +939,15 @@ The list says where each graphic is up to: **Ready to export** (you've opened it
   takes one off that list; its exported files stay. Opening a graphic replaces what's in that graphic's form (**Undo** brings it back).
 - Speech recorded on a separate sound file isn't read yet: the words come from the video clips' own sound.
 - Without Resolve, the list and **Open** still work, without times.
+
+### Captions from the deck
+
+Pictures from a **.pptx** bring what the deck says about them: their **alt text**, and any line in the **slide's notes** that credits a picture
+(or all of the notes, if they're short). They're offered under each picture's **Caption**. Click one to use it, and again to take it off.
+You can change the words once they're in, or type your own.
+With several pictures, **Alt text as captions** and **Slide notes as captions** fill in all the ones without a caption. In the Slide Rebuilder
+the **Caption** box is on the Content tab, and the caption goes in as a piece under its picture. Nothing's added unless you choose it, as alt text is
+often only the title of the web page a picture came from.
 
 ### Made as
 

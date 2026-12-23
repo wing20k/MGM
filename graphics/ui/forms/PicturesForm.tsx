@@ -2,6 +2,7 @@ import { isMapSrc, mapHold } from "../../src/mgm/mapSrc";
 import { EditMapButton } from "../MapEditor";
 import { SlotAdd, SlotRow } from "../SlotList";
 import React, { useState } from "react";
+import { CaptionAll, CaptionField } from "./CaptionField";
 import { picturesEnlargements } from "../../src/mgm/quality";
 import { gridColumns, maxPictures, picturesLayout, picturesPlan, type PicturesProps } from "../../src/mgm/pictures";
 import { useImageSizes } from "../Quality";
@@ -64,6 +65,7 @@ export const PicturesForm: React.FC<FormProps & { onImages: (files: File[]) => v
             </>
           )}
           {pictures.length > most && <p className="hint warn">Only the first {most} show {grid ? "in a grid" : "side by side"}{grid ? "." : ". Grid shows up to nine."}</p>}
+          <CaptionAll props={props} list={pictures} captions={lists.captions} onChange={(v) => set({ captions: v })} />
           {pictures.map((src, i) => (
             <SlotRow
               key={`${src}-${i}`}
@@ -80,8 +82,7 @@ export const PicturesForm: React.FC<FormProps & { onImages: (files: File[]) => v
               onRemove={() => remove(i)}
               across
             >
-              <label>Caption</label>
-              <input className="inline" value={lists.captions[i] ?? ""} placeholder="None" onChange={(e) => setCaption(i, e.target.value || null)} />
+              <CaptionField props={props} src={src} value={lists.captions[i]} onChange={(v) => setCaption(i, v)} />
               <PictureLookControls src={src} look={lookAt(looks, i, src)} colour={props.colour} onChange={(l) => setLook(i, l)} />
               <div className="slot-buttons">
                 {isMapSrc(src) ? (

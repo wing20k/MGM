@@ -57,6 +57,7 @@ export type SlidePicture = {
   crop: { t: number; r: number; b: number; l: number } | null;
   decoration: boolean;
   why: string | null;
+  notes?: string; // its slide's notes
   slide?: number; // when pictures from several slides are shown together
 };
 
@@ -65,18 +66,18 @@ export type SlidePicture = {
  * same crop on a later slide is left out, counted in `repeats`. A slide's only
  * picture isn't decoration for filling the slide: that slide was picked for it.
  */
-export const combinePictures = (slides: { n: number; pictures: SlidePicture[]; skipped: { name: string; why: string }[] }[]) => {
+export const combinePictures = (slides: { n: number; pictures: SlidePicture[]; skipped: { name: string; why: string }[]; notes?: string }[]) => {
   const seen = new Set<string>();
   const pictures: SlidePicture[] = [];
   let repeats = 0;
-  for (const { n, pictures: list } of slides) {
+  for (const { n, pictures: list, notes } of slides) {
     for (const p of list) {
       const key = `${p.url}|${JSON.stringify(p.crop)}`;
       if (seen.has(key)) repeats++;
       else {
         seen.add(key);
         const fills = list.length === 1 && p.why?.startsWith("fills");
-        pictures.push({ ...p, slide: n, ...(fills ? { decoration: false, why: null } : {}) });
+        pictures.push({ ...p, slide: n, notes, ...(fills ? { decoration: false, why: null } : {}) });
       }
     }
   }

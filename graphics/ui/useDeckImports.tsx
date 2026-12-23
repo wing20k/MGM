@@ -10,7 +10,7 @@ import { analyseBuilds, groupSteps, type Reveal, type SlideBuilds } from "./buil
 import { type DeckInfo, slideTitle, type Suggestion } from "./suggest";
 import { textReveals } from "./textItems";
 import { animatedNote, api, deckApi, deckIsAt, isDeck, isImage, type Props, upload, uploadPiece } from "./api";
-import { pictureAsPiece, type Scene, sceneProps } from "./rebuiltImport";
+import { pictureAsPiece, pictureSize, type Scene, sceneProps } from "./rebuiltImport";
 import { frameWidth, type Piece, type RebuiltProps, refitTo, stepsEnd } from "../src/mgm/rebuilt";
 import {
   chartFromDeck,
@@ -29,8 +29,11 @@ import {
 } from "./deck";
 import { ChartPicker, DeckPicker, PicturePicker, RecentDecks, SlidePicker, type Suggest, TablePicker } from "./DeckPickers";
 import { withPicturesAdded } from "./pictureLists";
+import { besidePicture, mainPicture } from "./beside";
+import { measured } from "./EditInRebuilder";
+import { withDeckWords } from "./deckWords";
 import { withoutTimesOf } from "./identity";
-import { linesInTurn, type ScriptOption, timedAt, type When } from "./scriptGraphics";
+import { linesInTurn, type ScriptOption, timedEach, type When } from "./scriptGraphics";
 
 const tooManyPictures = (room: number, p: Props) => {
   const most = maxPictures(p);
@@ -423,7 +426,13 @@ export const useDeckImports = ({
       return setDeck(null);
     }
     startIfEmpty("fullSlide");
-    setPropsByType((all) => ({ ...all, fullSlide: withPickedSlides(all.fullSlide, deck) }));
+    // What the deck says about each one's picture, to choose a caption from.
+    const infos = deck.file && suggestions?.file === deck.file ? suggestions.slides : [];
+    const about = deck.picked.flatMap((n) => {
+      const s = infos.find((x) => x.n === n);
+      return s ? [{ url: deck.slides[n - 1].url, alt: s.alts?.length === 1 ? s.alts[0] : "", notes: s.notes }] : [];
+    });
+    setPropsByType((all) => ({ ...all, fullSlide: { ...withPickedSlides(all.fullSlide, deck), deckWords: withDeckWords(all.fullSlide.deckWords, about) } }));
     // Asked for text reveals, but some slides' text couldn't be split from the picture.
     const missed = deck.textAs === "reveals" && deck.text ? deck.picked.filter((n) => !deck.text![n] && !deck.builds?.[n]).sort((a, b) => a - b) : [];
     setError(
@@ -481,11 +490,11 @@ export const useDeckImports = ({
   // (which cue it is).
   const openFromScript = async (o: ScriptOption, file: File | null, when: When | null, look: Props, placed: (all: Record<GraphicType, Props>, t: GraphicType) => Record<GraphicType, Props>, opened: (t: GraphicType) => void) => {
     setError("");
-    const place = (t: GraphicType, make: (p: Props) => Props) => {
+    const place = (t: GraphicType, make: (p: Props) => Props, from: number[] = []) => {
       startNew(t);
       setPropsByType((all) => {
         const next: Props = { ...make({ ...all[t], ...look }), ...look };
-        return placed({ ...all, [t]: when ? timedAt(t, next, when) : next }, t);
+        return placed({ ...all, [t]: when ? timedEach(t, next, when, from) : next }, t);
       });
       opened(t);
       setType(t);
@@ -493,23 +502,41 @@ export const useDeckImports = ({
     if (o.kind === "patch") return place(o.type, (p) => ({ ...p, ...o.patch }));
     if (o.kind === "chart") return place("chart", (p) => ({ ...p, charts: undefined, ...chartFromDeck({ ...p, charts: undefined } as ChartProps, 0, o.chart) }));
     if (!file) return;
-    setDeckBusy(`Opening slide ${o.slide} of ${file.name}… (a deck's first time can take a minute: it goes through Keynote)`);
+    setDeckBusy(`Opening slide${"slides" in o && o.slides ? `s ${o.slides.join(", ")}` : ` ${o.slide}`} of ${file.name}… (a deck's first time can take a minute: it goes through Keynote)`);
     try {
+      type Taken = { slides: { n: number; pictures: SlidePicture[]; skipped: { name: string; why: string }[]; notes?: string }[] };
+      if (o.kind === "beside") {
+        const pic = mainPicture(combinePictures((await deckApi<Taken>(`/api/pptx-pictures?slides=${o.slide}`, file)).slides).pictures);
+        if (!pic) throw new Error(`No picture could be taken out of slide ${o.slide}. Choose another way to make this one.`);
+        const { w, h } = await pictureSize(pic.url);
+        const k = pic.crop ?? { t: 0, r: 0, b: 0, l: 0 };
+        const made = besidePicture({ ...pic, name: pic.name, aspect: (w * (1 - k.l - k.r)) / (h * (1 - k.t - k.b)) }, o.words, o.source, await measured());
+        return place("rebuilt", (p) => ({ ...p, ...made, notes: pic.notes || undefined }));
+      }
       if (o.kind === "pictures") {
-        type Taken = { slides: { n: number; pictures: SlidePicture[]; skipped: { name: string; why: string }[] }[] };
-        const pics = combinePictures((await deckApi<Taken>(`/api/pptx-pictures?slides=${o.slide}`, file)).slides).pictures.filter((p) => !p.decoration);
+        const pics = combinePictures((await deckApi<Taken>(`/api/pptx-pictures?slides=${(o.slides ?? [o.slide]).join(",")}`, file)).slides).pictures.filter((p) => !p.decoration);
         if (!pics.length) throw new Error(`No pictures could be taken out of slide ${o.slide}. Choose The slide's picture for it instead.`);
         const lists = PICTURE_LISTS[o.as];
         // Only these: nothing of the pictures that were there before.
         const cleared = Object.fromEntries([lists.crops, lists.captions, ...lists.empty, "looks", "slideText", "slideWords"].map((k) => [k, undefined]));
+        const untitled = o.as === "fullSlide" ? {} : { title: "" };
         const how = o.as === "pictures" ? { arrange: o.grid ? "grid" : "row" } as const : null;
-        return place(o.as, (p) => withPicturesAdded({ ...p, ...cleared, ...how, extras: [], callouts: [], [lists.list]: [] }, lists, how ? pics.slice(0, maxPictures(how)) : pics, false));
+        const used = how ? pics.slice(0, maxPictures(how)) : pics;
+        return place(o.as, (p) => withPicturesAdded({ ...p, ...cleared, ...untitled, deckWords: undefined, ...how, extras: [], callouts: [], [lists.list]: [] }, lists, used, false), o.slides ? used.map((q) => q.slide!) : []);
       }
       const { slides } = await deckApi<{ slides: DeckSlide[] }>(`/api/deck-images?name=${encodeURIComponent(file.name)}`, file);
+      if (o.kind === "slides") {
+        const urls = o.slides.map((n) => slides.find((s) => s.n === n)?.url);
+        const gone = o.slides.filter((_, i) => !urls[i]);
+        if (gone.length) throw new Error(`${file.name} has no slide ${gone.join(" or ")}.`);
+        const cleared = Object.fromEntries([PICTURE_LISTS.fullSlide.crops, PICTURE_LISTS.fullSlide.captions, ...PICTURE_LISTS.fullSlide.empty, "looks", "slideText", "slideWords"].map((k) => [k, undefined]));
+        const deckWords = withDeckWords(undefined, o.about.map((a, i) => ({ ...a, url: urls[i]! })));
+        return place("fullSlide", (p) => ({ ...p, ...cleared, slides: urls, extras: [], deckWords }), o.slides);
+      }
       const url = slides.find((s) => s.n === o.slide)?.url;
       if (!url) throw new Error(`${file.name} has no slide ${o.slide}.`);
       if (o.kind === "slide") {
-        const none = { slides: [url], extras: [], crops: undefined, captions: undefined, slideTimes: undefined, slideZooms: undefined, slideFocus: undefined, slideMoves: undefined, slideText: undefined, slideWords: undefined };
+        const none = { slides: [url], extras: [], crops: undefined, captions: undefined, slideTimes: undefined, slideZooms: undefined, slideFocus: undefined, slideMoves: undefined, slideText: undefined, slideWords: undefined, deckWords: withDeckWords(undefined, [{ url, alt: o.alt, notes: o.notes }]) };
         return place("fullSlide", (p) => ({ ...p, ...none }));
       }
       const scene = await deckApi<Scene>(`/api/pptx-scene?slide=${o.slide}`, file);

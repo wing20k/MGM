@@ -257,7 +257,7 @@ const readTiming = (slide) => {
 
 // ---- The slide ----
 
-const notesText = async (read, slidePath, rels) => {
+export const notesText = async (read, slidePath, rels) => {
   const target = Object.values(rels).find((t) => /notesSlide/.test(t ?? ""));
   if (!target) return "";
   const xml = await read(resolve(slidePath, target));

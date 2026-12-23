@@ -6,6 +6,7 @@ import { gridColumns, MAX_GRID, MAX_PICTURES } from "../src/mgm/pictures";
 import type { Piece } from "../src/mgm/rebuilt";
 import type { Props } from "./api";
 import { linesInTurn } from "./scriptGraphics";
+import { pieceCaption, pieceWords } from "./deckWords";
 
 export type MadeKey = "sidePanel" | "rebuilt" | "framed" | "quote" | "popupBox" | "fullSlide" | "pictures" | "grid" | "carousel";
 export const typeOfKey = (key: MadeKey): GraphicType => (key === "grid" ? "pictures" : key);
@@ -24,13 +25,13 @@ const LISTS: Partial<Record<GraphicType, [list: string, crops: string, captions:
   sidePanel: ["panelImages", "panelCrops", "panelCaptions", "panelLooks"],
 };
 const isTitle = (q: Piece) => q.role === "title" || q.name === "heading";
-const textPieces = (p: Props) => ((p.pieces ?? []) as Piece[]).filter((q) => q.kind === "text" && plain(q.text));
+const textPieces = (p: Props) => ((p.pieces ?? []) as Piece[]).filter((q) => q.kind === "text" && plain(q.text) && !q.id.startsWith("caption-of-"));
 
 const picsOf = (type: GraphicType, p: Props): Pics | null => {
   if (type === "rebuilt") {
     const found = ((p.pieces ?? []) as Piece[]).filter((q) => q.kind === "picture" && q.src && q.name !== "panel");
     const title = plain(textPieces(p).find(isTitle)?.text).replace(/\n/g, " ");
-    return { list: found.map((q) => q.src!), crops: found.map((q) => q.crop ?? null), captions: found.map(() => null), looks: found.map(() => null), title };
+    return { list: found.map((q) => q.src!), crops: found.map((q) => q.crop ?? null), captions: found.map((q) => pieceCaption(p, q)?.text ?? null), looks: found.map(() => null), title };
   }
   const keys = LISTS[type];
   if (!keys) return null;
@@ -128,5 +129,6 @@ export const madeAs = (key: MadeKey, type: GraphicType, p: Props, target: Props,
   const cleared = same || kept ? {} : Object.fromEntries(ITS_TIMES.filter((k) => k in target).map((k) => [k, (GRAPHICS[to].defaults as Props)[k]]));
   // Text starts as the script's and a deck's does, not straight over footage.
   const text = to === "framed" && fresh ? { style: "words", backdrop: "brand", mark: "highlight", kind: undefined } : {};
-  return { ...target, ...cleared, ...text, ...(kept ? {} : content), ...lookOf(p), resolveAt: p.resolveAt, premiereAt: p.premiereAt };
+  const deckWords = type === "rebuilt" ? Object.fromEntries(pieceWords(p).filter((x) => x.words.length).map(({ piece: q, words }) => [q.src, words])) : p.deckWords;
+  return { ...target, ...cleared, ...text, ...(LISTS[to] && deckWords ? { deckWords: { ...target.deckWords, ...deckWords } } : {}), ...(kept ? {} : content), ...lookOf(p), resolveAt: p.resolveAt, premiereAt: p.premiereAt };
 };

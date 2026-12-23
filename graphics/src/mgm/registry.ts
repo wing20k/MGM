@@ -585,10 +585,10 @@ export const suggestedName = (type: GraphicType, p: Record<string, any>) =>
  * only the look. Keep in step with the props each type has.
  */
 const CONTENT_KEYS: Record<GraphicType, string[]> = {
-  sidePanel: ["extras", "itemTimes", "heading", "bullets", "bulletTimes", "panelImages", "panelCrops", "panelCaptions", "panelImageTimes", "panelLooks"],
+  sidePanel: ["extras", "deckWords", "itemTimes", "heading", "bullets", "bulletTimes", "panelImages", "panelCrops", "panelCaptions", "panelImageTimes", "panelLooks"],
   popupBox: ["extras", "itemTimes", "heading", "text", "revealTimes"],
   lowerThird: ["extras", "itemTimes", "name", "line1", "line2"],
-  fullSlide: ["extras", "itemTimes", "slides", "crops", "slideTimes", "slideZooms", "slideFocus", "slideMoves", "callouts", "captions", "looks", "slideWords", "slideText"],
+  fullSlide: ["extras", "deckWords", "itemTimes", "slides", "crops", "slideTimes", "slideZooms", "slideFocus", "slideMoves", "callouts", "captions", "looks", "slideWords", "slideText"],
   quote: ["extras", "itemTimes", "quote", "attribution", "role", "more", "revealTimes"],
   stats: ["extras", "itemTimes", "stats", "revealTimes"],
   kinetic: ["extras", "itemTimes", "text", "more", "revealTimes"],
@@ -599,8 +599,8 @@ const CONTENT_KEYS: Record<GraphicType, string[]> = {
   timeline: ["extras", "itemTimes", "title", "points", "pointsText", "note", "heading", "more"],
   eras: ["extras", "itemTimes", "title", "eras"],
   flowchart: ["extras", "itemTimes", "title", "steps"],
-  carousel: ["extras", "itemTimes", "title", "images", "crops", "captions", "imageTimes", "callouts", "looks"],
-  pictures: ["extras", "itemTimes", "title", "pictures", "crops", "captions", "looks"],
+  carousel: ["extras", "deckWords", "itemTimes", "title", "images", "crops", "captions", "imageTimes", "callouts", "looks"],
+  pictures: ["extras", "deckWords", "itemTimes", "title", "pictures", "crops", "captions", "looks"],
   rebuilt: ["extras", "itemTimes", "pieces", "steps", "aspect", "slideImage", "notes", "leftOut"],
   custom: ["extras", "itemTimes", "title", "description", "code", "pictures", "photos", "codeSettings"],
 };

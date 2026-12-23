@@ -15,7 +15,7 @@ import path from "node:path";
 import JSZip from "jszip";
 import { CONVERT_IMAGE, convertToPng, KEEP_IMAGE } from "./convert-image.mjs";
 import { decode, relsMap, resolve, slideOrder } from "./pptx.mjs";
-import { fillOf, lineOf, readTheme, wordsColourOf } from "./pptx-colours.mjs";
+import { fillOf, lineOf, readTheme, wordsColourOf, wordsOverShapes } from "./pptx-colours.mjs";
 import { LINES, presetAdj, shapeOf } from "../src/mgm/shapePresets.mjs";
 
 // ---- A small XML reader: enough for slide parts, which are always well formed. ----
@@ -485,6 +485,7 @@ export async function slideScene(buffer, n, uploads) {
           name: "text",
           group: frameRef,
           text,
+          said: wordsColourOf(txBody, kid(sp, "dsp:style"), theme),
           ...frac(box),
           ...(paras.some((p) => p.bold) ? { bold: true } : {}),
           ...(align === "ctr" ? { align: "center" } : align === "r" ? { align: "right" } : {}),
@@ -613,6 +614,7 @@ export async function slideScene(buffer, n, uploads) {
           kind: "text",
           name: title ? "title" : type === "subTitle" ? "subtitle" : "text",
           text,
+          said: wordsColourOf(tx, kid(el, "p:style"), theme),
           ...frac(box),
           ...(title || paras.some((p) => p.bold) ? { bold: true } : {}),
           ...(align === "ctr" ? { align: "center" } : align === "r" ? { align: "right" } : {}),
@@ -658,7 +660,7 @@ export async function slideScene(buffer, n, uploads) {
   return {
     aspect: W / H,
     title: pieces.find((p) => p.role === "title")?.text ?? "",
-    pieces,
+    pieces: wordsOverShapes(pieces),
     steps,
     notes: await notesText(read, slidePath, rels),
     skipped,

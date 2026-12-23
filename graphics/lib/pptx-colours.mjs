@@ -143,6 +143,42 @@ export const wordsColourOf = (txBody, style, theme) => {
   return fontRef ? colourOf(fontRef, theme) : null;
 };
 
+// "#RRGGBB" or "rgba(…)" → { rgb, alpha }, or null.
+const readColour = (c) => {
+  if (/^#[0-9a-f]{6}$/i.test(c ?? "")) return { rgb: toRgb(c.slice(1)), alpha: 1 };
+  const m = /^rgba\(([\d.]+),([\d.]+),([\d.]+),([\d.]+)\)$/.exec(c ?? "");
+  return m ? { rgb: [+m[1], +m[2], +m[3]], alpha: +m[4] } : null;
+};
+const lum = (rgb) => rgb.map(toLinear).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+/** How far apart two colours are to read, from 1 (the same) to 21 (black on white). */
+export const contrast = (a, b) => {
+  const [x, y] = [a, b].map((c) => lum(readColour(c)?.rgb ?? [0, 0, 0]));
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+};
+const solid = (fill) => (readColour(fill)?.alpha ?? 0) >= 0.5;
+
+/**
+ * Words' colours, from what's behind them. A deck often puts a card's words in a text box over the card, not in it.
+ * Those on a filled shape take the deck's colour (`said`), or black or white if it didn't say or can't be read there.
+ * With no filled shape behind them they're on the graphic's own background, so they're left to its colour: the deck's
+ * was for the deck's. `pieces` are back to front; each one's `said` is taken off.
+ */
+export const wordsOverShapes = (pieces) =>
+  pieces.map(({ said, ...p }, i) => {
+    if (!p.text || (p.kind === "shape" && solid(p.fill))) return p;
+    const under = pieces.slice(0, i).findLast((s) => {
+      if (s.kind !== "shape" || !solid(s.fill)) return false;
+      const w = Math.min(p.x + p.w, s.x + s.w) - Math.max(p.x, s.x);
+      const h = Math.min(p.y + p.h, s.y + s.h) - Math.max(p.y, s.y);
+      return w > 0 && h > 0 && w * h > 0.5 * p.w * p.h;
+    });
+    const { textColour, ...bare } = p;
+    const deck = said ?? textColour;
+    const { textColour: _, ...own } = p.deckColours ?? {};
+    const ink = under && (deck && contrast(deck, under.fill) >= 2 ? deck : contrast("#FFFFFF", under.fill) >= 4.5 ? "#FFFFFF" : "#000000");
+    return { ...bare, ...(ink ? { textColour: ink } : {}), ...(p.deckColours ? { deckColours: { ...own, ...(ink ? { textColour: ink } : {}) } } : {}) };
+  });
+
 const findAllDeep = (el, name, out = []) => {
   for (const c of el?.children ?? []) {
     if (c.name === name) out.push(c);

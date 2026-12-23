@@ -897,17 +897,20 @@ the dialog and it carries on.
 
 1. Drop in the script (`.docx`), choose it, or paste its words. The app finds what it asks to have on screen: `[Slide 1]`,
    a line that says `Slide 1`, `[Display: "a quotation" – its source]`, `[Show this list]` and the like.
-2. Choose the video, if the script covers several. If it's split in the wrong place, use **New video from here** or **Join to the one before**.
+2. Choose the video, if the script covers several. If it's split in the wrong place, use **New video from here** (in the **⋯** menu beside a cue) or, on a video's first cue, **Join to the video before** (same menu).
 3. **Choose its deck…** for the slides. A deck is used for the next video too if the slide numbers carry on.
    No deck? Pictures and clips in the script's folder are found too (see **Pictures and clips beside the script**, below).
 4. With some of the video on Resolve's timeline, each graphic gets the time its words are said. The cut can be rough: parts can be
    missing, and where a line was said more than once, the last full take is used. **Read the timeline again** after more cutting.
-5. Put the playhead where you're working. When you open **Script…** again, the graphic that belongs there is marked. **Open** fills it in, times its
+5. Put the playhead where you're working. When you open **Script…** again, the graphic that belongs there is marked. Click a row to mark another. **Open** fills it in, times its
    lines to what's said, keeps it up until what's on it has been read, and sets its place, so **On the timeline** puts it there. Check it and change it.
 6. **Back to list** (under the Stage card), then **Open** the next. Each keeps its changes, timings and place: open it again and it's as you left it.
 7. **Export all ready** sends every one you've opened to the export queue, with the settings in **Export settings…**. Or export each as you go.
 
-The list says where each graphic is up to: **Ready to export** (you've opened it), **Exporting**, **Exported**, **Changed since its export** or
+The **⋯** beside each cue has what you'll only need now and then: timing it from the words on its other side, joining, starting again and
+leaving it out. **Deck**, **Files** and **Background**, at the top, are for the whole video. Hover over a cue to read all of it.
+
+The list says where each graphic is up to: **Ready** (you've opened it), **Exporting**, **Exported**, **Changed since its export** or
 **Its export failed**. It also says from when to when it's on screen. If you choose another way to make one, open it: until then it isn't
 exported with the rest.
 
@@ -916,7 +919,7 @@ exported with the rest.
   go to the media pool, and the list says how many.
 - **If the cut moves**, graphics whose words are now somewhere else say so. **Move it with them** moves its place by the same amount, keeping its
   timings. For one that's exported, check whether its clip moved with the cut before exporting it again.
-- **Start again** makes a graphic from the script again, without your changes. **Start this video again…** (top right) does that for the whole
+- **Start again** makes a graphic from the script again, without your changes. **Start again…**, at the top, does that for the whole
   video. Your other videos, the deck and exported files stay, and **Undo starting again** brings your graphics back until you close the list.
   With **Replace earlier versions** on, exporting them again replaces the clips from before, unless one is now a different kind of graphic.
 - **Leave out** takes a graphic off the list, such as one you've put in with another. **Left out**, under the list, has it to **Put back**.
@@ -929,10 +932,10 @@ exported with the rest.
   open with that slide's picture on the left. For the ones after it, or any other words, choose
   **Beside slide 4's picture** from the list: it's there for the slides asked for just before and after them. It's timed to the words
   and opens in the Slide Rebuilder, so you can move and size either part.
-- **Several slides as one graphic:** **Join with the one above** puts a slide in with the slide listed before it, and you can join more to
+- **Several slides as one graphic:** **Join with the one above**, in a cue's **⋯** menu, puts a slide in with the slide listed before it, and you can join more to
   those. They can be their pictures **one at a time**, **side by side**, a **grid** or a **carousel**, or the whole slides one after
   another. Each picture comes in when its slide does in the script, so one can stay up a while if the next is much later. Slides asked
-  for all together share the time. **Separate them** makes them graphics of their own again, as they were.
+  for all together share the time. It's greyed out, with the reason, on a cue that can't join the one above. **Separate them** makes them graphics of their own again, as they were.
 - **Background** sets the colour and background of all the script's graphics, apart from any you've given their own. Until you
   choose, they take the last graphic's. You can still change one by itself on its Stage card. A few short points start as a side panel; longer slides, and ones with a picture,
   start full screen.
@@ -940,14 +943,13 @@ exported with the rest.
   back. Each is made from the script and deck, so changes don't carry from one kind to another, but the ones you made are there if you
   change back. After you open another cue or reload the app, **Made as** works as it does for any other graphic (below).
 - A cue can go with the words after it or before it. A slide with a quotation that's read out just before its cue
-  comes in as it's read. If it's the wrong side, click **Use the words before** (or **after**).
+  comes in as it's read. If it's the wrong side, choose **Time it from the words before it** (or **after it**) from its **⋯** menu.
 - **Pictures and clips beside the script.** Choose the script with **Choose a script…** and the app looks in its folder, and in folders
   inside it. If you drop or paste a script, drop its pictures in with it, or use **Choose pictures…** to show it the folder. It matches them by number
   first (`[SHOW IMAGE 6.1.1]` finds `6.1.1.jpg`, `Image 6.1.1.png` or `Fig 6-1-1.jpg`), then by name (`[Show an image of the harbour]` finds
-  `harbour view.jpg`), and shows which it found. If two fit, or none, it doesn't guess: choose from the list on the cue, which can also change one it got
-  wrong. With no deck, `[Slide 3]` finds `Slide 3.jpg` or `3.jpg`. Captions in the script are filled in, and
+  `harbour view.jpg`), and shows the one it found: click it to use another. If two fit, or none, it doesn't guess: choose from the list on the cue. With no deck, `[Slide 3]` finds `Slide 3.jpg` or `3.jpg`. Captions in the script are filled in, and
   `[REPLACE IMAGE 1 WITH 2]` brings in the second picture. From there they work like a deck's pictures: full screen, joined together, or
-  beside a quotation. **Look again** finds files added since. The app keeps its own copy of the ones you use.
+  beside a quotation. **Files**, at the top, has **Look again**, which finds files added since, and **Change folder…**. The app keeps its own copy of the ones you use.
 - **A clip to play** (`[Cut away to play "Song of the harbour"]`) finds its sound or video file by name and makes a **Clip card**. The app
   never changes the edit, so the list says how long a gap it needs and where: open up that much space, then export it. If the clip plays instead
   of something being read out, it says to check whether those words need cutting. For proper footage, choose **The video itself** and **Add**

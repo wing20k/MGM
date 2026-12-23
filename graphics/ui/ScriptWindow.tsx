@@ -12,6 +12,7 @@ import { type ExportSettings, type Item, shortFolder } from "./Exports";
 import { durationInFrames, GRAPHICS, type GraphicType } from "../src/mgm/registry";
 import { canGo, exportOf, freshSet, keepingUp, markOf, movedSince, savedAs, type ScriptSet, type SetState, stateOf } from "./scriptSet";
 import type { ScriptSets, SetInfo } from "./useScriptSet";
+import { type MenuAction, PopMenu } from "./PopMenu";
 import { type Cue, readScript, type ScriptLine, scriptLines, type ScriptVideo } from "./script";
 import { alignWords, coverage, placeCue, quietFrom, saidBy, type Side, spokenOf } from "./scriptAlign";
 import { type CanTranscribe, Transcribing } from "./Transcribe";
@@ -49,7 +50,7 @@ const spanOf = (g: { type: GraphicType; props: Props }, when: When) => {
   if (at?.timeline !== when.timeline) return "";
   const from = at.frame / when.fps;
   const long = durationInFrames({ ...g.props, fps: when.fps } as never) / when.fps;
-  return `On screen ${clock(from)} to ${clock(from + long)}. `;
+  return `${clock(from)} to ${clock(from + long)}`;
 };
 
 /** Where a cue's graphic is up to. */
@@ -64,7 +65,7 @@ const SetNote: React.FC<{ state: SetState; item?: Item }> = ({ state, item }) =>
 
 /** A cue as it was opened: what it can be made as, and what's needed to make it again another way. */
 export type OpenedCue = { cue: string; raw: string; options: ScriptOption[]; deck: File | null; when: When | null; look: Props };
-const STATES: Record<SetState, string> = { new: "", waiting: "Needs its code", ready: "Ready to export", exporting: "Exporting", done: "Exported", changed: "Changed since its export", failed: "Its export failed" };
+const STATES: Record<SetState, string> = { new: "", waiting: "Needs its code", ready: "Ready", exporting: "Exporting", done: "Exported", changed: "Changed since its export", failed: "Its export failed" };
 const day = (at: string) => (at ? new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
 
 const filesNote = (files: ScriptFile[], folder?: string) => {
@@ -75,28 +76,36 @@ const filesNote = (files: ScriptFile[], folder?: string) => {
   return has ? `${has} in ${name}` : `No pictures or clips in ${name}`;
 };
 
-/** The file a cue uses, to see and to change; or the ones it might mean, to choose from. */
-const FileMenu: React.FC<{ cue: Cue; found: Found; files: ScriptFile[]; inDeck: boolean; chosen?: string[]; onChoose: (names: string[] | null) => void }> = ({ cue, found, files, inDeck, chosen, onChoose }) => {
+/** The file a cue uses, to see and to click for another; or the ones it might mean, to choose from. */
+const FileMenu: React.FC<{ cue: Cue; found: Found; files: ScriptFile[]; chosen?: string[]; onChoose: (names: string[] | null) => void }> = ({ cue, found, files, chosen, onChoose }) => {
   const clip = cue.kind === "clip";
-  if (inDeck || (!clip && cue.kind !== "picture" && cue.kind !== "slide")) return null;
   const all = files.filter((f) => (f.kind !== "picture") === clip);
-  if (!all.length || (cue.kind === "slide" && !found.files.length && !found.like.length)) return null;
   const named = (f: ScriptFile) => <option key={f.name} value={f.name}>{isDropped(f) ? f.name.replace(/^.*?\//, "") : f.name}</option>;
-  const problem = found.files.find((f) => f.problem)?.problem;
-  const waiting = !problem && found.files.some((f) => !f.url && !f.sound);
-  return (
-    <div className="script-file">
-      {found.files.slice(0, 4).map((f) => { const src = f.url ?? f.still; return src && <img key={f.name} src={src} alt="" title={f.name} />; })}
-      <select aria-label={clip ? "Clip" : "Picture"} value={chosen ? chosen.join("|") : found.files.length ? found.files.map((f) => f.name).join("|") : ""} onChange={(e) => onChoose(e.target.value ? [e.target.value] : null)}>
-        {(chosen || !found.files.length) && <option value="">{chosen ? "As the script says" : clip ? "Which clip?…" : "Which picture?…"}</option>}
-        {found.files.length > 1 && <option value={found.files.map((f) => f.name).join("|")}>{found.files.map((f) => plainName(f.name)).join(" and ")}</option>}
-        {found.like.length > 0 && <optgroup label="Most like it">{found.like.map(named)}</optgroup>}
-        {found.like.length > 0 ? <optgroup label="The rest">{all.filter((f) => !found.like.includes(f)).map(named)}</optgroup> : all.map(named)}
-      </select>
-      {problem && <span className="hint warn">{problem}</span>}
-      {waiting && <span className="hint">Reading it…</span>}
-    </div>
+  const using = found.files.map((f) => f.name);
+  const pick = (
+    <select aria-label={clip ? "Clip" : "Picture"} value={chosen ? chosen.join("|") : using.join("|")} onChange={(e) => onChoose(e.target.value ? [e.target.value] : null)}>
+      {(chosen || !using.length) && <option value="">{chosen ? "As the script says" : clip ? "Which clip?…" : "Which picture?…"}</option>}
+      {using.length > 1 && <option value={using.join("|")}>{found.files.map((f) => plainName(f.name)).join(" and ")}</option>}
+      {found.like.length > 0 && <optgroup label="Most like it">{found.like.map(named)}</optgroup>}
+      {found.like.length > 0 ? <optgroup label="The rest">{all.filter((f) => !found.like.includes(f)).map(named)}</optgroup> : all.map(named)}
+    </select>
   );
+  if (!using.length) return pick;
+  // The menu lies over the picture, unseen, so a click on the picture opens it.
+  const src = found.files.map((f) => f.url ?? f.still).find(Boolean);
+  return (
+    <span className="script-thumb" title={`${using.join(", ")}\nClick to use another`}>
+      {src ? <img src={src} alt="" /> : <span aria-hidden="true">{clip ? "♪" : "…"}</span>}
+      {using.length > 1 && <b>{using.length}</b>}
+      {pick}
+    </span>
+  );
+};
+/** Whether a cue has files to show or to choose from. */
+const takesFile = (cue: Cue, found: Found, files: ScriptFile[], inDeck: boolean) => {
+  if (inDeck || !["clip", "picture", "slide"].includes(cue.kind)) return false;
+  if (cue.kind === "slide" && !found.files.length && !found.like.length) return false;
+  return files.some((f) => (f.kind !== "picture") === (cue.kind === "clip"));
 };
 
 /** How long a gap a clip needs where it goes, as nothing here moves the edit. */
@@ -104,14 +113,14 @@ const ClipNote: React.FC<{ cue: Cue; file?: ScriptFile; at: number | null; made?
   const long = made ? made.props.durationInSeconds : file?.sound ? file.sound.seconds + 1 : null;
   const quiet = at === null ? null : quietFrom(at, words);
   return (
-    <p className="hint">
+    <>
       {long !== null && (at === null || quiet === null
-        ? `Needs a ${round(long)}-second gap. `
+        ? <span>Needs a {round(long)}s gap</span>
         : quiet >= long
-          ? `There's room for its ${round(long)} seconds at ${clock(at)}. `
-          : <b className="warn">Needs a {round(long)}-second gap at {clock(at)}: {quiet < 0.3 ? "there's no pause there now" : `there are only ${round(quiet)}s before the next words`}. </b>)}
-      {cue.readOut && "It plays instead of the words after it: if they were read out, cut that part."}
-    </p>
+          ? <span>There's room for its {round(long)}s</span>
+          : <span className="warn" title={`Open up ${round(long)} seconds at ${clock(at)}: ${quiet < 0.3 ? "there's no pause there now" : `there are only ${round(quiet)} seconds before the next words`}`}>Needs a {round(long)}s gap ({quiet < 0.3 ? "none" : `${round(quiet)}s`} now)</span>)}
+      {cue.readOut && <span title="It plays instead of the words after it: if they were read out, cut that part">Replaces the words after it</span>}
+    </>
   );
 };
 
@@ -150,6 +159,7 @@ export const ScriptWindow: React.FC<{
   const change = (patch: Partial<ScriptSet>) => sets.change((s) => ({ ...s, ...patch }));
   const [earlier, setEarlier] = useState<SetInfo[]>([]);
   const [undo, setUndo] = useState<{ was: ScriptSet; video: string; cues: string[] } | null>(null); // the list as it was before starting again
+  const [picked, setPicked] = useState<string | null>(null); // the cue last clicked in the list
   const [note, setNote] = useState(""); // how the last Export all went
   const findEarlier = () => api<{ sets: SetInfo[] }>("/api/sets").then((r) => setEarlier(r.sets), () => {});
   useEffect(() => {
@@ -347,7 +357,9 @@ export const ScriptWindow: React.FC<{
   const timed = rows.filter((r) => r.place?.at != null);
   // The one that belongs at the playhead: the nearest, within half a minute.
   const here = playhead === null ? undefined : timed.filter((r) => r.key && r.key !== NOTHING).sort((a, b) => Math.abs(a.place!.at! - playhead) - Math.abs(b.place!.at! - playhead))[0];
-  const hereId = here && Math.abs(here.place!.at! - playhead!) < 30 ? here.cue.id : null;
+  const atPlayhead = here && Math.abs(here.place!.at! - playhead!) < 30 ? here.cue.id : null;
+  // Marked: the one last clicked, or until then the one at the playhead.
+  const hereId = picked && rows.some((r) => r.cue.id === picked) ? picked : atPlayhead;
   const hereRow = useRef<HTMLDivElement>(null);
   useEffect(() => void hereRow.current?.scrollIntoView({ block: "nearest" }), [hereId, video?.id]);
 
@@ -414,10 +426,20 @@ export const ScriptWindow: React.FC<{
   // Slides as one graphic: kept the way the first was made, if that's one of several already.
   const joinUp = (r: (typeof rows)[number], to: (typeof rows)[number]) => {
     if (!saved) return;
+    setPicked(to.cue.id);
     const cues = [to.cue, ...to.with, r.cue, ...r.with];
     const how = sameJoined(to.key, togetherOptions(cues));
     change({ joined: { ...saved.joined, ...Object.fromEntries([r.cue, ...r.with].map((c) => [c.id, to.cue.id])) }, picks: how ? { ...saved.picks, [to.cue.id]: how.key } : saved.picks });
   };
+  /** Why a cue can't be joined to the one above it, if it can't. */
+  const noJoin = (a: Cue, b: Cue) => {
+    if (canJoin(a, b)) return null;
+    const pictures = (c: Cue) => c.kind === "slide" || c.kind === "picture";
+    if (!pictures(a) || !pictures(b)) return "Only slides or pictures next to each other can join";
+    if (a.kind === "slide" && b.kind === "slide" && !deck) return "Choose the deck first";
+    return isPicture(a) && isPicture(b) ? "Choose their pictures first" : "One is in the deck and the other isn't";
+  };
+  const joinVideos = () => saved && video && change({ splits: saved.splits.filter((l) => l !== video.line), joins: [...saved.joins, video.line], video: videos[k - 1].id });
   const separate = (r: (typeof rows)[number]) => {
     if (!saved) return;
     const not = (list: Record<string, string>, gone: string[]) => Object.fromEntries(Object.entries(list).filter(([c]) => !gone.includes(c)));
@@ -488,50 +510,87 @@ export const ScriptWindow: React.FC<{
           </>
         ) : video ? (
           <>
-            <div className="script-bar">
+            <div className="script-bar script-video">
               <select aria-label="Video" value={video.id} onChange={(e) => change({ video: e.target.value })}>
                 {videos.map((v) => (
                   <option key={v.id} value={v.id}>{`${v.name} (${v.cues.length} cue${v.cues.length === 1 ? "" : "s"})`}</option>
                 ))}
               </select>
-              {k > 0 && (
-                <button title="These cues are part of the same video as the ones before" onClick={() => change({ splits: saved.splits.filter((l) => l !== video.line), joins: [...saved.joins, video.line], video: videos[k - 1].id })}>
-                  Join to the one before
-                </button>
+              {mine ? (
+                <PopMenu label="Deck ✓" title={mine.name} disabled={!!busy}>
+                  {(close) => (
+                    <>
+                      <p className="hint">{mine.name}</p>
+                      <button onClick={() => (close(), deckPicker.current?.click())}>Change deck…</button>
+                    </>
+                  )}
+                </PopMenu>
+              ) : (
+                <button className={slidesIn(video).length ? "wanted" : ""} disabled={!!busy} title={slidesIn(video).length ? "Its slides need the .pptx" : "The .pptx its slides are in"} onClick={() => deckPicker.current?.click()}>Choose its deck…</button>
               )}
-              <button onClick={() => deckPicker.current?.click()}>{mine ? "Change deck…" : "Choose its deck…"}</button>
-              <span className="hint">{mine ? mine.name : slidesIn(video).length ? "Its slides need the .pptx" : ""}</span>
-              <span className="spacer" />
+              {saved.folder ? (
+                <PopMenu label={files.length ? `Files (${files.length})` : "Files"} title={filesNote(files, saved.folder)} disabled={!!busy}>
+                  {(close) => (
+                    <>
+                      <p className="hint" title={saved.folder}>{filesNote(files, saved.folder)}</p>
+                      <button title="If you've added or changed files in it" onClick={() => (close(), lookAgain())}>Look again</button>
+                      <button onClick={() => (close(), pickFolder())}>Change folder…</button>
+                    </>
+                  )}
+                </PopMenu>
+              ) : (
+                <button disabled={!!busy} title={`${filesNote(files)}${files.length ? ". Choose a folder to add more" : ""}`} onClick={pickFolder}>{files.length ? `Files (${files.length})…` : "Choose pictures…"}</button>
+              )}
+              <PopMenu label={<><i className="look-dot" style={{ background: brand.colours.find((c) => c.id === look.colour)?.hex }} />Background</>} disabled={!!busy}>
+                <div className="script-bar"><BackgroundPicker brand={brand} look={look} onChange={(patch) => onLook(look, { ...look, ...patch })} /></div>
+                <p className="hint">For every graphic here, unless you've given one its own</p>
+              </PopMenu>
               {undo?.video === video.id && <button onClick={() => (onUndoRestart(undo.was, undo.cues), setUndo(null))}>Undo starting again</button>}
-              <button disabled={!!busy || !begun} title="Every graphic in this video from the script again, without your changes" onClick={restart}>Start this video again…</button>
-            </div>
-            <div className="script-bar">
-              <button disabled={!!busy} title="Where the pictures and clips the script asks for are. You can also drop them here." onClick={pickFolder}>{saved.folder ? "Change folder…" : "Choose pictures…"}</button>
-              {saved.folder && <button disabled={!!busy} title="If you've added or changed files in it" onClick={lookAgain}>Look again</button>}
-              <span className="hint" title={saved.folder}>{filesNote(files, saved.folder)}</span>
-            </div>
-            <div className="script-bar">
-              <span className="slider-name">Background</span>
-              <BackgroundPicker brand={brand} look={look} onChange={(patch) => onLook(look, { ...look, ...patch })} />
-              <span className="hint">For every graphic here, unless you've given one its own</span>
+              <button disabled={!!busy || !begun} title="Every graphic in this video from the script again, without your changes" onClick={restart}>Start again…</button>
             </div>
             {resolveEnabled && (
               <div className="script-bar">
-                <button disabled={!!busy} onClick={() => void readTimeline()}>Read the timeline again</button>
                 {said && (
                   <span className="hint">
                     {map && map.script >= 0.05
-                      ? `${said.timeline?.name ?? "The timeline"}: ${Math.round(map.script * 100)}% of this script is on it. ${timed.length} of ${rows.length} have a time.`
+                      ? `${timed.length === rows.length ? "✓ " : ""}${said.timeline?.name ?? "The timeline"}: ${Math.round(map.script * 100)}% of this script is on it. ${timed.length} of ${rows.length} have a time.`
                       : `${said.timeline?.name ?? "The timeline"} doesn't have this script's words on it yet, so there are no times.`}
                   </span>
                 )}
+                <span className="spacer" />
+                <button disabled={!!busy} onClick={() => void readTimeline()}>Read the timeline again</button>
               </div>
             )}
             <Transcribing said={said} any={!!said?.words.length} read={read} show={show} />
             <div className="script-cues">
               {!rows.length && <p className="hint" style={{ padding: 12 }}>There are no cues in this one. Cues are in square brackets, or a line such as Slide 1.</p>}
-              {rows.map((r, i) => (
-                <div key={r.cue.id} ref={r.cue.id === hereId ? hereRow : undefined} className={`script-cue${r.cue.id === hereId ? " here" : ""}`}>
+              {rows.map((r, i) => {
+                const takes = !r.with.length && takesFile(r.cue, r.found, files, inDeck(r.cue));
+                const file = <FileMenu cue={r.cue} found={r.found} files={files} chosen={saved.chosen?.[r.cue.id]} onChoose={(names) => change({ chosen: names ? { ...saved.chosen, [r.cue.id]: names } : Object.fromEntries(Object.entries(saved.chosen ?? {}).filter(([c]) => c !== r.cue.id)) })} />;
+                const problem = takes && r.found.files.find((f) => f.problem)?.problem;
+                // What's done now and then. What a cue needs seeing to stays in view, on its row.
+                const more: MenuAction[] = [
+                  ...(r.either && r.place && !r.cue.spent
+                    ? [{
+                        label: `Time it from the words ${r.place.side === "after" ? "before" : "after"} it`,
+                        about: `Now the words ${r.place.side} it${r.place.how === "own" ? ", where it's read out" : ""}`,
+                        run: () => change({ sides: { ...saved.sides, [r.cue.id]: r.place!.side === "after" ? "before" : "after" } }),
+                      }]
+                    : []),
+                  ...(i > 0
+                    ? [{ label: "Join with the one above", about: noJoin(rows[i - 1].cue, r.cue) ?? "Makes the two one graphic", disabled: !!noJoin(rows[i - 1].cue, r.cue), run: () => joinUp(r, rows[i - 1]) }]
+                    : k > 0
+                      ? [{ label: "Join to the video before", about: `These cues are part of “${videos[k - 1].name.slice(0, 40)}”`, run: () => void joinVideos() }]
+                      : []),
+                  ...(r.with.length ? [{ label: "Separate them", about: "Each a graphic of its own again", run: () => separate(r) }] : []),
+                  ...(r.made && r.key !== NOTHING && r.options.some((o) => o.key === r.key)
+                    ? [{ label: "Start again…", about: "From the script, without your changes", disabled: !!busy, run: () => void (window.confirm("Make this one from the script again? Your changes to it go.") && open(r, true)) }]
+                    : []),
+                  ...(i > 0 ? [{ label: "New video from here", about: "This cue and the ones after it", run: () => change({ splits: [...saved.splits, r.cue.line], joins: saved.joins.filter((l) => l !== r.cue.line), video: `v${r.cue.line}` }) }] : []),
+                  { label: "Leave out", about: "You can put it back from the bottom", run: () => change({ off: { ...saved.off, [r.cue.id]: true } }) },
+                ];
+                return (
+                <div key={r.cue.id} aria-current={r.cue.id === hereId || undefined} title={r.cue.id === atPlayhead ? "At the playhead" : undefined} onClickCapture={() => setPicked(r.cue.id)} ref={r.cue.id === hereId ? hereRow : undefined} className={`script-cue${r.cue.id === hereId ? " here" : ""}`}>
                   <div className="tick">
                     {r.made && canGo(states[i].state) && (
                       <input
@@ -546,46 +605,28 @@ export const ScriptWindow: React.FC<{
                   <div className="when">
                     {r.place?.at != null ? <button className="link" title="Move Resolve's playhead there" onClick={() => goTo(r.place!.at!)}>{clock(r.place.at)}</button> : <span className="hint">{said ? "Not yet" : "–"}</span>}
                   </div>
-                  <div>
-                    {[r.cue, ...r.with].map((c) => <p key={c.id} className="raw" title={c.raw}>{c.raw}</p>)}
-                    {r.cue.kind === "clip" && <ClipNote cue={r.cue} file={r.found.files[0]} at={r.place?.at ?? null} made={r.made && r.made.key === r.key ? r.made : undefined} words={said?.words ?? []} />}
-                    <p className="hint">
-                      {r.made && <SetNote state={states[i].state} item={exportOf(r.made, items)} />}
-                      {r.made && !r.made.sent && (Object.values(r.made.others ?? {}).some((v) => v.sent) || Object.keys(saved.ids?.[r.cue.id] ?? {}).some((t) => t !== r.made!.type)) && "It was exported another way before: that clip stays until you delete it. "}
-                      {r.made && r.made.key !== r.key && r.key !== NOTHING && "Open it to make it this way. "}
-                      {r.made && states[i].when && spanOf(r.made, states[i].when!)}
-                      {r.cue.id === onScreen && "In the editor. "}
-                      {r.cue.id === hereId && "At the playhead. "}
-                      {states[i].moved && (
-                        <>
-                          {states[i].state === "done" ? "Its words have moved since: check its clip has too." : states[i].moved === "moved" ? "Its words have moved." : "Its words are on the timeline now."}{" "}
-                          <button className="link" title={states[i].moved === "moved" ? "Moves where it goes on the timeline to match. Its own timings stay, but a chatbot's graphic has its moments moved with their words." : "Sets where it goes, and times its lines to what's said"} onClick={() => move({ [r.cue.id]: states[i].when! })}>
-                            {states[i].state === "done" ? "Or export it again there" : states[i].moved === "moved" ? "Move it with them" : "Put it there"}
-                          </button>{" "}
-                        </>
-                      )}
-                      {r.made && r.key !== NOTHING && r.options.some((o) => o.key === r.key) && (
-                        <button className="link" title="Makes it from the script again, without your changes" onClick={() => window.confirm("Make this one from the script again? Your changes to it go.") && open(r, true)}>Start again</button>
-                      )}{" "}
-                      {r.either && r.place && !r.cue.spent && (
-                        <>
-                          Goes with the words {r.place.side} it{r.place.how === "own" ? ", where it's read out" : ""}.{" "}
-                          <button className="link" onClick={() => change({ sides: { ...saved.sides, [r.cue.id]: r.place!.side === "after" ? "before" : "after" } })}>
-                            Use the words {r.place.side === "after" ? "before" : "after"}
-                          </button>{" "}
-                        </>
-                      )}
-                      {i > 0 && (
-                        <button className="link" title="This cue and the ones after it are another video" onClick={() => change({ splits: [...saved.splits, r.cue.line], joins: saved.joins.filter((l) => l !== r.cue.line), video: `v${r.cue.line}` })}>
-                          New video from here
-                        </button>
-                      )}{" "}
-                      {r.with.length > 0 && <button className="link" title="Each a graphic of its own again" onClick={() => separate(r)}>Separate them</button>}{" "}
-                      {i > 0 && canJoin(rows[i - 1].cue, r.cue) && (
-                        <button className="link" title="One graphic with both their pictures: one at a time, side by side, a grid or a carousel" onClick={() => joinUp(r, rows[i - 1])}>Join with the one above</button>
-                      )}{" "}
-                      <button className="link" title="Takes it off the list. You can put it back from the bottom." onClick={() => change({ off: { ...saved.off, [r.cue.id]: true } })}>Leave out</button>
-                    </p>
+                  <div className="said-cue">
+                    <div>
+                      {[r.cue, ...r.with].map((c) => <p key={c.id} className="raw" title={c.raw}>{c.raw.replace(/^\[([\s\S]*)\]$/, "$1")}</p>)}
+                      <div className="hint notes">
+                        {r.made && <SetNote state={states[i].state} item={exportOf(r.made, items)} />}
+                        {r.made && states[i].when && spanOf(r.made, states[i].when!) && <span title="When it's on screen">{spanOf(r.made, states[i].when!)}</span>}
+                        {r.cue.id === onScreen && <span>In the editor</span>}
+                        {r.made && r.made.key !== r.key && r.key !== NOTHING && <span>Open it to make it this way</span>}
+                        {r.cue.kind === "clip" && r.key !== NOTHING && <ClipNote cue={r.cue} file={r.found.files[0]} at={r.place?.at ?? null} made={r.made && r.made.key === r.key ? r.made : undefined} words={said?.words ?? []} />}
+                        {problem ? <span className="warn">{problem}</span> : r.found.files.some((f) => !f.url && !f.sound) && takes && <span>Reading its file…</span>}
+                        {r.made && !r.made.sent && (Object.values(r.made.others ?? {}).some((v) => v.sent) || Object.keys(saved.ids?.[r.cue.id] ?? {}).some((t) => t !== r.made!.type)) && <span>It was exported another way before: that clip stays until you delete it</span>}
+                        {states[i].moved && (
+                          <>
+                            <span className="warn">{states[i].state === "done" ? "Its words have moved since: check its clip has too" : states[i].moved === "moved" ? "Its words have moved" : "Its words are on the timeline now"}</span>
+                            <button className="small" title={states[i].moved === "moved" ? "Moves where it goes on the timeline to match. Its own timings stay, but a chatbot's graphic has its moments moved with their words." : "Sets where it goes, and times its lines to what's said"} onClick={() => move({ [r.cue.id]: states[i].when! })}>
+                              {states[i].state === "done" ? "Export it again there" : states[i].moved === "moved" ? "Move it with them" : "Put it there"}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    {takes && r.found.files.length > 0 && file}
                   </div>
                   <div className="what">
                     {r.key ? (
@@ -595,14 +636,16 @@ export const ScriptWindow: React.FC<{
                           <option key={v.key} value={v.key}>{GRAPHICS[v.type].label} (as you made it)</option>
                         ))}
                       </select>
-                    ) : (
+                    ) : !takes || r.found.files.length ? (
                       <span className="hint">{r.cue.spent ? "Goes with the one after it" : NOTE[r.cue.kind] ?? (r.cue.kind === "slide" ? (deck ? `The deck has no slide ${r.cue.slide}` : "Choose the deck first") : "Its words weren't found: add it by hand")}</span>
-                    )}
-                    {!r.with.length && <FileMenu cue={r.cue} found={r.found} files={files} inDeck={inDeck(r.cue)} chosen={saved.chosen?.[r.cue.id]} onChoose={(names) => change({ chosen: names ? { ...saved.chosen, [r.cue.id]: names } : Object.fromEntries(Object.entries(saved.chosen ?? {}).filter(([c]) => c !== r.cue.id)) })} />}
+                    ) : null}
+                    {takes && !r.found.files.length && file}
                   </div>
                   <div>{r.key && r.key !== NOTHING && (r.key.startsWith("footage:") ? resolveEnabled && <button disabled={!!busy || !r.place?.at} title="Puts the video itself on the timeline there, on free tracks" onClick={() => open(r)}>Add</button> : <button disabled={!!busy} className={r.cue.id === hereId ? "on" : ""} onClick={() => open(r)}>Open</button>)}</div>
+                  <PopMenu label="⋯" name={`More for ${r.cue.raw.slice(0, 60)}`} className="dots" actions={more} />
                 </div>
-              ))}
+                );
+              })}
             </div>
             {off.length > 0 && (
               <details className="script-off hint">

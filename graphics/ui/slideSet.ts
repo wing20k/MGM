@@ -1,0 +1,83 @@
+// A set with no script (23 Dec 2026): a deck, pictures or clips, with a row for each. They're cues like a script's, so
+// saving, joining, making and exporting them are the same. Where they go comes from what's said, or from the editor.
+import type { Cue, ScriptVideo } from "./script";
+import { readScript } from "./script";
+import { plainName } from "./scriptFiles";
+import type { DeckRead } from "./scriptGraphics";
+import type { ScriptSet } from "./scriptSet";
+import { slideTitle } from "./suggest";
+import { LIKELY, nameSaid, placeSlides, type SlideText, SURE } from "./slideMatch";
+import { type SaidWord, wordsOf } from "./transcriptMatch";
+
+export const BARE = "deck"; // the one video there is, and the name its deck is kept under
+export type BareSlide = { n: number; title: string };
+/** Where the editor put one: at a time on a timeline, and the words said from there on, to follow it when the cut changes. */
+export type Put = { at: number; timeline: string; words: string[]; wait: number };
+
+export const bareSlides = (deck: DeckRead): BareSlide[] => deck.slides.map((s) => ({ n: s.n, title: slideTitle(s).replace(/\s+/g, " ").trim().slice(0, 80) }));
+
+const cue = (c: Pick<Cue, "id" | "kind" | "raw" | "line"> & Partial<Cue>): Cue => ({ pos: 0, from: 0, inline: false, ...c });
+/** The videos a set has: its script's, or for one with no script, one with everything in it. */
+export const videosOf = (s: Pick<ScriptSet, "name" | "lines" | "splits" | "joins" | "bare" | "slides" | "files">): ScriptVideo[] => {
+  if (!s.bare) return readScript(s.lines, s);
+  const slides = (s.slides ?? []).map((x) => cue({ id: `slide:${x.n}`, kind: "slide", slide: x.n, raw: `Slide ${x.n}${x.title ? `: ${x.title}` : ""}`, line: x.n }));
+  const files = (s.files ?? []).map((f, i) => cue({ id: `file:${f.name}`, kind: f.kind === "picture" ? "picture" : "clip", file: f.name, raw: plainName(f.name.replace(/^.*\//, "")), line: slides.length + i + 1 }));
+  return [{ id: BARE, name: s.name, line: 0, spoken: [], cues: [...slides, ...files] }];
+};
+
+const FOLLOW = 6;
+/** One put at `at`, on what's said now. */
+export const putAt = (at: number, timeline: string, words: SaidWord[]): Put => {
+  const next = words.findIndex((w) => w.at >= at - 0.05);
+  // With nothing said for a while after it, there's nothing to follow it by.
+  if (next < 0 || words[next].at > at + 20) return { at, timeline, words: [], wait: 0 };
+  return { at, timeline, words: words.slice(next, next + FOLLOW).map((w) => wordsOf(w.text).join(" ")), wait: words[next].at - at };
+};
+/** Where that is now: at the same words, the nearest if they're said more than once. */
+export const putNow = (p: Put, timeline: string, words: SaidWord[]): number | null => {
+  const same = p.timeline === timeline ? p.at : null;
+  if (p.words.length < 3) return same;
+  const said = words.map((w) => wordsOf(w.text).join(" "));
+  const hits = said.flatMap((_, i) => (p.words.every((w, k) => said[i + k] === w) ? [Math.max(0, words[i].at - p.wait)] : []));
+  return hits.length ? hits.reduce((a, b) => (Math.abs(b - p.at) < Math.abs(a - p.at) ? b : a)) : same;
+};
+
+/** `hand`: where the editor put it. `own`: by its words. `likely`: probably there, by its words. */
+export type BarePlace = { at: number | null; how: "hand" | "own" | "likely" | "none" };
+export const placesOf = (cues: Cue[], deck: DeckRead | null, words: SaidWord[], timeline: string, puts: Record<string, Put> = {}): Map<string, BarePlace> => {
+  const hand = new Map(cues.map((c) => [c.id, puts[c.id] ? putNow(puts[c.id], timeline, words) : null]));
+  const slides = cues.filter((c) => c.kind === "slide");
+  const texts = slides.map((c): SlideText => {
+    const s = deck?.slides.find((x) => x.n === c.slide);
+    const chart = deck?.charts.filter((x) => x.slide === c.slide).map((x) => x.title ?? "") ?? [];
+    return s ? { own: [...s.boxes.flatMap((b) => b.paras.map((p) => p.text)), ...s.tables.flat(2), ...chart], notes: s.notes, alts: s.alts } : { own: [] };
+  });
+  const found = placeSlides(texts, words, slides.map((c) => hand.get(c.id)));
+  return new Map(
+    cues.map((c): [string, BarePlace] => {
+      const put = hand.get(c.id);
+      if (put != null) return [c.id, { at: put, how: "hand" }];
+      if (c.kind !== "slide") {
+        const at = nameSaid(c.raw, words);
+        return [c.id, at === null ? { at, how: "none" } : { at, how: "likely" }];
+      }
+      const p = found[slides.indexOf(c)];
+      return [c.id, p && p.chance >= LIKELY ? { at: p.at, how: p.chance >= SURE ? "own" : "likely" } : { at: null, how: "none" }];
+    }),
+  );
+};
+
+/** What's said, a sentence at a time, for finding a place in. */
+export const sentencesOf = (words: SaidWord[], most = 30): SaidWord[][] => {
+  const out: SaidWord[][] = [];
+  let now: SaidWord[] = [];
+  words.forEach((w, i) => {
+    now.push(w);
+    const next = words[i + 1];
+    if (!next || /[.!?]["”’)]*$/.test(w.text) || now.length >= most || next.at - (w.end ?? w.at + 0.3) > 1.5) {
+      out.push(now);
+      now = [];
+    }
+  });
+  return out;
+};

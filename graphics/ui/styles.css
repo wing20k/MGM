@@ -1180,12 +1180,26 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .script-bar h3 { margin: 0; }
 .script-bar .spacer { flex: 1; }
 .script-bar select { width: auto; max-width: 460px; }
-.script-window textarea { width: 100%; min-height: 220px; }
+.script-window textarea { width: 100%; min-height: 130px; }
 .script-window > .script-cues { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .script-cue { display: grid; grid-template-columns: 18px 44px minmax(0, 1fr) 230px 66px 36px; gap: 12px; align-items: center; padding: 9px 12px; border-top: 1px solid var(--line); }
 .script-cue:first-child { border-top: none; }
 .script-cue:not(.here):hover { background: rgba(255, 255, 255, 0.025); }
 .script-cue.here { background: var(--panel-2); box-shadow: inset 3px 0 0 var(--accent); }
+.script-cue.bare { grid-template-columns: 18px 84px minmax(0, 1fr) 230px 66px 36px; }
+.script-cue .likely { color: #e0a04a; text-align: left; }
+.script-video .bare-count { flex: 1; }
+.script-bar h4 { margin: 0; }
+.script-bare { padding-top: 12px; border-top: 1px solid var(--line); }
+.script-bar label.check { display: flex; align-items: center; gap: 6px; margin: 0; }
+.script-bar label.check input { width: auto; margin: 0; }
+.find-place { padding: 10px 12px 12px; border-top: 1px solid var(--line); background: var(--panel-2); }
+.find-place input { width: 220px; margin: 0; }
+.find-said { max-height: 240px; overflow: auto; margin-top: 8px; }
+.find-said p { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; margin: 0 0 6px; line-height: 1.6; }
+.find-said p button { display: inline; padding: 0 2px; border: none; border-radius: 3px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.find-said p button:hover, .find-said p button:focus-visible { background: var(--accent); color: #fff; }
+.find-said p button.hit { text-decoration: underline; font-weight: 600; }
 .script-cue p { margin: 0; }
 .script-cue .raw { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .script-cue .said-cue { display: flex; align-items: center; gap: 12px; }

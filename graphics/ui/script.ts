@@ -15,6 +15,7 @@ export type Cue = {
   kind: CueKind;
   raw: string; // as it's written
   slide?: number;
+  file?: string; // the picture or clip it is, in a set with no script
   words?: string;
   source?: string;
   items?: string[];

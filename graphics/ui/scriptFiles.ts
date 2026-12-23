@@ -90,7 +90,8 @@ const slideFile = (files: ScriptFile[], n: number) => {
 const inner = (raw: string) => raw.replace(/^\[|\]$/g, "");
 
 /** What a cue means of the script's files. `chosen`: names the editor chose, whatever it says. */
-export const filesFor = (cue: Pick<Cue, "kind" | "raw" | "slide">, files: ScriptFile[], chosen?: string[]): Found => {
+export const filesFor = (cue: Pick<Cue, "kind" | "raw" | "slide" | "file">, files: ScriptFile[], chosen?: string[]): Found => {
+  if (cue.file) return { files: files.filter((f) => f.name === cue.file), like: [] };
   if (chosen?.length) return { files: chosen.flatMap((n) => files.find((f) => f.name === n) ?? []), like: [] };
   const pictures = files.filter((f) => f.kind === "picture");
   if (cue.kind === "clip") return named(files.filter((f) => f.kind !== "picture"), inner(cue.raw));

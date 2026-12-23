@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.7.0
+
+### Added
+- **No script needed.** In **Script…**, choose or drop in a deck, pictures or clips, and each slide and file gets a row to open, join and export, as a script's graphics do. Slides are placed on the timeline by what's said: a time where the app is confident, **Probably 4:10** where it's worth checking, and **Not placed** where there's too little to go on, as with most slides that are only a picture
+- **Put it at the playhead** and **Find it in what's said…** place the rest, or move one. If the cut changes, it stays with the words it was put at
+
 ## 4.6.0
 
 ### Added

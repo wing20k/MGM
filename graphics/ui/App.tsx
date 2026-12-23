@@ -965,7 +965,7 @@ export const App: React.FC = () => {
         <div className="header-tools">
           {/* First, so the buttons after it stay where they were before podcasts came in. */}
           <button title="Turn a podcast episode's audio and transcript into a branded video" onClick={() => setPodcast({ id: null })}>Podcast video…</button>
-          <button title="Read a lecture's script and open the graphics it asks for, each at its place on Resolve's timeline" onClick={showScript}>Script…</button>
+          <button title="The graphics for a whole video, from its script, or from a deck or pictures, each at its place on Resolve's timeline" onClick={showScript}>Script…</button>
           <button onClick={() => { setTemplateNote(""); setTemplates("pick"); }}>Templates…</button>
           <button onClick={() => { setTemplateNote(""); setTemplates("save"); }}>Save as template…</button>
           {teamConfigured && (

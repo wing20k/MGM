@@ -3,11 +3,12 @@
 // its set as it changes. Everything here is a plain function on the set, so it can be tested.
 import { GRAPHICS, type GraphicType } from "../src/mgm/registry";
 import type { Props } from "./api";
-import { readScript, type ScriptLine } from "./script";
+import type { ScriptLine } from "./script";
 import type { ScriptFile } from "./scriptFiles";
 import type { Side } from "./scriptAlign";
 import { LEAD, timedAt, type When } from "./scriptGraphics";
 import { retimed } from "./retime";
+import { type BareSlide, type Put, videosOf } from "./slideSet";
 
 /** Which cue a graphic is, what it was made as, and when the cue's words were said when it was last placed (null: it's
  * been placed by hand since, so it's right where the words are when the list next looks). */
@@ -35,6 +36,9 @@ export type ScriptSet = {
   folder?: string; // where its pictures and clips are
   files?: ScriptFile[];
   chosen?: Record<string, string[]>; // the files the editor chose for a cue, by name
+  bare?: boolean; // there's no script: it's a deck's slides, and any pictures and clips
+  slides?: BareSlide[]; // that deck's
+  put?: Record<string, Put>; // where the editor put ones what's said couldn't place
   ids?: Record<string, Partial<Record<GraphicType, string>>>; // which graphics cues had before starting again, so exports replace them
 };
 export const freshSet = (name: string, lines: ScriptLine[]): ScriptSet => ({ name, lines, splits: [], joins: [], decks: {}, sides: {}, picks: {}, graphics: {}, leaveOut: {}, off: {}, joined: {} });
@@ -203,5 +207,5 @@ export const ownNames = (list: { type: GraphicType; name: string }[], taken: { t
   });
 };
 
-/** What the script says for a cue. */
-export const cueWords = (s: ScriptSet, cue: string): string => readScript(s.lines, s).flatMap((v) => v.cues).find((c) => c.id === cue)?.raw ?? "";
+/** What the script says for a cue, or which slide or file it is. */
+export const cueWords = (s: ScriptSet, cue: string): string => videosOf(s).flatMap((v) => v.cues).find((c) => c.id === cue)?.raw ?? "";

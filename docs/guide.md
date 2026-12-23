@@ -971,6 +971,20 @@ exported with the rest.
 - Speech recorded on a separate sound file isn't read yet: the words come from the video clips' own sound.
 - Without Resolve, the list and **Open** still work, without times.
 
+**No script?** In the same window, choose **Choose a deck or pictures…**, or drop them in: a PowerPoint, pictures, audio and video clips, or a mix.
+Each slide and file gets a row, and everything above about opening, joining, **Made as**, **Background** and exporting works the same.
+
+- **Slides are placed by what's said** on Resolve's timeline: the words on a slide, in its notes and in its pictures' alt text. They
+  needn't be read out, or be in the deck's order, and slides the video doesn't use are left alone.
+- A **time** means the app is confident of it. **Probably 4:10** is worth checking: click it to go there in Resolve, then **That's right** or
+  move it. **Not placed** means there wasn't enough to go on, which is usual for a slide that's only a picture. A picture or clip whose file name is said is only ever a **Probably**.
+- **Put it at the playhead** places one where Resolve's playhead is. **Find it in what's said…** shows the transcript, with a search: click the
+  word it comes in on. Both are in the **⋯** menu too, for moving one that has a time. Slides you place help the app place the ones around them.
+- If the cut changes, one you placed stays with the words it was put at. **Forget where you put it** (**⋯**) lets the app place it again.
+- **Hide the ones not placed** shortens the list when a deck covers more than one video. For the next video, open its timeline and
+  **Read the timeline again**.
+- **Add pictures…** puts more on the list. To change the deck, use **Deck**, then **Change deck…**.
+
 ### Captions from the deck
 
 Pictures from a **.pptx** bring what the deck says about them: their **alt text**, and any line in the **slide's notes** that credits a picture

@@ -18,7 +18,15 @@ export const bareSlides = (deck: DeckRead): BareSlide[] => deck.slides.map((s) =
 
 const cue = (c: Pick<Cue, "id" | "kind" | "raw" | "line"> & Partial<Cue>): Cue => ({ pos: 0, from: 0, inline: false, ...c });
 /** The videos a set has: its script's, or for one with no script, one with everything in it. */
-export const videosOf = (s: Pick<ScriptSet, "name" | "lines" | "splits" | "joins" | "bare" | "slides" | "files">): ScriptVideo[] => {
+export const videosOf = (s: Pick<ScriptSet, "name" | "lines" | "splits" | "joins" | "bare" | "slides" | "files" | "added">): ScriptVideo[] => {
+  const videos = ownVideos(s);
+  const more = Object.entries(s.added ?? {}).filter(([, cues]) => cues.length);
+  if (!more.length) return videos;
+  // A video that's since been joined to the one before it, or split, leaves its extra ones with the video its line is in now.
+  const homeOf = (id: string) => videos.find((v) => v.id === id) ?? videos.filter((v) => v.line <= Number(id.slice(1))).at(-1) ?? videos[0];
+  return videos.map((v) => ({ ...v, cues: [...v.cues, ...more.flatMap(([id, cues]) => (homeOf(id) === v ? cues : []))] }));
+};
+const ownVideos = (s: Pick<ScriptSet, "name" | "lines" | "splits" | "joins" | "bare" | "slides" | "files">): ScriptVideo[] => {
   if (!s.bare) return readScript(s.lines, s);
   const slides = (s.slides ?? []).map((x) => cue({ id: `slide:${x.n}`, kind: "slide", slide: x.n, raw: `Slide ${x.n}${x.title ? `: ${x.title}` : ""}`, line: x.n }));
   const files = (s.files ?? []).map((f, i) => cue({ id: `file:${f.name}`, kind: f.kind === "picture" ? "picture" : "clip", file: f.name, raw: plainName(f.name.replace(/^.*\//, "")), line: slides.length + i + 1 }));
@@ -57,6 +65,7 @@ export const placesOf = (cues: Cue[], deck: DeckRead | null, words: SaidWord[], 
     cues.map((c): [string, BarePlace] => {
       const put = hand.get(c.id);
       if (put != null) return [c.id, { at: put, how: "hand" }];
+      if (c.added && c.kind !== "slide") return [c.id, { at: null, how: "none" }];
       if (c.kind !== "slide") {
         const at = nameSaid(c.raw, words);
         return [c.id, at === null ? { at, how: "none" } : { at, how: "likely" }];

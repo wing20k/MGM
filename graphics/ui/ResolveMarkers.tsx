@@ -6,7 +6,7 @@
 // it starts. Afterwards it offers to remove the markers it used.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { durationInFrames, type GraphicType, hasContent, markKeys } from "../src/mgm/registry";
+import { durationInFrames, GRAPHICS, type GraphicType, hasContent, markKeys } from "../src/mgm/registry";
 import { bulletKey, type FullSlideProps, panelImageKey, remadeAt, remadeBullets, remadeTimes, sidePanelBullets, sidePanelImageTimes, sidePanelTimes, slidePlan, type SlideText } from "../src/mgm/templates";
 import { carouselPlan, type CarouselProps } from "../src/mgm/carousel";
 import { timelinePoints, type TimelineProps, timelinesOf, timelineTimes } from "../src/mgm/timeline";
@@ -30,9 +30,10 @@ import { cleanSaid, type MatchHow, matchSaid, readUntil, sentenceStart, type Sai
 import { type CanTranscribe, Transcribing } from "./Transcribe";
 import { decodeMarkers, FILE_FPS, guessFps, readMarkersFile } from "./markersFile";
 import { usePremiere } from "./premiere";
+import { OwnMarkers } from "./OwnMarkers";
 
 // `seconds`: where it is on Premiere's sequence (6 Dec 2026), for placing there and removing it.
-type Marker = { at: number; frame: number; colour: string; name: string; seconds?: number };
+export type Marker = { at: number; frame: number; colour: string; name: string; seconds?: number };
 type Read = { timeline: { id: string; name: string } | null; project: { name: string } | null; markers: Marker[]; playhead: number };
 
 // One line of the list: a thing, the marker it gets (if any) and where it ends up.
@@ -40,9 +41,9 @@ type Read = { timeline: { id: string; name: string } | null; project: { name: st
 // starts as the thing before it ends, so moves with it and takes no marker either.
 // `said`: the words to find in what's said, when they aren't the label (a slide's own words), and `how` loosely; a row
 // outside the first list is timed from what's said only when it has `said` (a line revealed on a slide).
-type Row = { label: string; marker: Marker | null; at: number; group?: string; first?: boolean; follows?: boolean; said?: string; how?: MatchHow };
+export type Row = { label: string; marker: Marker | null; at: number; group?: string; first?: boolean; follows?: boolean; said?: string; how?: MatchHow };
 type Plan = { rows: Row[]; patch: Props };
-type Target = {
+export type Target = {
   hint: string; // "each bullet should appear"
   per: string; // how many markers it takes: "one for each bullet"
   first?: string; // the thing there from the start ("Image 1"), if there is one
@@ -64,7 +65,7 @@ const SAID_HOLD_KEY = "mgm.saidReadHold";
 const SAID_LEAD = 1;
 const SAID_EARLY = 0.3;
 const r2 = (v: number) => Math.round(v * 100) / 100;
-const lengthOf = (props: Props) => durationInFrames(props as never) / (props.fps ?? 30);
+export const lengthOf = (props: Props) => durationInFrames(props as never) / (props.fps ?? 30);
 
 /** How long the out animation lasts: from its start to the graphic's end (0 without one). */
 const afterOut = (props: Props) => {
@@ -1037,6 +1038,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
   // Once applied: the markers used, for the offer to remove them, and the new length.
   const [done, setDone] = useState<{ used: Marker[]; length: number | null } | null>(null);
   const [removed, setRemoved] = useState("");
+  const [readBack, setReadBack] = useState(""); // timed from its own markers, and what to check
   const [playhead, setPlayhead] = useState("");
   // Markers, or what's said (21 Nov 2026): the transcript's words, each thing timed to where its words are spoken.
   // From Premiere: the open sequence's markers, read by its panel (6 Dec 2026), or a markers file (4 Dec 2026).
@@ -1290,6 +1292,13 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
               <button onClick={onClose}>Close</button>
             </div>
           </>
+        ) : readBack ? (
+          <>
+            <p>{readBack}</p>
+            <div className="deck-actions">
+              <button className="primary" onClick={onClose}>Done</button>
+            </div>
+          </>
         ) : done && (said || fromFile) ? (
           <>
             <p>
@@ -1409,6 +1418,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
                 : `In ${ed}, play the video and press M where ${target.hint}. Then put the playhead where the graphic starts, and read the markers from there on. They go to the list below in order.`}
             </p>
             )}
+            {!pr && !said && read && <OwnMarkers type={type} name={GRAPHICS[type].label} props={props} playhead={read.playhead} set={set} onDone={setReadBack} />}
             {error && <p className="error">{error}</p>}
             {shown && plan && (
               <>

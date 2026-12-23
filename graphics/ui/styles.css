@@ -1265,3 +1265,16 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .marker-list tr.pick.on td { background: var(--panel-2); }
 .marker-list tr.pick button.link { font-size: inherit; text-align: left; }
 .modal-body.wide .marker-list td:last-child { white-space: normal; }
+
+/* A graphic's own markers on Resolve's timeline: they're there until they're used or taken away. */
+.own-markers { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.own-markers p { margin: 0 0 8px; }
+.own-markers .deck-actions { margin: 0; }
+.script-bar.own-markers { flex-wrap: nowrap; }
+.script-bar.own-markers button { flex: none; }
+
+.notes-suggestion { border-left-color: var(--accent); }
+.notes-suggestion .podcast-suggestion-text { overflow-wrap: anywhere; }
+.modal.over .slot-buttons button { width: auto; }
+.add-row { display: flex; flex-direction: column; gap: 10px; width: 300px; }
+.add-row select, .add-row textarea { width: 100%; box-sizing: border-box; }

@@ -9,7 +9,7 @@ export type LastGraphic = { graphicId: string; name: string; resolveAt?: Props["
 
 /** Without what makes it a particular graphic: which one it is, and where it was put. */
 export const withoutIdentity = (props: Props): Props => {
-  const { graphicId: _id, resolveAt: _r, premiereAt: _p, lastGraphic: _l, ...rest } = props;
+  const { graphicId: _id, resolveAt: _r, premiereAt: _p, lastGraphic: _l, draftId: _d, ...rest } = props;
   return rest;
 };
 
@@ -49,11 +49,11 @@ export const readyForNew = (type: GraphicType, before: Props, name: string): Pro
   // No longer that script cue's graphic, or the one another was made from.
   const { fromScript, madeFrom, ...without } = before;
   const props = fromScript === undefined && madeFrom === undefined ? before : without;
-  const timed = ["graphicId", "itemTimes", "resolveAt", "premiereAt", "slideTimes", "imageTimes"].some((k) => props[k]);
+  const timed = ["graphicId", "itemTimes", "resolveAt", "premiereAt", "slideTimes", "imageTimes", "draftId"].some((k) => props[k]);
   if (!timed && !hasContent(type, props)) return props;
   const next = withDefaultTimes(type, asNewGraphic(props, name));
   if (props.graphicId) return { ...next, lastGraphic: { ...next.lastGraphic, times: Object.fromEntries(TIMES.filter((k) => k in props).map((k) => [k, props[k]])) } };
-  const { resolveAt: _r, premiereAt: _p, ...rest } = next;
+  const { resolveAt: _r, premiereAt: _p, draftId: _d, ...rest } = next;
   return rest;
 };
 

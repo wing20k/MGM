@@ -1,9 +1,9 @@
 // A script's saved set (22 Dec 2026): the script, its decks, and each cue's graphic as it's been changed, kept in the data
 // folder (lib/sets.mjs). A graphic open in the editor carries `fromScript`, saying which cue it is, and is written back to
 // its set as it changes. Everything here is a plain function on the set, so it can be tested.
-import { GRAPHICS, type GraphicType } from "../src/mgm/registry";
+import { GRAPHICS, type GraphicType, hasContent } from "../src/mgm/registry";
 import type { Props } from "./api";
-import type { ScriptLine } from "./script";
+import type { Cue, ScriptLine } from "./script";
 import type { ScriptFile } from "./scriptFiles";
 import type { Side } from "./scriptAlign";
 import { LEAD, timedAt, type When } from "./scriptGraphics";
@@ -39,6 +39,8 @@ export type ScriptSet = {
   bare?: boolean; // there's no script: it's a deck's slides, and any pictures and clips
   slides?: BareSlide[]; // that deck's
   put?: Record<string, Put>; // where the editor put ones what's said couldn't place
+  added?: Record<string, Cue[]>; // graphics put on the list as well as the script's or the deck's, by video
+  notes?: string; // what the editor has been told about it, for a chatbot
   ids?: Record<string, Partial<Record<GraphicType, string>>>; // which graphics cues had before starting again, so exports replace them
 };
 export const freshSet = (name: string, lines: ScriptLine[]): ScriptSet => ({ name, lines, splits: [], joins: [], decks: {}, sides: {}, picks: {}, graphics: {}, leaveOut: {}, off: {}, joined: {} });
@@ -71,7 +73,7 @@ export const savedAs = (s: ScriptSet, cue: string, key: string): Version | undef
 };
 
 // The frame rate follows the timeline that's open, so it isn't a change of theirs.
-const NOT_ITS_LOOK = new Set(["fps", "graphicId", "lastGraphic", "fromScript", "madeFrom", "assetBase", "premiereAt", "deckWords", "heard"]);
+const NOT_ITS_LOOK = new Set(["fps", "graphicId", "lastGraphic", "fromScript", "madeFrom", "assetBase", "premiereAt", "deckWords", "heard", "draftId"]);
 const tidy = (v: unknown): unknown => {
   if (Array.isArray(v)) return v.map(tidy);
   if (!v || typeof v !== "object") return v;
@@ -97,12 +99,13 @@ const BUSY = ["queued", "rendering", "copying", "adding"];
 export const exportOf = <E extends Export>(g: Version, items: E[]): E | undefined =>
   g.sent && (items.find((i) => i.id === g.sent!.id) ?? items.find((i) => !!g.props.graphicId && i.props?.graphicId === g.props.graphicId));
 
-export type SetState = "new" | "waiting" | "ready" | "exporting" | "done" | "changed" | "failed";
+export type SetState = "new" | "waiting" | "empty" | "ready" | "exporting" | "done" | "changed" | "failed";
 /** `loaded`: the exports list has come in, so an export that isn't in it isn't on its way (the app was closed on it). */
 export const stateOf = (g: Version | undefined, items: Export[], loaded: boolean): SetState => {
   if (!g) return "new";
   // A chatbot's, before its code has been pasted in.
   if (g.type === "custom" && !String(g.props.code ?? "").trim()) return "waiting";
+  if (!hasContent(g.type, { ...GRAPHICS[g.type].defaults, ...g.props })) return "empty";
   if (!g.sent) return "ready";
   const e = exportOf(g, items);
   if (e && BUSY.includes(e.status)) return "exporting";

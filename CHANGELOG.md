@@ -5,6 +5,10 @@
 ### Added
 - **No script needed.** In **Script…**, choose or drop in a deck, pictures or clips, and each slide and file gets a row to open, join and export, as a script's graphics do. Slides are placed on the timeline by what's said: a time where the app is confident, **Probably 4:10** where it's worth checking, and **Not placed** where there's too little to go on, as with most slides that are only a picture
 - **Put it at the playhead** and **Find it in what's said…** place the rest, or move one. If the cut changes, it stays with the words it was put at
+- **Put its markers in Resolve** shows a graphic's timing on the timeline: markers for its start, each thing that comes in and its end, to drag there and read back. It's in **Timings from Resolve…**, and in **Script…** for one graphic or all of them at once. Your own markers are left alone
+- **Only have notes?** and **Suggest…**, in **Script…**, turn an email or notes, what's said and the deck into a list of graphics with your own chatbot. Each is placed where its words are said, quotes have to be word for word, and figures that aren't in what it was given are pointed out
+- **Add a graphic…** puts one of your own on any list in **Script…**, at the playhead, and **Start an empty list** begins one with nothing in it
+- **Slide Rebuilder:** words in a text box over a slide's card keep the deck's colour, so they no longer come in white on a white card
 
 ## 4.6.0
 

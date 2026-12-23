@@ -480,6 +480,9 @@ export const App: React.FC = () => {
     if (look.colour !== was.colour) setPropsByType((all) => followColour(all, look.colour));
   };
   const settleCues = (whens: Record<string, When>) => changeSet((g, c) => (whens[c] ? settled(g, whens[c]) : g));
+  // Timed from their markers in Resolve: where the editor put them, so right where their words are.
+  const timeCues = (timed: Record<string, Props>) =>
+    changeSet((g, c) => (timed[c] ? { ...g, moments: undefined, props: { ...timed[c], fromScript: { ...g.props.fromScript, at: null } } } : g));
   const moveCues = (moves: Record<string, When>) => changeSet((g, c) => (moves[c] ? movedTo(g, moves[c]) : g));
 
   // A video's cues from the start. Ones still in the editor are only graphics from here on.
@@ -748,7 +751,7 @@ export const App: React.FC = () => {
   const made =
     cueKey !== null || others || mark ? (
       <div className="made-as">
-        {mark && cueRaw && <p className="hint" title={cueRaw}>From the script: {cueRaw}</p>}
+        {mark && cueRaw && <p className="hint" title={cueRaw}>From the list: {cueRaw}</p>}
         <div className="made-as-row">
           {cue && cueKey !== null ? (
             <>
@@ -1118,6 +1121,7 @@ export const App: React.FC = () => {
           look={lookOf(props)}
           onLook={cueLook}
           onMove={moveCues}
+          onTimed={timeCues}
           onSettle={settleCues}
           onRestart={restartCues}
           onUndoRestart={undoRestart}

@@ -39,7 +39,7 @@ import {
   addToResolve,
   placedNote,
   placeOn,
-  removeResolveMarkers,
+  removeResolveDrafts, removeResolveMarkers, resolveDrafts, putResolveDrafts,
   resolveClipMoments,
   resolveFrame,
   resolveGoTo,
@@ -1932,6 +1932,41 @@ app.post("/api/resolve/markers/remove", async (req, res) => {
     .filter((m) => Number.isFinite(m.frame) && m.frame >= 0 && /^[A-Za-z]+$/.test(m.colour));
   if (!timeline || !markers.length) return res.status(400).json({ error: "No markers to remove" });
   const r = await removeResolveMarkers(timeline, markers);
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json({ ok: true, removed: r.removed });
+});
+
+// A graphic's draft markers: put on the open timeline to drag, read back, and taken away.
+app.get("/api/resolve/drafts", async (_req, res) => {
+  const r = await resolveDrafts();
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json(r);
+});
+
+app.post("/api/resolve/drafts", async (req, res) => {
+  const text = (v, max) => (typeof v === "string" && v && v.length <= max ? v : null);
+  const timeline = text(req.body?.timeline, 100);
+  const fps = Number(req.body?.fps);
+  const graphics = (Array.isArray(req.body?.graphics) ? req.body.graphics : []).slice(0, 200).flatMap((g) => {
+    const id = text(g?.id, 300);
+    const check = text(g?.check, 20);
+    const marks = (Array.isArray(g?.marks) ? g.marks : [])
+      .slice(0, 200)
+      .map((m) => ({ part: String(m?.part ?? ""), at: Number(m?.at), name: String(m?.name ?? "") }))
+      .filter((m) => /^[a-z0-9]{1,6}$/.test(m.part) && Number.isFinite(m.at) && m.at >= 0);
+    return id && check && /^[a-z0-9]+$/.test(check) && marks.length ? [{ id, check, marks }] : [];
+  });
+  if (!timeline || !(fps > 0) || !graphics.length) return res.status(400).json({ error: "No markers to put in" });
+  const r = await putResolveDrafts(timeline, fps, graphics);
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  res.json(r);
+});
+
+app.post("/api/resolve/drafts/remove", async (req, res) => {
+  const timeline = String(req.body?.timeline ?? "");
+  const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).filter((i) => typeof i === "string" && i);
+  if (!timeline || !ids.length) return res.status(400).json({ error: "No markers to remove" });
+  const r = await removeResolveDrafts(timeline, ids);
   if (!r.ok) return res.status(400).json({ error: r.reason });
   res.json({ ok: true, removed: r.removed });
 });

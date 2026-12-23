@@ -90,6 +90,7 @@ export type Beside = { found: Found; files: ScriptFile[]; near: ScriptFile[] };
 export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = [], beside?: Beside): ScriptOption[] => {
   const out: ScriptOption[] = [];
   const add = (label: string, type: GraphicType, patch: Props) => out.push({ key: `${type}`, label, kind: "patch", type, patch });
+  if (cue.kind === "made") return (cue.make ?? []).map((m) => ({ key: m.type, label: m.label, kind: "patch", type: m.type, patch: m.patch }));
   if (cue.kind === "clip") return beside?.found.files[0] ? clipOptions(beside.found.files[0], beside.files) : out;
   if (cue.kind === "picture") return beside ? fileOptions(picsOf(cue, beside.found.files)) : out;
   if (cue.kind === "request") {
@@ -122,6 +123,7 @@ export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = [],
     for (const f of nearFiles) if (words && f.url && !out.some((o) => o.key === `beside:${f.name}`)) out.push({ key: `beside:${f.name}`, label: `Beside ${plainName(f.name)}`, kind: "fileBeside", pic: { name: f.name, url: f.url, of: 0 }, words, ...(cue.source ? { source: cue.source } : {}) });
     // First, if the script asks for it.
     const asked = slides.filter((o) => o.key === `beside:${cue.beside}`);
+    if (cue.as) out.sort((a, b) => Number(b.key === cue.as) - Number(a.key === cue.as));
     out.unshift(...asked);
     out.push(...slides.filter((o) => !asked.includes(o)));
     return out;

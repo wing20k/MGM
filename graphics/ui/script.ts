@@ -1,15 +1,17 @@
 // Reading a lecture script (22 Dec 2026): the videos in it, and in each the cues for what goes on screen, with where
 // each falls among the words that are said. Writers mark cues their own way, so what isn't understood is kept as a note
 // for the editor, never dropped.
+import type { GraphicType } from "../src/mgm/registry";
 import { wordsOf } from "./transcriptMatch";
 
 export type ScriptLine = { text: string; bullet?: boolean };
 /**
  * slide: a slide of the deck, by number. words: words to show (with `source`, a quotation). list: the list after it,
  * line by line. picture: a named picture. off: something goes. request: a graphic described for someone to make (`ask`).
- * clip: a sound or video to play. note: an instruction, or anything else in brackets.
+ * clip: a sound or video to play. note: an instruction, or anything else in brackets. made: what it is was worked out
+ * when it was added to the list (`make`), not by reading a script.
  */
-export type CueKind = "slide" | "words" | "list" | "picture" | "off" | "request" | "clip" | "note";
+export type CueKind = "slide" | "words" | "list" | "picture" | "off" | "request" | "clip" | "note" | "made";
 export type Cue = {
   id: string;
   kind: CueKind;
@@ -29,6 +31,12 @@ export type Cue = {
   from: number; // and before the paragraph it's in or follows, for a cue written after its words
   line: number; // the script's line it's on
   inline: boolean; // in among the words, rather than on a line of its own
+  added?: true; // not the script's: put on the list by the editor, so it goes where they put it
+  make?: { type: GraphicType; label: string; patch: Record<string, any> }[]; // what it could be, the likeliest first
+  as?: GraphicType; // of what its words could be, the one asked for
+  why?: string; // what it's for
+  check?: string; // what to look at before using it
+  lasts?: number; // how many seconds of what's said a request goes with
 };
 export type Term = { name: string; is?: string };
 export type Passage = { side: "before" | "after"; text: string; from: number; to: number }; // `from`, `to`: which of the video's spoken words

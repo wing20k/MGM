@@ -14,9 +14,14 @@ import { durationInFrames, GRAPHICS, type GraphicType } from "../src/mgm/registr
 import { canGo, exportOf, freshSet, keepingUp, markOf, movedSince, savedAs, type ScriptSet, type SetState, stateOf } from "./scriptSet";
 import type { ScriptSets, SetInfo } from "./useScriptSet";
 import { FindPlace } from "./FindPlace";
+import { NotesChatbot } from "./NotesChatbot";
+import { AddRow } from "./AddRow";
+import { ownRow, type RowKind } from "./ownRow";
+import type { Suggested } from "./notesPrompt";
+import { draftIdOf, draftMarks, fetchDrafts, type OnTimeline, putDrafts, readDrafts, shorter, takeDrafts, toCheck } from "./draftMarkers";
 import { type MenuAction, PopMenu } from "./PopMenu";
 import { type Cue, readScript, type ScriptLine, scriptLines, type ScriptVideo } from "./script";
-import { BARE, bareSlides, type BarePlace, placesOf, putAt, videosOf } from "./slideSet";
+import { BARE, bareSlides, type BarePlace, placesOf, putAt, putNow, videosOf } from "./slideSet";
 import { alignWords, coverage, placeCue, quietFrom, saidBy, type Side, spokenOf } from "./scriptAlign";
 import { type CanTranscribe, Transcribing } from "./Transcribe";
 import { cleanSaid, type SaidWord } from "./transcriptMatch";
@@ -68,7 +73,7 @@ const SetNote: React.FC<{ state: SetState; item?: Item }> = ({ state, item }) =>
 
 /** A cue as it was opened: what it can be made as, and what's needed to make it again another way. */
 export type OpenedCue = { cue: string; raw: string; options: ScriptOption[]; deck: File | null; when: When | null; look: Props };
-const STATES: Record<SetState, string> = { new: "", waiting: "Needs its code", ready: "Ready", exporting: "Exporting", done: "Exported", changed: "Changed since its export", failed: "Its export failed" };
+const STATES: Record<SetState, string> = { new: "", waiting: "Needs its code", empty: "Nothing in it yet", ready: "Ready", exporting: "Exporting", done: "Exported", changed: "Changed since its export", failed: "Its export failed" };
 const day = (at: string) => (at ? new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
 
 const filesNote = (files: ScriptFile[], folder?: string) => {
@@ -137,6 +142,7 @@ export const ScriptWindow: React.FC<{
   look: Props;
   onLook: (was: Props, now: Props) => void;
   onMove: (moves: Record<string, When>) => void;
+  onTimed: (timed: Record<string, Props>) => void; // from their markers in Resolve
   onRestart: (cues: string[]) => void;
   onUndoRestart: (was: ScriptSet, cues: string[]) => void;
   onSettle: (whens: Record<string, When>) => void; // placed by hand since: right where their words are now
@@ -146,7 +152,7 @@ export const ScriptWindow: React.FC<{
   x: ExportSettings;
   onExportAll: (cues: string[], say: (text: string) => void) => Promise<string>;
   onExportSettings: () => void;
-}> = ({ sets, onOpen, onClose, brand, look: screenLook, onLook, onMove, onSettle, onRestart, onUndoRestart, onScreen, items, itemsLoaded, x, onExportAll, onExportSettings }) => {
+}> = ({ sets, onOpen, onClose, brand, look: screenLook, onLook, onMove, onTimed, onSettle, onRestart, onUndoRestart, onScreen, items, itemsLoaded, x, onExportAll, onExportSettings }) => {
   const { resolveEnabled } = useFeatures();
   const saved = sets.set;
   const [pasting, setPasting] = useState("");
@@ -171,7 +177,7 @@ export const ScriptWindow: React.FC<{
   }, [!saved, sets.loading]);
 
   const bare = !!saved?.bare;
-  const videos = useMemo(() => (saved ? videosOf(saved) : []), [saved?.lines, saved?.splits, saved?.joins, saved?.slides, saved?.bare && saved.files]);
+  const videos = useMemo(() => (saved ? videosOf(saved) : []), [saved?.lines, saved?.splits, saved?.joins, saved?.slides, saved?.bare && saved.files, saved?.added]);
   const k = Math.max(0, videos.findIndex((v) => v.id === saved?.video));
   const video = videos[k] as ScriptVideo | undefined;
 
@@ -335,8 +341,13 @@ export const ScriptWindow: React.FC<{
     () => (bare && said ? placesOf((video?.cues ?? []).filter((c) => !saved?.off[c.id]), deck?.read ?? null, said.words, said.timeline?.id ?? "", saved?.put) : null),
     [bare, said, video, deck, saved?.put, saved?.off],
   );
+  const handPlace = (cue: Cue) => {
+    const put = saved?.put?.[cue.id];
+    const at = put && said ? putNow(put, said.timeline?.id ?? "", said.words) : null;
+    return { at, how: at === null ? ("none" as const) : ("hand" as const), side: "after" as const };
+  };
   const placeOf = (cue: Cue, side?: Side, own: string[] = [], lines: string[] = []): { at: number | null; how: BarePlace["how"] | "script"; side: Side } | null =>
-    bare ? (places?.has(cue.id) ? { ...places.get(cue.id)!, side: "after" } : null) : said && map ? placeCue(cue, map.map, lined.spoken, said.words, own, side, lines) : null;
+    !bare && (cue.added || saved?.put?.[cue.id]) ? (said ? handPlace(cue) : null) : bare ? (places?.has(cue.id) ? { ...places.get(cue.id)!, side: "after" } : null) : said && map ? placeCue(cue, map.map, lined.spoken, said.words, own, side, lines) : null;
   const off = (video?.cues ?? []).filter((c) => saved?.off[c.id]);
   const ids = new Set(video?.cues.map((c) => c.id));
   const listed = (video?.cues ?? []).filter((c) => !saved?.off[c.id]);
@@ -384,7 +395,7 @@ export const ScriptWindow: React.FC<{
     })();
   }, [wanted?.name, saved?.id, saved?.folder]);
 
-  const rows = listed.filter((c) => !headOf(c)).map((cue) => {
+  const every = listed.filter((c) => !headOf(c)).map((cue) => {
     const others = listed.filter((c) => headOf(c) === cue.id);
     const own = cue.kind === "words" && cue.words ? [cue.words] : (cue.terms ?? []).map((t) => t.name);
     const slide = cue.kind === "slide" ? deck?.read.slides.find((s) => s.n === cue.slide) : undefined;
@@ -409,6 +420,12 @@ export const ScriptWindow: React.FC<{
       options,
     };
   });
+  // The ones added go in by time, before the first that's later. With no time, they stay at the end.
+  const rows = every.filter((r) => !r.cue.added);
+  for (const r of every.filter((x) => x.cue.added).sort((a, b) => (a.place?.at ?? Infinity) - (b.place?.at ?? Infinity) || 0)) {
+    const next = r.place?.at == null ? -1 : rows.findIndex((x) => (x.place?.at ?? -1) > r.place!.at!);
+    rows.splice(next < 0 ? rows.length : next, 0, r);
+  }
   const playhead = said ? said.origin / said.fps : null;
   const timed = rows.filter((r) => r.place?.at != null);
   // The one that belongs at the playhead: the nearest, within half a minute.
@@ -428,7 +445,8 @@ export const ScriptWindow: React.FC<{
     // A request goes with a paragraph: on the side it's been put, if that's been changed.
     const p = r.cue.about;
     const end = p && p.side === r.place!.side && map ? saidBy(p.from, p.to, map.map, lined.spoken) : null;
-    const passage = p && end !== null && end > at ? { text: p.text, end } : null;
+    const till = r.cue.added && r.cue.lasts ? at + r.cue.lasts : null;
+    const passage = till ? { text: said.words.filter((w) => w.at >= at - 0.05 && w.at < till).map((w) => w.text).join(" "), end: till } : p && end !== null && end > at ? { text: p.text, end } : null;
     return { timeline: said.timeline.id, fps: said.fps, at, until: next.length ? Math.min(...next) : null, words: said.words, ...(r.each ? { each: r.each } : {}), ...(passage ? { passage } : {}) };
   };
   /* With no script, one the words can't place is put there by the editor. */
@@ -444,14 +462,66 @@ export const ScriptWindow: React.FC<{
       onMove({ [r.cue.id]: { timeline: id, fps: from.fps, at, until: next.length ? Math.min(...next) : null, words: from.words } });
     }
   };
+  /** Where the playhead is now, with what's said on the timeline it's on. */
+  const findPlayhead = async () => {
+    const now = await api<{ timeline: { id: string } | null; fps: number; playhead: number }>("/api/resolve/markers");
+    let from = said;
+    if (!from?.timeline || now.timeline?.id !== from.timeline.id) setSaid((from = await read()));
+    return { at: now.playhead / now.fps, from };
+  };
   const putAtPlayhead = (r: (typeof rows)[number]) =>
     void work("Finding the playhead…", async () => {
-      const now = await api<{ timeline: { id: string } | null; fps: number; playhead: number }>("/api/resolve/markers");
-      let from = said;
-      if (!from?.timeline || now.timeline?.id !== from.timeline.id) setSaid((from = await read()));
-      putHere(r, now.playhead / now.fps, from);
+      const { at, from } = await findPlayhead();
+      putHere(r, at, from);
     });
   const unput = (r: (typeof rows)[number]) => sets.change((s) => ({ ...s, put: Object.fromEntries(Object.entries(s.put ?? {}).filter(([c]) => c !== r.cue.id)) }));
+  /* Graphics suggested by a chatbot, from notes. */
+  const [asking, setAsking] = useState(false);
+  const startNotes = (ask: boolean) =>
+    void work("Starting a list…", async () => {
+      const now = resolveEnabled ? await api<{ timeline?: { name: string } }>("/api/resolve").catch(() => null) : null;
+      setSaid(null);
+      await sets.start({ ...freshSet(now?.timeline?.name ?? (ask ? "Graphics from notes" : "Graphics"), []), bare: true });
+      setAsking(ask);
+    });
+  /* One nobody wrote down. It's on the list even if Resolve can't say where the playhead is. */
+  const addOwn = (kind: RowKind, text: string) => {
+    if (!video) return;
+    const cue = ownRow(kind, text);
+    const { id } = video;
+    void work("Adding it…", async () => {
+      const got = resolveEnabled ? await findPlayhead().catch(() => null) : null;
+      const line = got?.from.timeline;
+      sets.change((s) => ({
+        ...s,
+        added: { ...s.added, [id]: [...(s.added?.[id] ?? []), cue] },
+        ...(line ? { put: { ...s.put, [cue.id]: putAt(got!.at, line.id, got!.from.words) } } : {}),
+      }));
+      setPlacedOnly(false);
+      setPicked(cue.id);
+      setNote(resolveEnabled && !line ? "Added, with no place: Resolve didn't say where the playhead is." : "");
+    });
+  };
+  const addSuggested = (picked: Suggested[]) => {
+    if (!video) return;
+    const cues = picked.flatMap((s) => s.cue ?? []);
+    const put = Object.fromEntries(picked.flatMap((s) => (s.at === null || !said?.timeline ? [] : [[s.puts ?? s.cue!.id, putAt(s.at, said.timeline.id, said.words)]])));
+    sets.change((s) => ({ ...s, put: { ...s.put, ...put }, ...(cues.length ? { added: { ...s.added, [video.id]: [...(s.added?.[video.id] ?? []), ...cues] } } : {}) }));
+    setNote(`${picked.length} added to the list.`);
+  };
+  const toAsk = useMemo(
+    () => asking && saved && video
+      ? {
+          name: bare ? saved.name.replace(/\.[a-z]\w{1,4}$/i, "") : video.name,
+          words: said?.words ?? [],
+          script: video.spoken.join(" "),
+          deck: deck?.read ?? null,
+          files: files.filter((f) => !f.problem),
+          listed: every.map((r) => ({ cue: r.cue, at: r.place?.at ?? null })),
+        }
+      : null,
+    [asking, saved?.lines, saved?.added, saved?.put, said, deck, video],
+  );
   const [placedOnly, setPlacedOnly] = useState(false);
   const unplaced = bare && said ? rows.filter((r) => r.place?.at == null).length : 0;
   const likely = rows.filter((r) => r.place?.how === "likely").length;
@@ -485,7 +555,7 @@ export const ScriptWindow: React.FC<{
   const states = rows.map((r) => {
     // Set to be made another way, it's not what's there now until it's opened.
     const state = r.made && r.made.key !== r.key ? "new" : stateOf(r.made, items, itemsLoaded);
-    const when = r.made && (canGo(state) || state === "done" || state === "waiting") ? whenOf(r) : null;
+    const when = r.made && (canGo(state) || state === "done" || state === "waiting" || state === "empty") ? whenOf(r) : null;
     const moved = r.made && when ? movedSince(r.made, when) : null;
     return { state, when, moved: state === "done" && moved === "unplaced" ? null : moved };
   });
@@ -499,6 +569,61 @@ export const ScriptWindow: React.FC<{
     onMove(list);
     setNote(left.length ? `Check ${left.map((l) => `“${l}”`).join(", ")}: the words ${left.length === 1 ? "it went" : "they went"} with aren't on the timeline any more, so ${left.length === 1 ? "it's" : "they're"} at the same time as before.` : "");
   };
+  /* Graphics' own markers on Resolve's timeline, to drag and read back. */
+  const [there, setThere] = useState<OnTimeline | null>(null);
+  const findMarkers = () => fetchDrafts().then(setThere, () => setThere(null));
+  useEffect(() => {
+    if (said?.timeline && saved?.id) void findMarkers();
+  }, [said, saved?.id]);
+  type R = (typeof rows)[number];
+  const draftsFor = (r: R, from = there) => (r.made ? from?.drafts.filter((d) => d.id === draftIdOf(r.made!.props)) ?? [] : []);
+  const marked = rows.filter((r) => draftsFor(r).length);
+  const canMark = (r: R, i: number) => !!r.made && r.made.key === r.key && states[i].state !== "waiting" && states[i].state !== "empty" && states[i].state !== "exporting" && !!said?.timeline && r.made.props.resolveAt?.timeline === said.timeline.id;
+  const toMark = rows.filter((r, i) => goes.includes(r) && canMark(r, i));
+  const nameOf = (r: R) => shorter(r.made?.name || r.cue.raw.replace(/[[\]]/g, "").trim());
+  const putMarkers = (list: R[]) =>
+    void work("Putting markers on the timeline…", async () => {
+      const { id } = said!.timeline!;
+      const all = list.flatMap((r) => draftMarks(r.made!.type, r.made!.props, nameOf(r), r.made!.props.resolveAt.frame / said!.fps, false) ?? []);
+      const { failed } = await putDrafts(id, said!.fps, all);
+      await findMarkers();
+      const bad = list.filter((r) => failed.includes(draftIdOf(r.made!.props)!));
+      setNote(bad.length ? `Resolve wouldn't take the markers for ${bad.map((r) => `“${nameOf(r)}”`).join(", ")}.` : "");
+    });
+  const readMarkers = (list: R[]) =>
+    void work("Reading the markers…", async () => {
+      const now = await fetchDrafts();
+      const timed: Record<string, Props> = {};
+      const ids: string[] = [];
+      const say: string[] = [];
+      for (const r of list) {
+        const own = draftsFor(r, now);
+        const g = r.made!;
+        if (!own.length) {
+          say.push(`“${nameOf(r)}”: its markers aren't on ${now.timeline.name}.`);
+          continue;
+        }
+        const got = readDrafts(g.type, g.props, own, now.timeline.id, now.fps, false);
+        if (got.state === "changed") say.push(`“${nameOf(r)}” has changed since its markers went in: put them in again.`);
+        else if (got.state === "open") say.push(`“${nameOf(r)}”: open it, and use its markers from Timings from Resolve.`);
+        else {
+          ids.push(own[0].id);
+          if (got.props !== g.props) timed[r.cue.id] = got.props;
+          if (toCheck(got)) say.push(`“${nameOf(r)}”: ${toCheck(got)}`);
+        }
+      }
+      if (Object.keys(timed).length) onTimed(timed);
+      const n = Object.keys(timed).length;
+      setNote([n ? `${n === 1 ? "One graphic" : `${n} graphics`} timed from ${n === 1 ? "its" : "their"} markers.` : ids.length ? "No markers had moved." : "", ...say].filter(Boolean).join(" "));
+      if (ids.length) await takeDrafts(now.timeline.id, ids);
+      await findMarkers();
+    });
+  const takeMarkers = (list: R[]) =>
+    void work("Taking the markers away…", async () => {
+      await takeDrafts(there!.timeline.id, list.map((r) => draftIdOf(r.made!.props)!));
+      setNote("");
+      await findMarkers();
+    });
   const strays = goes.filter((r) => moves[r.cue.id]).length;
   const sendAll = () => {
     setNote("");
@@ -546,7 +671,7 @@ export const ScriptWindow: React.FC<{
         <input ref={deckPicker} type="file" accept=".pptx" hidden onChange={(e) => (e.target.files?.[0] && chooseDeck(e.target.files[0]), (e.target.value = ""))} />
         <input ref={barePicker} type="file" multiple accept={saved ? "image/*,audio/*,video/*" : ".pptx,image/*,audio/*,video/*"} hidden onChange={(e) => { const all = [...(e.target.files ?? [])]; e.target.value = ""; if (all.length) saved ? void work("Adding them…", () => addFiles(all.filter((f) => isImage(f) || isClip(f.name)))) : startBare(all); }} />
         <div className="script-bar">
-          <h3>{bare ? "Graphics from slides and pictures" : "Graphics from a script"}</h3>
+          <h3>{bare ? (mine || files.length ? "Graphics from slides and pictures" : "Graphics for a video") : "Graphics from a script"}</h3>
           {saved && <span className="hint">{saved.name}</span>}
           <span className="spacer" />
           {saved && <button disabled={!!busy} title="This one is kept: go back to it from the list" onClick={() => (sets.close(), setSaid(null), setPasting(""), setNote(""))}>{bare ? "Start another…" : "Another script…"}</button>}
@@ -571,6 +696,8 @@ export const ScriptWindow: React.FC<{
             <div className="script-bar script-bare">
               <h4>No script?</h4>
               <button disabled={!!busy} onClick={() => barePicker.current?.click()}>Choose a deck or pictures…</button>
+              <button disabled={!!busy} title="An email or notes, and what's said, turned into a list by your own chatbot" onClick={() => startNotes(true)}>Only have notes?</button>
+              <button disabled={!!busy} title="An empty list, to add your own graphics to" onClick={() => startNotes(false)}>Start an empty list</button>
               <span className="hint">Or drop them here. {resolveEnabled ? "Slides are placed where their words are said, and you place the rest" : "Each slide and picture is listed, to open"}</span>
             </div>
             {earlier.length > 0 && (
@@ -638,6 +765,8 @@ export const ScriptWindow: React.FC<{
                 <div className="script-bar"><BackgroundPicker brand={brand} look={look} onChange={(patch) => onLook(look, { ...look, ...patch })} /></div>
                 <p className="hint">For every graphic here, unless you've given one its own</p>
               </PopMenu>
+              <AddRow disabled={!!busy} atPlayhead={resolveEnabled} onAdd={addOwn} />
+              <button disabled={!!busy} title="Graphics from an email or notes, and what's said: copied to your own chatbot, and its answer pasted back" onClick={() => setAsking(true)}>Suggest…</button>
               {undo?.video === video.id && <button onClick={() => (onUndoRestart(undo.was, undo.cues), setUndo(null))}>Undo starting again</button>}
               <button disabled={!!busy || !begun} title={bare ? "Every graphic from its slide or picture again, without your changes" : "Every graphic in this video from the script again, without your changes"} onClick={restart}>Start again…</button>
             </div>
@@ -656,12 +785,21 @@ export const ScriptWindow: React.FC<{
                 )}
                 <span className="spacer" />
                 {unplaced > 0 && <label className="check"><input type="checkbox" checked={placedOnly} onChange={(e) => setPlacedOnly(e.target.checked)} />Hide the {unplaced} not placed</label>}
+                {toMark.length > 1 && !marked.length && <button disabled={!!busy} title="Each one's start, what comes in and its end, as markers to drag there and read back" onClick={() => putMarkers(toMark)}>Put their markers in Resolve</button>}
                 <button disabled={!!busy} onClick={() => void readTimeline()}>Read the timeline again</button>
+              </div>
+            )}
+            {marked.length > 0 && there && (
+              <div className="script-bar own-markers">
+                <span className="hint">Markers for {marked.length === 1 ? "one graphic" : `${marked.length} graphics`} are on {there.timeline.name}. Drag them in Resolve, then use them here.</span>
+                <span className="spacer" />
+                <button className="primary" disabled={!!busy} onClick={() => readMarkers(marked)}>Use where they are now</button>
+                <button disabled={!!busy} onClick={() => takeMarkers(marked)}>Take them away</button>
               </div>
             )}
             <Transcribing said={said} any={!!said?.words.length} read={read} show={show} />
             <div className="script-cues">
-              {!rows.length && bare && <p className="hint" style={{ padding: 12 }}>Nothing here yet: add a deck or pictures.</p>}
+              {!rows.length && bare && <p className="hint" style={{ padding: 12 }}>Nothing here yet: add a deck or pictures, use <b>Suggest…</b> with your notes, or <b>Add a graphic…</b> of your own.</p>}
               {!rows.length && !bare && <p className="hint" style={{ padding: 12 }}>There are no cues in this one. Cues are in square brackets, or a line such as Slide 1.</p>}
               {rows.map((r, i) => {
                 if (bare && placedOnly && said && r.place?.at == null && r.cue.id !== finding) return null;
@@ -669,12 +807,14 @@ export const ScriptWindow: React.FC<{
                 const file = <FileMenu cue={r.cue} found={r.found} files={files} chosen={saved.chosen?.[r.cue.id]} onChoose={(names) => change({ chosen: names ? { ...saved.chosen, [r.cue.id]: names } : Object.fromEntries(Object.entries(saved.chosen ?? {}).filter(([c]) => c !== r.cue.id)) })} />;
                 const problem = takes && r.found.files.find((f) => f.problem)?.problem;
                 // What's done now and then. What a cue needs seeing to stays in view, on its row.
-                const canPut = bare && resolveEnabled;
+                const canPut = (bare || !!r.cue.added) && resolveEnabled;
                 const thumb = bare ? (r.cue.slide ? mine && thumbs[mine.file]?.[r.cue.slide] : r.found.files.map((f) => f.url ?? f.still).find(Boolean)) : null;
+                // One added in between doesn't keep two slides apart.
+                const above = rows.slice(0, i).filter((x) => !x.cue.added).at(-1);
                 const more: MenuAction[] = [
                   ...(canPut && r.place?.at != null ? [{ label: "Put it at the playhead", about: "Where the playhead is in Resolve now", disabled: !!busy, run: () => putAtPlayhead(r) }] : []),
                   ...(canPut && r.place?.at != null && said?.words.length ? [{ label: "Find it in what's said…", about: "Click the word it comes in on", run: () => setFinding(r.cue.id) }] : []),
-                  ...(canPut && saved.put?.[r.cue.id] ? [{ label: "Forget where you put it", about: "Placed by what's said again, if it can be", run: () => unput(r) }] : []),
+                  ...(resolveEnabled && !r.cue.added && saved.put?.[r.cue.id] ? [{ label: "Forget where you put it", about: "Placed by what's said again, if it can be", run: () => unput(r) }] : []),
                   ...(r.either && r.place && !r.cue.spent
                     ? [{
                         label: `Time it from the words ${r.place.side === "after" ? "before" : "after"} it`,
@@ -682,16 +822,26 @@ export const ScriptWindow: React.FC<{
                         run: () => change({ sides: { ...saved.sides, [r.cue.id]: r.place!.side === "after" ? "before" : "after" } }),
                       }]
                     : []),
-                  ...(i > 0
-                    ? [{ label: "Join with the one above", about: noJoin(rows[i - 1].cue, r.cue) ?? "Makes the two one graphic", disabled: !!noJoin(rows[i - 1].cue, r.cue), run: () => joinUp(r, rows[i - 1]) }]
+                  ...(r.cue.added
+                    ? []
+                    : above
+                    ? [{ label: "Join with the one above", about: noJoin(above.cue, r.cue) ?? "Makes the two one graphic", disabled: !!noJoin(above.cue, r.cue), run: () => joinUp(r, above) }]
                     : k > 0
                       ? [{ label: "Join to the video before", about: `These cues are part of “${videos[k - 1].name.slice(0, 40)}”`, run: () => void joinVideos() }]
                       : []),
+                  ...(draftsFor(r).length
+                    ? [
+                        { label: "Use its markers", about: "Timed from where they are in Resolve now", disabled: !!busy, run: () => readMarkers([r]) },
+                        { label: "Take its markers away", about: "Its timing stays as it is here", disabled: !!busy, run: () => takeMarkers([r]) },
+                      ]
+                    : resolveEnabled && canMark(r, i)
+                      ? [{ label: "Put its markers in Resolve", about: "To drag there, then read back", disabled: !!busy, run: () => putMarkers([r]) }]
+                      : []),
                   ...(r.with.length ? [{ label: "Separate them", about: "Each a graphic of its own again", run: () => separate(r) }] : []),
                   ...(r.made && r.key !== NOTHING && r.options.some((o) => o.key === r.key)
-                    ? [{ label: "Start again…", about: bare ? "From its slide or picture, without your changes" : "From the script, without your changes", disabled: !!busy, run: () => void (window.confirm(`Make this one from ${bare ? "its slide or picture" : "the script"} again? Your changes to it go.`) && open(r, true)) }]
+                    ? [{ label: "Start again…", about: r.cue.added ? "As it was when it was added, without your changes" : bare ? "From its slide or picture, without your changes" : "From the script, without your changes", disabled: !!busy, run: () => void (window.confirm(`Make this one ${r.cue.added ? "as it was when it was added" : `from ${bare ? "its slide or picture" : "the script"}`} again? Your changes to it go.`) && open(r, true)) }]
                     : []),
-                  ...(i > 0 && !bare ? [{ label: "New video from here", about: "This cue and the ones after it", run: () => change({ splits: [...saved.splits, r.cue.line], joins: saved.joins.filter((l) => l !== r.cue.line), video: `v${r.cue.line}` }) }] : []),
+                  ...(above && !bare && !r.cue.added ? [{ label: "New video from here", about: "This cue and the ones after it", run: () => change({ splits: [...saved.splits, r.cue.line], joins: saved.joins.filter((l) => l !== r.cue.line), video: `v${r.cue.line}` }) }] : []),
                   { label: "Leave out", about: "You can put it back from the bottom", run: () => change({ off: { ...saved.off, [r.cue.id]: true } }) },
                 ];
                 return (
@@ -718,6 +868,7 @@ export const ScriptWindow: React.FC<{
                         {r.made && <SetNote state={states[i].state} item={exportOf(r.made, items)} />}
                         {r.made && states[i].when && spanOf(r.made, states[i].when!) && <span title="When it's on screen">{spanOf(r.made, states[i].when!)}</span>}
                         {r.cue.id === onScreen && <span>In the editor</span>}
+                        {draftsFor(r).length > 0 && <span>Its markers are in Resolve</span>}
                         {canPut && said && r.place?.how === "likely" && <button className="small" title="Keeps it there, with the words it's at" onClick={() => putHere(r, r.place!.at!, said)}>That's right</button>}
                         {canPut && said && r.place?.at == null && (
                           <>
@@ -725,6 +876,8 @@ export const ScriptWindow: React.FC<{
                             {said.words.length > 0 && <button className="small" onClick={() => setFinding(finding === r.cue.id ? null : r.cue.id)}>Find it in what's said…</button>}
                           </>
                         )}
+                        {r.cue.check && !r.made && <span className="warn">{r.cue.check}</span>}
+                        {r.cue.why && !r.made && <span title={r.cue.why}>{r.cue.why}</span>}
                         {r.made && r.made.key !== r.key && r.key !== NOTHING && <span>Open it to make it this way</span>}
                         {r.cue.kind === "clip" && r.key !== NOTHING && <ClipNote cue={r.cue} file={r.found.files[0]} at={r.place?.at ?? null} made={r.made && r.made.key === r.key ? r.made : undefined} words={said?.words ?? []} />}
                         {problem ? <span className="warn">{problem}</span> : r.found.files.some((f) => !f.url && !f.sound) && takes && <span>Reading its file…</span>}
@@ -800,6 +953,7 @@ export const ScriptWindow: React.FC<{
           </>
         ) : null}
       </div>
+      {toAsk && <NotesChatbot from={toAsk} notes={saved?.notes ?? ""} onNotes={(notes) => change({ notes })} onAdd={addSuggested} onGoTo={goTo} onClose={() => setAsking(false)} />}
     </div>
   );
 };

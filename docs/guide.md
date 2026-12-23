@@ -829,6 +829,24 @@ it), otherwise a guess from the file; set it to the sequence's if the times look
 so every marker is one kind. With the panel installed, Add to Premiere puts the graphic on the start marker while that
 sequence is open.
 
+### Dragging a graphic's timing in Resolve
+
+A graphic that's already timed can have its timing put on Resolve's timeline, to see it against the video and drag what's off.
+
+1. Under **Timing**, **Timings from Resolve…** › **Put its markers in Resolve**. Its start, each thing that comes in and its end go on the open
+   timeline as Mint markers, named after what they're for. A graphic with no place on that timeline yet starts at the playhead.
+2. In Resolve, drag the ones you want to change. If you edit the video, markers that ripple with it bring the graphic along.
+3. Back in the app, **Use where they are now**. Only what you moved changes, and the app takes its markers away. **Take them away** does that without changing anything.
+
+In **Script…**, **Put their markers in Resolve** does this for every ticked graphic that has a place on the timeline, and a cue's **⋯** menu does it for one.
+
+- Your own markers are never moved, removed or read as the graphic's. A marker that would land on or next to one of yours goes a frame or two
+  along, and still stands for its own time.
+- Resolve deletes a marker when another is dragged onto it. The app says which one has gone, and that part keeps its time.
+- If you change what's in a graphic after its markers went in, put them in again.
+- From the list, a quote, timeline, flowchart, eras or chart gets markers for only its start and end. Open it for the rest.
+- In Premiere, use your own markers with **Timings from Premiere…**.
+
 ### Timings from what's said
 
 **Time from what's said…** (beside **Timings from Resolve…**, or **What's said** at the top of its dialog) times things to the words in the video.
@@ -984,6 +1002,25 @@ Each slide and file gets a row, and everything above about opening, joining, **M
 - **Hide the ones not placed** shortens the list when a deck covers more than one video. For the next video, open its timeline and
   **Read the timeline again**.
 - **Add pictures…** puts more on the list. To change the deck, use **Deck**, then **Change deck…**.
+
+**Add a graphic…** puts one on the list that nobody asked for. Choose the kind, and type its words if you have them: they're in it when you open it, and timed to what's said.
+It goes where Resolve's playhead is, coming in half a second before like the others, and **⋯** moves it. **Just a note** is a reminder with nothing to make. For a video with no script or deck,
+**Start an empty list** in the **Script…** window. One you've opened but not filled in says **Nothing in it yet**, and isn't exported.
+
+**Only have notes?** An email, notes from a chat, or nothing but the video: your own chatbot can turn them into a list. Choose **Only have notes?** in the
+**Script…** window, or **Suggest…** on a list you've started, to add to it.
+
+1. Paste or type what you've been told, in any order. You can leave it empty.
+2. **Copy the prompt** into a new chat, or **Save as a file…** and attach it. It has your notes, what's said on Resolve's timeline (or the script, before there's a
+   cut), the deck's words and the files' names. The app sends nothing itself, so check they're all right to share with the chatbot you use.
+3. Paste its whole answer back and **Check the answer**. Untick any you don't want, then add them. They're rows like any other: open, change, time and export them.
+
+- It can suggest quotes, text, points, names, figures, charts, tables, timelines, steps, the deck's slides, your files, and custom graphics (which open with their own prompt). Things that
+  aren't graphics, such as "cut the cough", come back as a note for you.
+- **Places come from the words.** The app finds the words each one comes in on. If they aren't there, it says its place is a guess. **⋯** has **Put it at the playhead** and **Find it in what's said…** to move one.
+- **Quotes must be word for word** in what's said, your notes, the script or the deck, or they're refused. **Figures** that aren't in any of them are pointed out and start unticked. That can't
+  catch everything: read each one, and check names and spellings, as the transcript mishears some.
+- **Copy these for the chatbot** gives you what to paste back when some of its answer can't be used.
 
 ### Captions from the deck
 

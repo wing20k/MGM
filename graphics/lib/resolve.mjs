@@ -517,10 +517,57 @@ out("TIMELINE", tl:GetUniqueId(), tl:GetName())
 out("FPS", tostring(fps))
 out("PLAYHEAD", tostring(now - start))
 for frame, m in pairs(tl:GetMarkers() or {}) do
-  if frame >= now - start then
+  if frame >= now - start and tostring(m.customData or ""):sub(1, 10) ~= "mgm-draft|" then
     out("MARKER", tostring(frame), m.color or "", (tostring(m.name or ""):gsub("[\\t\\r\\n]", " ")))
   end
 end
+`;
+
+// Draft markers (23 Dec 2026): where a graphic's parts are, put on the timeline to drag and read back. Which graphic and
+// part each is, the time it stands for and the frame it was put on are in its hidden data, "mgm-draft|<graphic>|<part>|
+// <check>|<seconds>|<frame>", so nothing is kept in the app. Resolve has one marker to a frame, and one dragged onto
+// another deletes it, so they're put clear of each other and of the editor's own.
+const DRAFTS = `${CONNECT}
+local tl = project:GetCurrentTimeline()
+if not tl then out("STATE", "no-timeline") return end
+local want = os.getenv("MGM_TIMELINE") or ""
+if want ~= "" and tl:GetUniqueId() ~= want then out("STATE", "other-timeline") return end
+local ids = {}
+for id in (os.getenv("MGM_IDS") or ""):gmatch("[^\\n]+") do ids[id] = true end
+local function draftOf(m) return tostring(m.customData or ""):match("^mgm%-draft|([^|]*)|") end
+local taken, removed = {}, 0
+for frame, m in pairs(tl:GetMarkers() or {}) do
+  local id = draftOf(m)
+  if id and ids[id] and tl:DeleteMarkerAtFrame(frame) then removed = removed + 1
+  else
+    taken[frame] = true
+    if want == "" and id then out("DRAFT", tostring(frame), tostring(m.customData), (tostring(m.name or ""):gsub("[\\t\\r\\n]", " "))) end
+  end
+end
+local function free(f) return f >= 0 and not taken[f - 1] and not taken[f] and not taken[f + 1] end
+local put, added, bad = 0, {}, {}
+for line in (os.getenv("MGM_DRAFTS") or ""):gmatch("[^\\n]+") do
+  local id, data, frame, name = line:match("^([^\\t]*)\\t([^\\t]*)\\t(%d+)\\t(.*)$")
+  local f = tonumber(frame)
+  for d = 0, 48 do
+    local k = f + (d % 2 == 0 and -d / 2 or (d + 1) / 2)
+    if free(k) then f = k break end
+  end
+  f = math.floor(f)
+  if free(f) and tl:AddMarker(f, "Mint", name, "Drag it, then read it back in Motion Graphics Maker", 1, "mgm-draft|" .. data .. "|" .. f) then
+    taken[f] = true
+    put = put + 1
+    added[#added + 1] = { id = id, f = f }
+  else bad[id] = true end
+end
+-- All of a graphic's, or none.
+for _, a in ipairs(added) do if bad[a.id] and tl:DeleteMarkerAtFrame(a.f) then put = put - 1 end end
+for id in pairs(bad) do out("DRAFTBAD", id) end
+out("STATE", "ok")
+out("TIMELINE", tl:GetUniqueId(), tl:GetName())
+out("FPS", tostring(tonumber(string.match(tostring(tl:GetSetting("timelineFrameRate") or ""), "^[%d%.]+")) or 30))
+out("REMOVED", tostring(removed))
+out("DONE", tostring(put))
 `;
 
 // Removes markers by frame, only on the same timeline and only if the marker
@@ -809,10 +856,10 @@ const failed = (e) => shape(e?.killed ? "no-answer" : "error");
 
 const fuscript = async (script, env = {}, timeout = 20_000) => {
   const { stdout } = await run(FUSCRIPT, ["-l", "lua", "-x", script], { env: { ...process.env, ...env }, timeout });
-  const r = { MARKER: [], WORD: [] };
+  const r = { MARKER: [], WORD: [], DRAFT: [], DRAFTBAD: [] };
   for (const line of stdout.split("\n")) {
     const [key, ...rest] = line.split("\t");
-    if (key === "MARKER") r.MARKER.push(rest);
+    if (key === "MARKER" || key === "DRAFT" || key === "DRAFTBAD") r[key].push(rest);
     else if (key === "WORD") r.WORD.push(rest);
     else if (key === "UNTRANSCRIBED") (r.UNTRANSCRIBED ??= []).push(rest);
     else if (key === "CLIP") (r.CLIP ??= []).push(rest);
@@ -1116,6 +1163,46 @@ export const resolveMarkers = async () => {
   } catch (e) {
     return failed(e);
   }
+};
+
+const drafts = async (env) => {
+  if (!fs.existsSync(FUSCRIPT)) return shape("not-installed");
+  if (!(await running())) return shape("not-running");
+  try {
+    const r = await fuscript(DRAFTS, env);
+    const out = shape(r.STATE?.[0] ?? "error", r);
+    if (!out.ok) return out;
+    return { ...out, timeline: { id: r.TIMELINE[0], name: r.TIMELINE[1] }, fps: Number(r.FPS?.[0]) || 30, removed: Number(r.REMOVED?.[0]) || 0, put: Number(r.DONE?.[0]) || 0, r };
+  } catch (e) {
+    return failed(e);
+  }
+};
+/** The open timeline's draft markers: { id, part, check, at (the seconds it stands for), put (the frame it was put on),
+ * frame (where it is now), name }. */
+export const resolveDrafts = async () => {
+  const { r, ...out } = await drafts({ MGM_TIMELINE: "", MGM_IDS: "", MGM_DRAFTS: "" });
+  if (!out.ok) return out;
+  const list = r.DRAFT.flatMap(([frame, data, name]) => {
+    const [, id, part, check, at, put] = String(data).split("|");
+    return part && Number.isFinite(Number(at)) && Number.isFinite(Number(put)) ? [{ id: decodeURIComponent(id), part, check, at: Number(at), put: Number(put), frame: Number(frame), name: name ?? "" }] : [];
+  });
+  return { ...out, drafts: list.sort((a, b) => a.frame - b.frame) };
+};
+/** Puts graphics' draft markers on `timeline` (its id), if it's open, in place of any they had there. `graphics`:
+ * { id, check, marks: { part, at (seconds), name }[] }[]. → { put, failed: the ids Resolve wouldn't take }. */
+export const putResolveDrafts = async (timeline, fps, graphics) => {
+  const clean = (t) => String(t).replace(/[\t\r\n]+/g, " ").trim().slice(0, 80);
+  const lines = graphics.flatMap((g) => {
+    const id = encodeURIComponent(g.id);
+    return g.marks.map((m) => [id, [id, m.part, g.check, m.at.toFixed(3)].join("|"), Math.max(0, Math.round(m.at * fps)), clean(m.name)].join("\t"));
+  });
+  const { r, ...out } = await drafts({ MGM_TIMELINE: timeline, MGM_IDS: graphics.map((g) => encodeURIComponent(g.id)).join("\n"), MGM_DRAFTS: lines.join("\n") });
+  return out.ok ? { ...out, failed: r.DRAFTBAD.map(([id]) => decodeURIComponent(id)) } : out;
+};
+/** Takes these graphics' draft markers off `timeline`, if it's open. Nobody else's are touched. */
+export const removeResolveDrafts = async (timeline, ids) => {
+  const { r: _r, ...out } = await drafts({ MGM_TIMELINE: timeline, MGM_IDS: ids.map((i) => encodeURIComponent(i)).join("\n"), MGM_DRAFTS: "" });
+  return out;
 };
 
 /** Removes `markers` ({ frame, colour }) from the timeline `timeline` (its id), if it's still open. */

@@ -422,7 +422,7 @@ export const App: React.FC = () => {
     }
     const o = from.options.find((x) => x.key === key);
     if (!o) return;
-    const m: Mark = { set: set.id, cue: from.cue, key, ...(from.when ? { at: from.when.at } : {}) };
+    const m: Mark = { set: set.id, cue: from.cue, key, ...(from.when ? { at: from.when.at, exact: from.when.exact } : {}) };
     void decks.openFromScript(o, from.deck, from.when, { ...from.look, fontOverride: currentFont() }, (all, t) => {
       // Made again, it's still the same graphic: its next export is a new version of it.
       const next = { ...all, [t]: { ...all[t], lastGraphic: undefined, graphicId: (was?.type === t ? was.props.graphicId : undefined) ?? set.ids?.[from.cue]?.[t] } };

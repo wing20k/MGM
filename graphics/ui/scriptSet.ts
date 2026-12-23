@@ -6,13 +6,13 @@ import type { Props } from "./api";
 import type { Cue, ScriptLine } from "./script";
 import type { ScriptFile } from "./scriptFiles";
 import type { Side } from "./scriptAlign";
-import { LEAD, timedAt, type When } from "./scriptGraphics";
+import { startOf, timedAt, type When } from "./scriptGraphics";
 import { retimed } from "./retime";
 import { type BareSlide, type Put, videosOf } from "./slideSet";
 
 /** Which cue a graphic is, what it was made as, and when the cue's words were said when it was last placed (null: it's
  * been placed by hand since, so it's right where the words are when the list next looks). */
-export type Mark = { set: string; cue: string; key: string; at?: number | null };
+export type Mark = { set: string; cue: string; key: string; at?: number | null; exact?: boolean }; // `exact`: it was put on that frame, with no lead
 export type Moment = { at: number; label: string; kind: string };
 /** One way a cue's graphic has been made. `sent`: its last export, and what it was then. */
 export type Version = { key: string; type: GraphicType; props: Props; name?: string; moments?: Moment[]; sent?: { id: string; sig: string; done?: boolean } };
@@ -126,16 +126,16 @@ export const movedSince = (g: Version, when: When | null): "moved" | "unplaced" 
   // Its first word may be where it was, with a pause or a line gone from after it.
   return keepingUp(g, when) ? "moved" : null;
 };
-const startOf = (t: number) => Math.max(0, t - LEAD);
-/** Where it starts once it's moved with its words. */
-const startNow = (g: Version, at: number, when: When) => Math.max(0, Math.round(g.props.resolveAt.frame + (startOf(when.at) - startOf(at)) * when.fps));
+/** Where it starts once it's moved with its words. One put at the playhead just now starts there, whatever it was before. */
+const startNow = (g: Version, at: number, when: When & { put?: boolean }) =>
+  Math.round(when.put ? startOf(when.at, when.exact) * when.fps : Math.max(0, g.props.resolveAt.frame + (startOf(when.at, when.exact) - startOf(at, markOf(g.props)?.exact)) * when.fps));
 /** What moving it would do to the moments in a chatbot's graphic. */
-export const keepingUp = (g: Version, when: When) => {
+export const keepingUp = (g: Version, when: When & { put?: boolean }) => {
   const at = markOf(g.props)?.at;
   return g.type === "custom" && at != null && g.props.resolveAt ? retimed(g.props, when, startNow(g, at, when)) : null;
 };
 /** Put where its words are now, keeping how far from them it was set; one never placed has its lines timed too. */
-export const movedTo = <V extends Version>(g: V, when: When): V => {
+export const movedTo = <V extends Version>(g: V, when: When & { put?: boolean }): V => {
   const mark = markOf(g.props);
   const at = g.props.resolveAt;
   // A chatbot's that has no code yet: its prompt needs what's said now.
@@ -150,13 +150,13 @@ export const movedTo = <V extends Version>(g: V, when: When): V => {
     if (g.type === "custom" && when.passage && own.heard) props = { ...props, heard: timedAt("custom", own, when).heard };
   }
   // Its lines timed again, the moments kept from before are out of date.
-  return { ...g, ...(props.resolveAt && !at ? { moments: undefined } : {}), props: { ...props, ...(mark ? { fromScript: { ...mark, at: when.at } } : {}) } };
+  return { ...g, ...(props.resolveAt && !at ? { moments: undefined } : {}), props: { ...props, ...(mark ? { fromScript: { ...mark, at: when.at, exact: when.exact } } : {}) } };
 };
 
 /** One placed by hand: from here on it moves with its words as they are now. */
 export const settled = <V extends Version>(g: V, when: When): V => {
   const mark = markOf(g.props);
-  return mark?.at === null && g.props.resolveAt?.timeline === when.timeline ? { ...g, props: { ...g.props, fromScript: { ...mark, at: when.at } } } : g;
+  return mark?.at === null && g.props.resolveAt?.timeline === when.timeline ? { ...g, props: { ...g.props, fromScript: { ...mark, at: when.at, exact: when.exact } } } : g;
 };
 
 /** The script's background changed: a graphic takes it unless it had been given one of its own. */

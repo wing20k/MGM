@@ -12,7 +12,7 @@ import { type SaidWord, wordsOf } from "./transcriptMatch";
 export const BARE = "deck"; // the one video there is, and the name its deck is kept under
 export type BareSlide = { n: number; title: string };
 /** Where the editor put one: at a time on a timeline, and the words said from there on, to follow it when the cut changes. */
-export type Put = { at: number; timeline: string; words: string[]; wait: number };
+export type Put = { at: number; timeline: string; words: string[]; wait: number; exact?: true }; // `exact`: at the playhead, so it starts on that frame
 
 export const bareSlides = (deck: DeckRead): BareSlide[] => deck.slides.map((s) => ({ n: s.n, title: slideTitle(s).replace(/\s+/g, " ").trim().slice(0, 80) }));
 
@@ -35,11 +35,12 @@ const ownVideos = (s: Pick<ScriptSet, "name" | "lines" | "splits" | "joins" | "b
 
 const FOLLOW = 6;
 /** One put at `at`, on what's said now. */
-export const putAt = (at: number, timeline: string, words: SaidWord[]): Put => {
+export const putAt = (at: number, timeline: string, words: SaidWord[], exact = false): Put => {
+  const how = exact ? { exact: true as const } : {};
   const next = words.findIndex((w) => w.at >= at - 0.05);
   // With nothing said for a while after it, there's nothing to follow it by.
-  if (next < 0 || words[next].at > at + 20) return { at, timeline, words: [], wait: 0 };
-  return { at, timeline, words: words.slice(next, next + FOLLOW).map((w) => wordsOf(w.text).join(" ")), wait: words[next].at - at };
+  if (next < 0 || words[next].at > at + 20) return { at, timeline, words: [], wait: 0, ...how };
+  return { at, timeline, words: words.slice(next, next + FOLLOW).map((w) => wordsOf(w.text).join(" ")), wait: words[next].at - at, ...how };
 };
 /** Where that is now: at the same words, the nearest if they're said more than once. */
 export const putNow = (p: Put, timeline: string, words: SaidWord[]): number | null => {

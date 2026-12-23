@@ -219,15 +219,17 @@ export const linesInTurn = (pieces: Piece[]): Step[] => {
 };
 
 /** Where a cue's graphic goes: `at` and `until` (when the next comes) and the words, in seconds from the timeline's start. */
-export type When = { timeline: string; fps: number; at: number; until: number | null; words: SaidWord[]; each?: { slide: number; at: number }[]; passage?: { text: string; end: number } }; // `each`: when each of several slides comes; `passage`: the paragraph it goes with, and when that's been said
+export type When = { timeline: string; fps: number; at: number; until: number | null; words: SaidWord[]; each?: { slide: number; at: number }[]; passage?: { text: string; end: number }; exact?: boolean }; // `each`: when each of several slides comes; `passage`: the paragraph it goes with, and when that's been said; `exact`: put on that frame, so with no lead
 const OWN_LINES = new Set<GraphicType>(["sidePanel", "popupBox", "table", "chart", "stats", "timeline", "rebuilt"]);
 export const LEAD = 0.5; // comes in this long before its time, for its way in
+/** When one that belongs at `at` starts. */
+export const startOf = (at: number, exact?: boolean) => Math.max(0, at - (exact ? 0 : LEAD));
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /** Several slides' pictures (`from`: the slide each is from), each coming when its slide does. Asked for all together, they share the time as before. */
 export const timedEach = (type: GraphicType, props: Props, when: When, from: number[]): Props => {
   const timed = timedAt(type, props, when);
-  const start = Math.max(0, when.at - LEAD);
+  const start = startOf(when.at, when.exact);
   const slides = [...new Set(from)];
   const at = slides.map((n) => when.each?.find((e) => e.slide === n)?.at);
   if (slides.length < 2 || at.some((t, i) => t === undefined || (i > 0 && t < at[i - 1]! + 1))) return timed;
@@ -253,7 +255,7 @@ export const timedEach = (type: GraphicType, props: Props, when: When, from: num
 
 /** The graphic put in its place, its lines timed to where they're said before the next one comes. */
 export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
-  const start = Math.max(0, when.at - LEAD);
+  const start = startOf(when.at, when.exact);
   const room = when.until === null ? null : when.until - LEAD - start;
   const placed = { ...props, resolveAt: { timeline: when.timeline, frame: Math.round(start * when.fps), timed: Date.now() } };
   // Words read out stay for as long as they take to say, and a moment after.

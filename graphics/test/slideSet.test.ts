@@ -1,3 +1,6 @@
+import { GRAPHICS } from "../src/mgm/registry";
+import { timedAt } from "../ui/scriptGraphics";
+import { movedSince, movedTo } from "../ui/scriptSet";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filesFor } from "../ui/scriptFiles";
@@ -95,4 +98,23 @@ test("what's said is shown a sentence at a time", () => {
   const s = sentencesOf(words);
   assert.equal(s.flat().length, words.length);
   assert.equal(s[0].at(-1)!.text, "winter.");
+});
+
+test("one put at the playhead starts on that frame, and keeps to it when the cut moves", () => {
+  const at = when("hanging") - 1;
+  const put = putAt(at, "t1", words, true);
+  assert.equal(put.exact, true);
+  assert.equal(putAt(900, "t1", words, true).exact, true);
+  const w = (t: number, more = {}) => ({ timeline: "t1", fps: 25, at: t, until: null, words: [], ...more }) as any;
+  const props = { ...GRAPHICS.quote.defaults, quote: "One" } as any;
+  assert.equal(timedAt("quote", props, w(20, { exact: true })).resolveAt.frame, 500);
+  assert.equal(timedAt("quote", props, w(20)).resolveAt.frame, 487 + 1); // half a second before
+  // Made by its words and nudged, then put at the playhead: on it exactly.
+  const g = { key: "quote", type: "quote" as const, props: { ...props, fromScript: { set: "s", cue: "c", key: "quote", at: 10 }, resolveAt: { timeline: "t1", frame: 262 } } };
+  const there = movedTo(g, w(20, { exact: true, put: true }));
+  assert.equal(there.props.resolveAt.frame, 500);
+  assert.equal(movedSince(there, w(20, { exact: true })), null);
+  assert.equal(movedTo(there, w(30, { exact: true })).props.resolveAt.frame, 750);
+  // Back to its words, it has its lead again.
+  assert.equal(movedTo(there, w(30)).props.resolveAt.frame, 737 + 1);
 });

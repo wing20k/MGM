@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { BrandProfile } from "../src/brand";
 import { api, deckApi, deckIsAt, isImage, type Props, upload, useFeatures } from "./api";
 import { BackgroundPicker } from "./BackgroundPicker";
-import { type DeckRead, fileOptions, joinedOptions, NOTHING, optionsFor, picsOf, sameJoined, type ScriptOption, type When } from "./scriptGraphics";
+import { startOf, type DeckRead, fileOptions, joinedOptions, NOTHING, optionsFor, picsOf, sameJoined, type ScriptOption, type When } from "./scriptGraphics";
 import { type ClipSound, droppedName, filesFor, type Found, isDropped, lookedAgain, plainName, type ScriptFile } from "./scriptFiles";
 import { isClip, stillOf, takeClip } from "./clips";
 import { type ExportSettings, type Item, shortFolder } from "./Exports";
@@ -447,19 +447,19 @@ export const ScriptWindow: React.FC<{
     const end = p && p.side === r.place!.side && map ? saidBy(p.from, p.to, map.map, lined.spoken) : null;
     const till = r.cue.added && r.cue.lasts ? at + r.cue.lasts : null;
     const passage = till ? { text: said.words.filter((w) => w.at >= at - 0.05 && w.at < till).map((w) => w.text).join(" "), end: till } : p && end !== null && end > at ? { text: p.text, end } : null;
-    return { timeline: said.timeline.id, fps: said.fps, at, until: next.length ? Math.min(...next) : null, words: said.words, ...(r.each ? { each: r.each } : {}), ...(passage ? { passage } : {}) };
+    return { timeline: said.timeline.id, fps: said.fps, at, until: next.length ? Math.min(...next) : null, words: said.words, ...(r.each ? { each: r.each } : {}), ...(passage ? { passage } : {}), ...(r.place!.how === "hand" && saved?.put?.[r.cue.id]?.exact ? { exact: true } : {}) };
   };
   /* With no script, one the words can't place is put there by the editor. */
   const [finding, setFinding] = useState<string | null>(null);
-  const putHere = (r: (typeof rows)[number], at: number, from: Said) => {
+  const putHere = (r: (typeof rows)[number], at: number, from: Said, exact = false) => {
     if (!from.timeline) return;
     const { id } = from.timeline;
-    sets.change((s) => ({ ...s, put: { ...s.put, [r.cue.id]: putAt(at, id, from.words) } }));
+    sets.change((s) => ({ ...s, put: { ...s.put, [r.cue.id]: putAt(at, id, from.words, exact) } }));
     setFinding(null);
     // One that's been made goes with it.
     if (r.made) {
       const next = timed.filter((y) => y !== r && y.key !== NOTHING && y.place!.at! > at + 1).map((y) => y.place!.at!);
-      onMove({ [r.cue.id]: { timeline: id, fps: from.fps, at, until: next.length ? Math.min(...next) : null, words: from.words } });
+      onMove({ [r.cue.id]: { timeline: id, fps: from.fps, at, until: next.length ? Math.min(...next) : null, words: from.words, ...(exact ? { exact, put: true } : {}) } });
     }
   };
   /** Where the playhead is now, with what's said on the timeline it's on. */
@@ -472,7 +472,7 @@ export const ScriptWindow: React.FC<{
   const putAtPlayhead = (r: (typeof rows)[number]) =>
     void work("Finding the playhead…", async () => {
       const { at, from } = await findPlayhead();
-      putHere(r, at, from);
+      putHere(r, at, from, true);
     });
   const unput = (r: (typeof rows)[number]) => sets.change((s) => ({ ...s, put: Object.fromEntries(Object.entries(s.put ?? {}).filter(([c]) => c !== r.cue.id)) }));
   /* Graphics suggested by a chatbot, from notes. */
@@ -495,7 +495,7 @@ export const ScriptWindow: React.FC<{
       sets.change((s) => ({
         ...s,
         added: { ...s.added, [id]: [...(s.added?.[id] ?? []), cue] },
-        ...(line ? { put: { ...s.put, [cue.id]: putAt(got!.at, line.id, got!.from.words) } } : {}),
+        ...(line ? { put: { ...s.put, [cue.id]: putAt(got!.at, line.id, got!.from.words, true) } } : {}),
       }));
       setPlacedOnly(false);
       setPicked(cue.id);
@@ -539,7 +539,7 @@ export const ScriptWindow: React.FC<{
         setNote(`${plainName(o.file.name)} is on the timeline at ${clock(when.at)}, on V${done.track}.${done.warning ? ` ${done.warning}` : ""}`);
       });
     }
-    if (when) void api("/api/resolve/playhead", { timeline: when.timeline, frame: Math.round(Math.max(0, when.at - 0.5) * when.fps) }).catch(() => {});
+    if (when) void api("/api/resolve/playhead", { timeline: when.timeline, frame: Math.round(startOf(when.at, when.exact) * when.fps) }).catch(() => {});
     onOpen(r.key, { cue: r.cue.id, raw: r.cue.raw, options: r.options, deck: deck?.file ?? null, when, look }, afresh);
   };
 

@@ -1004,7 +1004,7 @@ Each slide and file gets a row, and everything above about opening, joining, **M
 - **Add pictures…** puts more on the list. To change the deck, use **Deck**, then **Change deck…**.
 
 **Add a graphic…** puts one on the list that nobody asked for. Choose the kind, and type its words if you have them: they're in it when you open it, and timed to what's said.
-It goes where Resolve's playhead is, coming in half a second before like the others, and **⋯** moves it. **Just a note** is a reminder with nothing to make. For a video with no script or deck,
+It starts on the frame Resolve's playhead is on, and **⋯** moves it. **Just a note** is a reminder with nothing to make. For a video with no script or deck,
 **Start an empty list** in the **Script…** window. One you've opened but not filled in says **Nothing in it yet**, and isn't exported.
 
 **Only have notes?** An email, notes from a chat, or nothing but the video: your own chatbot can turn them into a list. Choose **Only have notes?** in the

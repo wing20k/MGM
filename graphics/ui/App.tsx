@@ -32,6 +32,7 @@ import { TeamGraphics } from "./TeamGraphics";
 import { PodcastWorkspace } from "./Podcast";
 import { type OpenedCue, ScriptWindow } from "./ScriptWindow";
 import type { When } from "./scriptGraphics";
+import { plainName } from "./scriptFiles";
 import { cueWords, eachGraphic, exportOf, followLook, type Mark, markOf, movedTo, ownNames, putBackCues, restarted, savedAs, type ScriptSet, settled, signature, type Version } from "./scriptSet";
 import { useScriptSet } from "./useScriptSet";
 import { momentsOf, previewBeats } from "./Beats";
@@ -136,7 +137,7 @@ const brandBgSignature = (brand: BrandProfile): string =>
 const TYPE_GROUPS: [string, GraphicType[]][] = [
   ["Words", ["sidePanel", "popupBox", "lowerThird", "quote", "framed", "callout"]],
   ["Data", ["stats", "chart", "table", "timeline", "flowchart"]],
-  ["Pictures", ["fullSlide", "carousel", "pictures", "rebuilt", "custom"]],
+  ["Pictures", ["fullSlide", "carousel", "pictures", "rebuilt", "clip", "custom"]],
 ];
 
 
@@ -427,7 +428,7 @@ export const App: React.FC = () => {
       const next = { ...all, [t]: { ...all[t], lastGraphic: undefined, graphicId: (was?.type === t ? was.props.graphicId : undefined) ?? set.ids?.[from.cue]?.[t] } };
       return markedOnly(next, t, m);
     }, (t) => {
-      nameIt(t, o.kind === "beside" ? `Quote ${o.words.replace(/[^\p{L}\p{N} ]/gu, "").trim().split(/\s+/).slice(0, 5).join(" ")}` : "slides" in o && o.slides ? `Slides ${o.slides.join(" ")}` : "slide" in o && t !== "chart" ? `Slide ${o.slide}` : undefined);
+      nameIt(t, o.kind === "ask" ? o.name : o.kind === "clip" ? plainName(o.file.name) : o.kind === "files" ? (o.pics.length === 1 ? plainName(o.pics[0].name) : `Pictures ${o.pics.map((q) => plainName(q.name)).join(" ")}`).slice(0, 60) : o.kind === "beside" || o.kind === "fileBeside" ? `Quote ${o.words.replace(/[^\p{L}\p{N} ]/gu, "").trim().split(/\s+/).slice(0, 5).join(" ")}` : "slides" in o && o.slides ? `Slides ${o.slides.join(" ")}` : "slide" in o && t !== "chart" ? `Slide ${o.slide}` : undefined);
       setBeforeExample((b) => ({ ...b, [t]: undefined }));
     });
   };
@@ -753,7 +754,7 @@ export const App: React.FC = () => {
             <>
               <label htmlFor="made-as">Made as</label>
               <select id="made-as" value={cueKey} onChange={(e) => makeCueAs(e.target.value)} title="Makes it again another way, at the same place. Changes you've made to this one are kept for if you change back.">
-                {cue.options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                {cue.options.filter((o) => o.kind !== "none").map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
                 {!cue.options.some((o) => o.key === cueKey) && <option value={cueKey}>{GRAPHICS[type].label} (as you made it)</option>}
               </select>
             </>
@@ -924,7 +925,7 @@ export const App: React.FC = () => {
     ),
     moreOpen: stageMore,
     setMoreOpen: setStageMore,
-    between: (TAB_KINDS[tabOf(type)] || (hasContent(type, props) && !exampleShowing)) && (
+    between: (TAB_KINDS[tabOf(type)] || ((hasContent(type, props) || mark) && !exampleShowing)) && (
       <>
         {made}
         {TAB_KINDS[tabOf(type)] && (

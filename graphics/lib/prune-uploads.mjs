@@ -20,7 +20,7 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 
 const KEEP_DAYS = 14;
-const OURS = /^(?:[a-f0-9]{12}\.(?:png|jpe?g|webp|svg)|deck-[a-f0-9]{12}(?:-step)?-\d+\.png|deck-[a-f0-9]{12}(?:-steps)?\.json)$/i;
+const OURS = /^(?:[a-f0-9]{12}\.(?:png|jpe?g|webp|svg|wav|mp3|m4a|flac)|deck-[a-f0-9]{12}(?:-step)?-\d+\.png|deck-[a-f0-9]{12}(?:-steps)?\.json)$/i;
 const DECK = /^deck-([a-f0-9]{12})/i;
 
 /** Every .json file under `dir`, at any depth. No folder yet means none. */

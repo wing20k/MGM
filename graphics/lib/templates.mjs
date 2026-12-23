@@ -12,9 +12,9 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 
 const ID = /^[a-z0-9-]+$/;
-// Any picture in the uploads: dropped or chosen (<hash>.png, .svg, .gif…) and slides from a deck
+// Any picture (or clip card's sound) in the uploads: dropped or chosen (<hash>.png, .svg, .gif…) and slides from a deck
 // (deck-<hash>-3.png, deck-<hash>-step-3.png). Names only, never a path.
-const IMAGE = /^\/uploads\/((?:deck-)?[a-f0-9]+(?:-step)?(?:-\d+)?\.(?:png|jpe?g|webp|gif|svg))$/i;
+const IMAGE = /^\/uploads\/((?:deck-)?[a-f0-9]+(?:-step)?(?:-\d+)?\.(?:png|jpe?g|webp|gif|svg|wav|mp3|m4a|flac))$/i;
 
 // A deleted template in .history: <id>-<when>-deleted.json.
 const DELETED = /^([a-z0-9-]+)-(\d+)-deleted\.json$/;

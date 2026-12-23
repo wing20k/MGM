@@ -6,7 +6,7 @@ Runs completely locally on your Mac with zero cloud accounts, zero subscription 
 
 ## Features
 
-- **18 ready-to-use graphic types** for teaching, research, and institutional video — from lower thirds and side panels to animated charts, timelines, maps, Slide Rebuilder, and sandboxed AI-assisted Custom graphics.
+- **19 ready-to-use graphic types** for teaching, research, and institutional video — from lower thirds and side panels to animated charts, timelines, maps, Slide Rebuilder, and sandboxed AI-assisted Custom graphics.
 - **Multi-Brand Profiles** (`Settings › Brands`) — configure your institution's colours (with automatic WCAG contrast ink), typography (bundled open-source **Source Sans 3** + **Source Serif 4**, or upload your own `.woff2` / `.ttf` / `.otf` fonts), generated Gradient/Solid or custom backgrounds, optional corner watermark, and auto-measured logos. Share your brand with colleagues as a single `.mgmbrand.zip` **Brand Pack**.
 - **Broadcast & web exports** — ProRes 4444 (with alpha transparency for overlays), ProRes 422 HQ (full-screen graphics), H.264 MP4 (small review/web files), and full-resolution PNG stills, all in 4K or 1080p, Rec.709 tagged, and versioned safely (`_v01`, `_v02`… — never overwriting files). One click exports from under the preview; an Export window holds every setting, Resolve and Premiere options, and the export queue and history.
 - **Works with any NLE** — ProRes `.mov`, H.264 `.mp4`, and PNG stills drop straight into Premiere Pro, Final Cut Pro, Avid, or DaVinci Resolve. Optional **DaVinci Resolve Studio** integration (toggle on/off in `Settings › Integrations`) adds one-click media pool import, timeline placement, footage sliding, marker/transcript timing, and round-trip editing. Optional **Adobe Premiere Pro** integration (Premiere Pro 2026 or later, through a small panel installed from Settings) adds exports to the open project and sequence by themselves, and times graphics from the sequence's markers.
@@ -33,6 +33,7 @@ Runs completely locally on your Mac with zero cloud accounts, zero subscription 
 | | **Carousel** | Animated row/deck of images or maps with captions and holds |
 | | **Pictures** | Multi-image layouts (1–6 pictures or maps) revealing together or in turn |
 | | **Slide Rebuilder** | Break a `.pptx` slide into independent shapes, text, and images with custom entrances |
+| | **Clip card** | A title, picture and moving sound meter to look at while an audio or video clip plays, with its sound in the export |
 | | **Custom** | Sandboxed HTML5 Canvas animations generated with your own AI chatbot prompt |
 
 Every graphic also supports **Extras** (overlay shapes, arrows, hand-drawn circles, labels, and pictures) and **Maps** (built-in Natural Earth vector atlas with custom pins and animated routes inside any picture slot).

@@ -6,6 +6,7 @@
 // Adding one here changes the check's cache key, so the "before" side is rendered again.
 
 import { MORE_EXAMPLES } from "../src/mgm/examples.mjs";
+import { packLevels } from "../src/mgm/meter.mjs";
 
 const P = (name) => `/check/${name}.png`;
 const SVG = (name) => `/check/${name}.svg`;
@@ -886,6 +887,14 @@ FIXTURES.push(
   { ...text("block", { backdrop: "brand", colour: "white", tag: "New", bar: "research across the university" }), name: "text-block-brand-white" },
 );
 
+// Clip cards (23 Dec 2026): a clip's title, its picture and a meter of made-up levels.
+const CLIP_SOUND = { url: "/uploads/none.wav", seconds: 7, levels: packLevels(Array.from({ length: 210 }, (_, i) => Math.abs(Math.sin(i / 5) * Math.sin(i / 23)))) };
+FIXTURES.push(
+  { name: "clip-beside", type: "clip", props: { sound: CLIP_SOUND, title: "Song of the harbour", detail: "The Keepers, 1951", pictures: [P("square")] } },
+  { name: "clip-under", type: "clip", props: { sound: CLIP_SOUND, arrange: "under", title: "Song of the harbour", detail: "The Keepers, 1951", pictures: [P("landscape")] } },
+  { name: "clip-words", type: "clip", props: { sound: CLIP_SOUND, colour: "white", title: "A longer title, for a recording of the sea at night" } },
+  { name: "clip-no-meter", type: "clip", props: { sound: CLIP_SOUND, colour: "sand", meter: false, title: "Song of the harbour", pictures: [P("portrait")] } },
+);
 // The podcast video's own parts (18 Dec 2026): the background loop, the intro with an episode picture and with
 // the brand's logo, and the end card with and without its QR code.
 FIXTURES.push(

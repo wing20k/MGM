@@ -252,12 +252,12 @@ app.whenReady().then(async () => {
         return res.canceled || !res.filePaths.length ? null : res.filePaths[0];
       },
       // A podcast episode's audio (18 Dec 2026): `extensions` without dots.
-      chooseFile: async (startFolder, prompt, extensions = []) => {
+      chooseFile: async (startFolder, prompt, extensions = [], kind = "Audio") => {
         const res = await dialog.showOpenDialog(mainWindow ?? undefined, {
           title: prompt || "Choose a file",
           defaultPath: startFolder && fs.existsSync(startFolder) ? startFolder : app.getPath("home"),
           properties: ["openFile"],
-          ...(extensions.length ? { filters: [{ name: "Audio", extensions }] } : {}),
+          ...(extensions.length ? { filters: [{ name: kind, extensions }] } : {}),
         });
         return res.canceled || !res.filePaths.length ? null : res.filePaths[0];
       },

@@ -37,8 +37,8 @@ test("what each way of writing a cue asks for", () => {
   assert.equal(readCue("Display on screen: “What bends? And below: “What stays?”").words, "What bends?\nWhat stays?");
   assert.equal(readCue("SHOW IMAGE 2.1 WITH CAPTION “A river”").kind, "picture");
   assert.equal(readCue("TAKE 2.1 OFF SCREEN").kind, "off");
-  assert.equal(readCue("Cut away to play the audio clip").kind, "note");
-  assert.equal(readCue("Could we have a graphic to illustrate this?").kind, "note");
+  assert.equal(readCue("Cut away to play the audio clip").kind, "clip");
+  assert.equal(readCue("Could we have a graphic to illustrate this?").kind, "request");
   assert.equal(readCue("Show the clip: https://example.com/a").kind, "note");
 });
 

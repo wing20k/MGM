@@ -11,9 +11,20 @@ import { outBeat, useBeats } from "./beats";
 import { type Area, areaStart, FULL_AREA, LayoutFrame, rise } from "./layouts";
 import { type Animation, colourById, type CommonProps, FONT_SANS, fontSans, inkOf, moves, onWhite, ramp, titleBlock, TitleLines } from "./shared";
 
+/** What's said while it's on screen, for the prompt. `pieces`: seconds from its start, and the words. `off`: left out of it.
+ * For keeping up with the cut: each of the `words`, the timeline's `frame` they count from, and the code's own `moments`. */
+export type Heard = {
+  text: string;
+  pieces: { at: number; words: string }[];
+  off?: boolean;
+  words?: [at: number, word: string][];
+  frame?: number;
+  moments?: { key: string; label: string; at: number }[];
+};
 export type CustomProps = CommonProps & {
   title?: string;
   description?: string; // what was asked for: goes in the prompt
+  heard?: Heard; // from a script: goes in the prompt too, to time it by
   code?: string; // the chatbot's drawing function
   pictures?: string[]; // handed to the code, and attached to the chat
   // A photo set: many interchangeable photos (screen grabs for a wall, say), made small as they

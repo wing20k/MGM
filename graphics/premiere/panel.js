@@ -172,6 +172,23 @@ const freeTrack = async (seq, start, end) => {
   return count;
 };
 
+// The same for sound, from A2 down: A1 is left for what's said.
+const freeAudioTrack = async (seq, start, end) => {
+  const count = await seq.getAudioTrackCount();
+  for (let i = 1; i < count; i++) {
+    const track = await seq.getAudioTrack(i);
+    let taken = false;
+    for (const c of track.getTrackItems(1, false)) {
+      if ((await c.getStartTime()).seconds < end - 1e-6 && (await c.getEndTime()).seconds > start + 1e-6) {
+        taken = true;
+        break;
+      }
+    }
+    if (!taken) return i;
+  }
+  return count;
+};
+
 const addOne = async (job, info) => {
   const name = job.file.split("/").pop();
   const project = await ppro.Project.getActiveProject();
@@ -200,12 +217,13 @@ const addOne = async (job, info) => {
   const at = typeof job.at === "number" ? ppro.TickTime.createWithSeconds(Math.max(0, job.at - zero)) : await seq.getPlayerPosition();
   const length = job.seconds || 10;
   const track = await freeTrack(seq, at.seconds, at.seconds + length);
+  const audio = job.sound ? await freeAudioTrack(seq, at.seconds, at.seconds + length) : 0;
   const editor = ppro.SequenceEditor.getEditor(seq);
   let ok = false;
   project.lockedAccess(() => {
-    ok = project.executeTransaction((ca) => ca.addAction(editor.createOverwriteItemAction(item, at, track, 0)), "Add a Motion Graphics Maker graphic");
+    ok = project.executeTransaction((ca) => ca.addAction(editor.createOverwriteItemAction(item, at, track, audio)), "Add a Motion Graphics Maker graphic");
   });
-  log(`${ok ? "Placed" : "Couldn't place"} ${name} at ${at.seconds.toFixed(2)} s on V${track + 1}`);
+  log(`${ok ? "Placed" : "Couldn't place"} ${name} at ${at.seconds.toFixed(2)} s on V${track + 1}${job.sound ? ` and A${audio + 1}` : ""}`);
   if (!ok) return { ok: true, sequence: seq.name, reason: "Premiere wouldn't put it on the sequence, so it's in the bin only." };
   return { ok: true, sequence: seq.name, track, scaled };
 };

@@ -79,10 +79,10 @@ const runCapture = (bin, args, { signal } = {}) =>
   });
 
 /** One level a frame for the meter, from the audio (mono, 8 kHz is plenty for loudness). */
-export const audioLevels = async (file, fps, { signal } = {}) => {
+export const audioLevels = async (file, fps, { signal, from = levelsFromSamples } = {}) => {
   const { stdout } = await runCapture(findFfmpeg(), ["-hide_banner", "-loglevel", "error", "-i", file, "-vn", "-ac", "1", "-ar", String(LEVEL_RATE), "-f", "f32le", "-c:a", "pcm_f32le", "-"], { signal });
   const samples = new Float32Array(stdout.buffer, stdout.byteOffset, Math.floor(stdout.byteLength / 4));
-  return levelsFromSamples(samples, LEVEL_RATE, fps);
+  return from(samples, LEVEL_RATE, fps);
 };
 
 /** A kept part's file name: from everything that changes how it looks, the app's version included (a new version may

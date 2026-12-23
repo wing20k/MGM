@@ -5,7 +5,11 @@ import { canGoByLine, LINE_GAP, type Piece, type Step, wordLines } from "../src/
 import { newId, type Props } from "./api";
 import { cleanLine, type DeckChart, slideProps, tableText } from "./deck";
 import { linesOf, markedProps, markerTargets, readFully, SAID_HOLD, SAID_OUT, saidTimes } from "./ResolveMarkers";
-import type { Cue } from "./script";
+import { type Cue, type Term, termsOf } from "./script";
+import { heardFrom } from "./heard";
+import { onFullScreen } from "./madeAs";
+import { cueCaption, type Found, pictureOf, plainName, type ScriptFile } from "./scriptFiles";
+import { clipPlan } from "../src/mgm/clipPlan.mjs";
 import { type DeckInfo, slideTitle, suggestFor } from "./suggest";
 import { MAX_GRID, MAX_PICTURES } from "../src/mgm/pictures";
 import { parseKinetic, wordKey } from "../src/mgm/kinetic";
@@ -19,7 +23,16 @@ export type ScriptOption = { key: string; label: string } & (
   | { kind: "pictures"; as: "fullSlide" | "pictures" | "carousel"; slide: number; grid?: boolean; slides?: number[] } // `slides`: of several, made one graphic
   | { kind: "slides"; slide: number; slides: number[]; about: { slide: number; alt?: string; notes?: string }[] }
   | { kind: "beside"; slide: number; words: string; source?: string }
+  | { kind: "ask"; ask: string; name?: string } // Custom: a chatbot writes it from what the script asks for
+  | { kind: "files"; as: "fullSlide" | "pictures" | "carousel"; pics: FilePic[]; grid?: boolean } // pictures from the script's folder
+  | { kind: "fileBeside"; pic: FilePic; words: string; source?: string }
+  | { kind: "clip"; file: ScriptFile; picture?: string } // a card that plays it
+  | { kind: "footage"; file: ScriptFile } // the clip itself, put on the timeline
+  | { kind: "none" } // for the editor to deal with
 );
+/** `of`: which of the cues made one graphic it's from. */
+export type FilePic = { name: string; url: string; caption?: string; of: number };
+export const NOTHING = "note"; // the key of one that isn't to be made
 export type DeckRead = { slides: DeckInfo[]; charts: DeckChart[] };
 
 const count = (s: string) => wordsOf(s).length;
@@ -34,10 +47,61 @@ const statement = (words: string) => {
   return { ...patch, ...(patch.more?.length ? { style: "plain", arrange: "stacked" } : { style: "words", arrange: undefined }), backdrop: "brand", mark: "highlight" };
 };
 
+/** A request's terms as a name for its file: "Warm front and cold front". */
+const named = (terms: Term[]) => {
+  const s = terms.slice(0, 2).map((t) => t.name.toLowerCase()).join(" and ");
+  return s[0].toUpperCase() + s.slice(1);
+};
+
+/** A cue's pictures from the script's folder that have been taken, with the caption it gives (one picture's only). */
+export const picsOf = (cue: Cue, files: ScriptFile[], of = 0): FilePic[] => {
+  const caption = cue.kind === "picture" ? cueCaption(cue.raw.replace(/^\[|\]$/g, "")) : "";
+  return files.flatMap((f) => (f.url ? [{ name: f.name, url: f.url, of, ...(caption && files.length === 1 ? { caption } : {}) }] : []));
+};
+/** What pictures from files can be. `joined`: from several cues made one graphic. Other pictures would be another graphic, so its key has their names. */
+export const fileOptions = (pics: FilePic[], joined = false): ScriptOption[] => {
+  const n = pics.length;
+  const names = pics.map((p) => p.name).join("|");
+  const to = (as: "fullSlide" | "pictures" | "carousel", label: string, grid = false): ScriptOption => ({ key: `${joined ? "joined" : "files"}:${grid ? "grid" : as}:${names}`, label, kind: "files", as, pics, ...(grid ? { grid } : {}) });
+  if (!n) return [];
+  if (n === 1) return [to("fullSlide", "Full screen"), to("pictures", "Pictures, with a title")];
+  return [
+    to("fullSlide", `${n} pictures: one at a time`),
+    to("pictures", n > MAX_PICTURES ? `The first ${MAX_PICTURES} pictures: side by side` : `${n} pictures: side by side`),
+    ...(n > 2 ? [to("pictures", n > MAX_GRID ? `The first ${MAX_GRID} pictures: grid` : `${n} pictures: grid`, true)] : []),
+    to("carousel", `${n} pictures: carousel`),
+  ];
+};
+const clipOptions = (file: ScriptFile, files: ScriptFile[]): ScriptOption[] => {
+  const own = file.kind === "video" && file.path !== null;
+  const card = file.sound ? [{ key: `clip:${file.name}`, label: "Clip card", kind: "clip" as const, file, picture: pictureOf(file, files)?.url ?? file.still }] : [];
+  const itself = own ? [{ key: `footage:${file.name}`, label: "The video itself", kind: "footage" as const, file }] : [];
+  // Footage is worth seeing; one still behind a sound is better on a card.
+  return [
+    ...(file.moves ? [...itself, ...card] : [...card, ...itself]),
+    { key: NOTHING, label: "Just a note", kind: "none" },
+  ];
+};
+
+/** What the script's files offer a cue: the ones it means, all of them, and the pictures of the cues either side. */
+export type Beside = { found: Found; files: ScriptFile[]; near: ScriptFile[] };
+
 /** What a cue could be made as. `near`: the slides asked for either side of it, whose picture its words could go beside. None: it's for the editor (a note, a picture to find) or its slide isn't there. */
-export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = []): ScriptOption[] => {
+export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = [], beside?: Beside): ScriptOption[] => {
   const out: ScriptOption[] = [];
   const add = (label: string, type: GraphicType, patch: Props) => out.push({ key: `${type}`, label, kind: "patch", type, patch });
+  if (cue.kind === "clip") return beside?.found.files[0] ? clipOptions(beside.found.files[0], beside.files) : out;
+  if (cue.kind === "picture") return beside ? fileOptions(picsOf(cue, beside.found.files)) : out;
+  if (cue.kind === "request") {
+    out.push({ key: "custom", label: "Custom, with a chatbot", kind: "ask", ask: cue.ask!, ...(cue.terms ? { name: named(cue.terms) } : {}) });
+    if (cue.terms) {
+      const lines = cue.terms.map((t: Term) => (t.is ? `${t.name}: ${t.is}` : t.name));
+      add("Full screen: Slide Rebuilder", "rebuilt", onFullScreen({ heading: "", lines, source: "" }));
+      add("Text", "framed", statement(lines.join("\n")));
+    }
+    out.push({ key: NOTHING, label: "Just a note", kind: "none" });
+    return out;
+  }
   const list = () => cue.items && cue.items.length > 1 && add(`Side panel: the script's ${cue.items.length} lines`, "sidePanel", { heading: "", bullets: cue.items });
   if (cue.kind === "words" || cue.kind === "list") {
     list();
@@ -50,18 +114,21 @@ export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = [])
       add("Pop-up box", "popupBox", { text: cue.words.replace(/\n/g, " ") });
     }
     const words = cue.words ?? cue.items?.join("\n");
-    const beside = [...new Set([...(cue.beside ? [cue.beside] : []), ...near])].flatMap((n): ScriptOption[] => {
+    const nearFiles = beside?.near ?? [];
+    const slides = [...new Set([...(cue.beside ? [cue.beside] : []), ...near])].flatMap((n): ScriptOption[] => {
       const pics = deck?.slides.find((s) => s.n === n)?.realPictures ?? 0;
       return words && pics ? [{ key: `beside:${n}`, label: `Beside slide ${n}'s ${pics > 1 ? "biggest " : ""}picture`, kind: "beside", slide: n, words, ...(cue.source ? { source: cue.source } : {}) }] : [];
     });
+    for (const f of nearFiles) if (words && f.url && !out.some((o) => o.key === `beside:${f.name}`)) out.push({ key: `beside:${f.name}`, label: `Beside ${plainName(f.name)}`, kind: "fileBeside", pic: { name: f.name, url: f.url, of: 0 }, words, ...(cue.source ? { source: cue.source } : {}) });
     // First, if the script asks for it.
-    const asked = beside.filter((o) => o.key === `beside:${cue.beside}`);
+    const asked = slides.filter((o) => o.key === `beside:${cue.beside}`);
     out.unshift(...asked);
-    out.push(...beside.filter((o) => !asked.includes(o)));
+    out.push(...slides.filter((o) => !asked.includes(o)));
     return out;
   }
   const info = cue.kind === "slide" ? deck?.slides.find((s) => s.n === cue.slide) : undefined;
-  if (!info) return cue.kind === "slide" ? (list(), out) : out;
+  // No deck, or no such slide in it: a picture of the slide, if there's one.
+  if (!info) return cue.kind === "slide" ? (out.push(...fileOptions(beside ? picsOf(cue, beside.found.files) : [])), list(), out) : out;
   const charts = deck!.charts.map((c, index) => ({ c, index })).filter((x) => x.c.slide === info.n);
   const full: ScriptOption[] = [
     { key: "rebuilt", label: "Full screen: Slide Rebuilder", kind: "rebuild", slide: info.n },
@@ -132,7 +199,7 @@ export const joinedOptions = (slides: number[], deck: DeckRead | null): ScriptOp
 };
 /** The same kind of graphic for other slides, when one's added to them. */
 export const sameJoined = (key: string, options: ScriptOption[]): ScriptOption | undefined => {
-  const kind = key.match(/^joined:(\w+):/)?.[1];
+  const kind = key.match(/^(?:joined|files):(\w+)/)?.[1];
   return options.find((o) => o.key.startsWith(`joined:${kind}:`)) ?? options[0];
 };
 
@@ -150,7 +217,7 @@ export const linesInTurn = (pieces: Piece[]): Step[] => {
 };
 
 /** Where a cue's graphic goes: `at` and `until` (when the next comes) and the words, in seconds from the timeline's start. */
-export type When = { timeline: string; fps: number; at: number; until: number | null; words: SaidWord[]; each?: { slide: number; at: number }[] }; // `each`: when each of several slides comes
+export type When = { timeline: string; fps: number; at: number; until: number | null; words: SaidWord[]; each?: { slide: number; at: number }[]; passage?: { text: string; end: number } }; // `each`: when each of several slides comes; `passage`: the paragraph it goes with, and when that's been said
 const OWN_LINES = new Set<GraphicType>(["sidePanel", "popupBox", "table", "chart", "stats", "timeline", "rebuilt"]);
 export const LEAD = 0.5; // comes in this long before its time, for its way in
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -191,6 +258,16 @@ export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
   const words = when.words
     .filter((w) => w.at >= start && w.at < start + (room ?? 120))
     .map((w) => ({ ...w, at: r2(w.at - start), end: r2((w.end ?? w.at + 0.3) - start) }));
+  // A chatbot's: on screen for the passage it goes with, and told what's said and when. One with its code keeps its length.
+  if (type === "custom") {
+    if (!when.passage) return placed;
+    const said = Math.min(120, Math.max(5, when.passage.end - start + SAID_HOLD + SAID_OUT));
+    const seconds = props.code ? props.durationInSeconds : Math.floor((room !== null && room >= 5 ? Math.min(said, room) : said) * 10) / 10;
+    const heard = heardFrom(when.passage.text, words.filter((w) => w.at < Math.min(seconds, when.passage!.end - start)), termsOf(String(props.description ?? "")).map((t) => t.name));
+    return { ...placed, durationInSeconds: seconds, heard: { ...heard, frame: placed.resolveAt.frame, ...(props.heard?.off ? { off: true } : {}), ...(props.heard?.moments && props.code ? { moments: props.heard.moments } : {}) } };
+  }
+  // A clip card starts where it's put, with nothing said over it, and lasts as long as its clip.
+  if (type === "clip") return { ...placed, resolveAt: { ...placed.resolveAt, frame: Math.round(when.at * when.fps) }, durationInSeconds: clipPlan(props).needs || props.durationInSeconds };
   const until = readUntil(linesOf(type, props), words);
   if (type === "quote" || type === "framed") {
     // Each comes in where it's said. The first is there from the start, unless it's said a while after.

@@ -3,6 +3,7 @@
 // image enlarged more than SOFT may look soft; more than BLURRY, blurry. Uses the
 // templates' own sizes (the full-screen slide area, the carousel's centre image).
 import { carouselLayout, type CarouselProps } from "./carousel";
+import { clipLayout, type ClipProps } from "./clipCard";
 import { chartPictureEnlargements, type ChartProps, chartSpecs } from "./chart";
 import { picturesLayout, type PicturesProps } from "./pictures";
 import { MOVE_MIN, panelImageSlot, type SidePanelProps, type SlideMove, slideCaption } from "./templates";
@@ -51,6 +52,12 @@ export const picturesEnlargements = (p: PicturesProps, natural: (Size | null)[])
     const nat = natural[i];
     return nat && !sharp(p.pictures?.[i]) ? b.w / ownSize(nat, crops[i]).w : null;
   });
+};
+
+/** A clip card's picture, at the size it's given. */
+export const clipEnlargement = (p: ClipProps, natural: Size | null) => {
+  const { pic, src } = clipLayout(p, natural, AREA);
+  return pic && natural && !sharp(src) ? pic.w / ownSize(natural, p.crops?.[0]).w : null;
 };
 
 /** Each picture in a chart's panels (null for other panels), with its slow zoom if it's on. */

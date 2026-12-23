@@ -4,8 +4,10 @@
 import { GRAPHICS, type GraphicType } from "../src/mgm/registry";
 import type { Props } from "./api";
 import { readScript, type ScriptLine } from "./script";
+import type { ScriptFile } from "./scriptFiles";
 import type { Side } from "./scriptAlign";
 import { LEAD, timedAt, type When } from "./scriptGraphics";
+import { retimed } from "./retime";
 
 /** Which cue a graphic is, what it was made as, and when the cue's words were said when it was last placed (null: it's
  * been placed by hand since, so it's right where the words are when the list next looks). */
@@ -30,6 +32,9 @@ export type ScriptSet = {
   leaveOut: Record<string, boolean>; // not to go with Export all ready
   off: Record<string, boolean>; // taken off the list
   joined: Record<string, string>; // slides made one graphic with an earlier one: the cue it's listed under
+  folder?: string; // where its pictures and clips are
+  files?: ScriptFile[];
+  chosen?: Record<string, string[]>; // the files the editor chose for a cue, by name
   ids?: Record<string, Partial<Record<GraphicType, string>>>; // which graphics cues had before starting again, so exports replace them
 };
 export const freshSet = (name: string, lines: ScriptLine[]): ScriptSet => ({ name, lines, splits: [], joins: [], decks: {}, sides: {}, picks: {}, graphics: {}, leaveOut: {}, off: {}, joined: {} });
@@ -62,7 +67,7 @@ export const savedAs = (s: ScriptSet, cue: string, key: string): Version | undef
 };
 
 // The frame rate follows the timeline that's open, so it isn't a change of theirs.
-const NOT_ITS_LOOK = new Set(["fps", "graphicId", "lastGraphic", "fromScript", "madeFrom", "assetBase", "premiereAt", "deckWords"]);
+const NOT_ITS_LOOK = new Set(["fps", "graphicId", "lastGraphic", "fromScript", "madeFrom", "assetBase", "premiereAt", "deckWords", "heard"]);
 const tidy = (v: unknown): unknown => {
   if (Array.isArray(v)) return v.map(tidy);
   if (!v || typeof v !== "object") return v;
@@ -88,10 +93,12 @@ const BUSY = ["queued", "rendering", "copying", "adding"];
 export const exportOf = <E extends Export>(g: Version, items: E[]): E | undefined =>
   g.sent && (items.find((i) => i.id === g.sent!.id) ?? items.find((i) => !!g.props.graphicId && i.props?.graphicId === g.props.graphicId));
 
-export type SetState = "new" | "ready" | "exporting" | "done" | "changed" | "failed";
+export type SetState = "new" | "waiting" | "ready" | "exporting" | "done" | "changed" | "failed";
 /** `loaded`: the exports list has come in, so an export that isn't in it isn't on its way (the app was closed on it). */
 export const stateOf = (g: Version | undefined, items: Export[], loaded: boolean): SetState => {
   if (!g) return "new";
+  // A chatbot's, before its code has been pasted in.
+  if (g.type === "custom" && !String(g.props.code ?? "").trim()) return "waiting";
   if (!g.sent) return "ready";
   const e = exportOf(g, items);
   if (e && BUSY.includes(e.status)) return "exporting";
@@ -108,16 +115,33 @@ export const movedSince = (g: Version, when: When | null): "moved" | "unplaced" 
   const at = markOf(g.props)?.at;
   if (at === null && g.props.resolveAt?.timeline === when.timeline) return null;
   if (at == null || !g.props.resolveAt) return "unplaced";
-  return g.props.resolveAt.timeline !== when.timeline || Math.abs(at - when.at) > 0.5 ? "moved" : null;
+  if (g.props.resolveAt.timeline !== when.timeline || Math.abs(at - when.at) > 0.5) return "moved";
+  // Its first word may be where it was, with a pause or a line gone from after it.
+  return keepingUp(g, when) ? "moved" : null;
+};
+const startOf = (t: number) => Math.max(0, t - LEAD);
+/** Where it starts once it's moved with its words. */
+const startNow = (g: Version, at: number, when: When) => Math.max(0, Math.round(g.props.resolveAt.frame + (startOf(when.at) - startOf(at)) * when.fps));
+/** What moving it would do to the moments in a chatbot's graphic. */
+export const keepingUp = (g: Version, when: When) => {
+  const at = markOf(g.props)?.at;
+  return g.type === "custom" && at != null && g.props.resolveAt ? retimed(g.props, when, startNow(g, at, when)) : null;
 };
 /** Put where its words are now, keeping how far from them it was set; one never placed has its lines timed too. */
 export const movedTo = <V extends Version>(g: V, when: When): V => {
   const mark = markOf(g.props);
   const at = g.props.resolveAt;
-  const start = (t: number) => Math.max(0, t - LEAD);
-  const props = !at || mark?.at == null
-    ? timedAt(g.type, g.props, when)
-    : { ...g.props, resolveAt: { timeline: when.timeline, frame: Math.max(0, Math.round(at.frame + (start(when.at) - start(mark.at)) * when.fps)), timed: Date.now() } };
+  // A chatbot's that has no code yet: its prompt needs what's said now.
+  const asking = g.type === "custom" && !String(g.props.code ?? "").trim();
+  let props: Props;
+  if (!at || mark?.at == null || asking) props = timedAt(g.type, g.props, when);
+  else {
+    const frame = startNow(g, mark.at, when);
+    const own = keepingUp(g, when)?.props ?? g.props;
+    props = { ...own, resolveAt: { timeline: when.timeline, frame, timed: Date.now() } };
+    // What's said from here on is what's said now.
+    if (g.type === "custom" && when.passage && own.heard) props = { ...props, heard: timedAt("custom", own, when).heard };
+  }
   // Its lines timed again, the moments kept from before are out of date.
   return { ...g, ...(props.resolveAt && !at ? { moments: undefined } : {}), props: { ...props, ...(mark ? { fromScript: { ...mark, at: when.at } } : {}) } };
 };
@@ -145,7 +169,7 @@ export const eachGraphic = (s: ScriptSet, fn: <V extends Version>(g: V, cue: str
   ),
 });
 
-const PER_CUE = ["graphics", "picks", "sides", "leaveOut", "off", "joined"] as const;
+const PER_CUE = ["graphics", "picks", "sides", "leaveOut", "off", "joined", "chosen"] as const;
 /** These cues as the script has them, with nothing made or chosen for them yet. */
 export const restarted = (s: ScriptSet, cues: string[]): ScriptSet => {
   const gone = new Set(cues);
@@ -156,14 +180,14 @@ export const restarted = (s: ScriptSet, cues: string[]): ScriptSet => {
     const had = [...Object.values(g.others ?? {}), g].flatMap((v) => (v.props.graphicId ? [[v.type, v.props.graphicId]] : []));
     if (had.length) ids[c] = { ...ids[c], ...Object.fromEntries(had) };
   }
-  const without = Object.fromEntries(PER_CUE.map((k) => [k, Object.fromEntries(Object.entries(s[k]).filter(([c]) => !gone.has(c)))]));
+  const without = Object.fromEntries(PER_CUE.map((k) => [k, Object.fromEntries(Object.entries(s[k] ?? {}).filter(([c]) => !gone.has(c)))]));
   return { ...s, ...without, ids };
 };
 /** Those cues as they were in `was`, after all. */
 export const putBackCues = (s: ScriptSet, was: ScriptSet, cues: string[]): ScriptSet => {
   const own = (from: Record<string, unknown>) => Object.fromEntries(Object.entries(from).filter(([c]) => cues.includes(c)));
   const now = restarted(s, cues);
-  return { ...now, ...Object.fromEntries(PER_CUE.map((k) => [k, { ...now[k], ...own(was[k]) }])), ids: was.ids };
+  return { ...now, ...Object.fromEntries(PER_CUE.map((k) => [k, { ...now[k], ...own(was[k] ?? {}) }])), ids: was.ids };
 };
 
 /** Names for graphics going out together: two of a kind with one name would be versions of each other. */

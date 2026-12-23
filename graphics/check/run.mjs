@@ -219,7 +219,19 @@ const diffDir = path.join(OUT, "differences");
 await fsp.rm(diffDir, { recursive: true, force: true });
 await fsp.mkdir(diffDir, { recursive: true });
 let differs = 0;
+const newer = [];
 for (const f of fixtures) {
+  const drawn = (dir) => MOMENTS.every((m) => fs.existsSync(frameFile(dir, f, m)));
+  if (!drawn(afterDir)) {
+    differs++;
+    console.log(`  ${f.name}: couldn't be drawn (${path.join(afterDir, `${f.name}.error.txt`)})`);
+    continue;
+  }
+  // A graphic the older version doesn't have: nothing to compare with, so look at its pictures.
+  if (!drawn(beforeDir)) {
+    newer.push(f.name);
+    continue;
+  }
   for (const m of MOMENTS) {
     const aBuf = await fsp.readFile(frameFile(beforeDir, f, m));
     const bBuf = await fsp.readFile(frameFile(afterDir, f, m));
@@ -242,5 +254,6 @@ for (const f of fixtures) {
     }
   }
 }
-console.log(differs ? `\n${differs} frame(s) differ.` : `\nAll ${fixtures.length} fixtures match pixel for pixel.`);
+if (newer.length) console.log(`\nNew, with nothing to compare: ${newer.join(", ")}. Their pictures are in ${afterDir}.`);
+console.log(differs ? `\n${differs} frame(s) differ.` : `\nAll ${fixtures.length - newer.length} fixtures match pixel for pixel.`);
 process.exit(differs ? 1 : 0);

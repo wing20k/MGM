@@ -3,6 +3,7 @@
 // so it stays right if they change. Also: taking the code out of its answer, and
 // turning a problem into words to paste back to it.
 import { PALETTES } from "../src/mgm/colours";
+import { heardPart } from "./heard";
 import { customArea, type CustomProps, straightOver } from "../src/mgm/custom";
 import { FULL_AREA } from "../src/mgm/layouts";
 import { colourById, COLOURS, onWhite } from "../src/mgm/shared";
@@ -182,6 +183,7 @@ export const buildCustomPrompt = (p: CustomProps, pictureCount: number, photoSet
       : "",
     photoSet && photoSet.count ? photosPart(photoSet) : "",
     "",
+    ...heardPart(p.heard),
     ...(free ? freeStyle(p.durationInSeconds, fades, straight) : []),
     ...(free ? [] : ["## What it goes on",
     footage
@@ -191,7 +193,7 @@ export const buildCustomPrompt = (p: CustomProps, pictureCount: number, photoSet
     "Text: use info.font (the active brand font) for any words, sized with u (below). Keep words to short labels; the app does titles.",
     "",
     "## The style",
-    "Clean, simple and smooth, like good motion graphics in a lecture video: one clear idea, a few shapes, eased movement (nothing linear or jerky), nothing flashing. It should come to rest and hold for the last second or so, so the editor can cut away.",
+    "Clean, simple and smooth, like good motion graphics in a lecture video: one clear idea, a few shapes, eased movement (nothing linear or jerky), nothing flashing. Make the main shapes big enough to fill most of the area's height, and keep words clear of edges, lines and each other at every moment, including once things have moved or overlapped. It should come to rest and hold for the last second or so, so the editor can cut away.",
     `It lasts ${p.durationInSeconds} seconds. Time it to fit.${fades}`,
     ""]),
     "## The code",

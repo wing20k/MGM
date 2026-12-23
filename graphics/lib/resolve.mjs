@@ -135,6 +135,43 @@ local marked = 0
 local slideKeys = {}
 for sec, x in (os.getenv("MGM_SLIDE") or ""):gmatch("([%d%.]+):([%d%.]+)") do table.insert(slideKeys, { tonumber(sec), tonumber(x) }) end
 local slideOn = os.getenv("MGM_SLIDE_ON") == "1" and #slideKeys > 0
+-- A file with sound (MGM_SOUND, 23 Dec 2026) has it on an audio track of its own from A2 down, linked to the picture:
+-- one that's free, unlocked, switched on and stereo, or a new one. A1 is left for what's said.
+local soundOn = os.getenv("MGM_SOUND") == "1"
+local function putSound(tl, clip, video)
+  local from, to = video:GetStart(), video:GetEnd()
+  local track
+  for i = 2, tl:GetTrackCount("audio") do
+    if not track and not tl:GetIsTrackLocked("audio", i) and tl:GetIsTrackEnabled("audio", i) and tl:GetTrackSubType("audio", i) == "stereo" then
+      track = i
+      for _, it in ipairs(tl:GetItemListInTrack("audio", i) or {}) do
+        if it:GetStart() < to and it:GetEnd() > from then track = nil break end
+      end
+    end
+  end
+  if not track then
+    if not tl:AddTrack("audio", "stereo") then return "sound-no-track" end
+    track = tl:GetTrackCount("audio")
+    tl:SetTrackName("audio", track, "Graphics sound")
+  end
+  local placed = mp:AppendToTimeline({ { mediaPoolItem = clip, trackIndex = track, recordFrame = from, mediaType = 2 } })
+  if not placed or #placed == 0 then return "sound-failed" end
+  placed[1]:SetClipColor("Teal")
+  tl:SetClipsLinked({ video, placed[1] }, true)
+  return "ok", track
+end
+-- The sound that goes with a clip on the timeline: from the same file, starting where it does.
+local function soundsOf(tl, item)
+  local list, mpi = {}, item:GetMediaPoolItem()
+  if not soundOn or not mpi then return list end
+  for i = 1, tl:GetTrackCount("audio") do
+    for _, it in ipairs(tl:GetItemListInTrack("audio", i) or {}) do
+      local m = it:GetMediaPoolItem()
+      if m and m:GetUniqueId() == mpi:GetUniqueId() and it:GetStart() == item:GetStart() then table.insert(list, it) end
+    end
+  end
+  return list
+end
 local labels = {}
 for l in (os.getenv("MGM_LABELS") or ""):gmatch("[^|]+") do labels[l] = true end
 local function isSlideCopy(item)
@@ -326,7 +363,9 @@ if next(earlier) then
     if replaced == 0 then out("STATE", "replace-failed") return end
     if moving then
       removeSlides(moving.tl, moving.item, moving.track)
-      moving.tl:DeleteClips({ moving.item })
+      local gone = soundsOf(moving.tl, moving.item)
+      table.insert(gone, moving.item)
+      moving.tl:DeleteClips(gone)
     end
     local cut = 0
     for _, u in ipairs(uses) do
@@ -335,7 +374,11 @@ if next(earlier) then
       if u.toEnd or left < 0 then
         local endAt = it:GetEnd() + left
         if u.nextStart and endAt > u.nextStart then endAt = u.nextStart cut = cut + 1 end
+        local sounds = soundsOf(u.tl, it)
         if endAt ~= it:GetEnd() then it:SetRightOffset(left - (endAt - it:GetEnd())) end
+        for _, s in ipairs(sounds) do
+          if s:GetEnd() ~= endAt then s:SetRightOffset(s:GetRightOffset() - (endAt - s:GetEnd())) end
+        end
       end
     end
     for _, c in ipairs(found) do
@@ -442,6 +485,10 @@ if not track then
 end
 local playhead = tl:GetCurrentTimecode()
 local placed = mp:AppendToTimeline({ { mediaPoolItem = clip, trackIndex = track, recordFrame = from, mediaType = 1 } })
+if soundOn and placed and placed[1] then
+  local how, at = putSound(tl, clip, placed[1])
+  out("SOUND", how, tostring(at or ""))
+end
 if playhead then tl:SetCurrentTimecode(playhead) end
 if not placed or #placed == 0 then out("PLACED", "place-failed") return end
 placed[1]:SetClipColor("Teal")
@@ -750,6 +797,8 @@ const REASONS = {
   "slide-comp-failed": "Resolve couldn't add the slide's Fusion composition (check that the clip under it isn't a compound/multicam clip).",
   "slide-save-failed": "Resolve couldn't save the temporary Fusion composition for the footage slide.",
   "slide-import-failed": "Resolve couldn't import the slide's Fusion composition onto the copied clip.",
+  "sound-no-track": "Resolve couldn't add an audio track for the sound: drag it on from the media pool.",
+  "sound-failed": "Resolve couldn't put the sound on the timeline: drag it on from the media pool.",
   "no-track": "Resolve couldn't add a track for it.",
   "no-answer": "Resolve didn't answer. Press play in Resolve for a moment (after it's opened it can stay quiet until the timeline is used), then try again.",
   error: "Resolve didn't answer.",
@@ -1002,13 +1051,14 @@ export const resolveStatus = async () => {
  * project's media pool are replaced by it instead, and nothing is imported or placed:
  * `replaced` says what ({ count, uses, cut, was }).
  */
-export const addToResolve = async (file, target, place, earlier = [], slide = null, markers = null) => {
+export const addToResolve = async (file, target, place, earlier = [], slide = null, markers = null, sound = false) => {
   if (!fs.existsSync(FUSCRIPT)) return shape("not-installed");
   if (!(await running())) return shape("not-running");
   const comp = path.join(realTmpDir(), `mgm-slide-${process.pid}-${Date.now()}.comp`);
   try {
     const r = await fuscript(ADD, {
       MGM_FILE: file,
+      MGM_SOUND: sound ? "1" : "",
       MGM_PROJECT: target?.project ?? "",
       MGM_FOLDER: target?.folder ?? "",
       MGM_TIMELINE: place?.timeline ?? "",
@@ -1035,7 +1085,7 @@ export const addToResolve = async (file, target, place, earlier = [], slide = nu
     const [state, track, trackName, at] = r.PLACED ?? ["error"];
     return withMarks(
       state === "ok"
-        ? { ...out, ...replaced, placed: { track: Number(track), trackName, at: Number(at) }, ...slid }
+        ? { ...out, ...replaced, placed: { track: Number(track), trackName, at: Number(at) }, ...slid, ...(r.SOUND && r.SOUND[0] !== "ok" ? { soundReason: REASONS[r.SOUND[0]] ?? REASONS.error } : r.SOUND ? { soundTrack: Number(r.SOUND[1]) } : {}) }
         : { ...out, ...replaced, placeReason: REASONS[state] ?? REASONS.error },
     );
   } catch (e) {
@@ -1101,7 +1151,7 @@ const slideNote = (r) => (r.slid ? { slid: r.slid } : r.slideReason ? { slideRea
 export const trackLabel = ({ track, trackName }) => (!trackName || trackName === `Video ${track}` ? `V${track}` : `V${track} (${trackName})`);
 
 // What the exports list says about the timeline, after adding to Resolve.
-export const placedNote = (r, place) => ({ ...placeNote(r, place), ...(r.marked ? { marked: r.marked } : {}) });
+export const placedNote = (r, place) => ({ ...placeNote(r, place), ...(r.marked ? { marked: r.marked } : {}), ...(r.soundReason ? { soundReason: r.soundReason } : {}) });
 const placeNote = (r, place) =>
   r.replaced && !r.placed && !r.placeReason
     ? { replaced: r.replaced, ...slideNote(r) }

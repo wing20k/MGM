@@ -16,7 +16,7 @@ import { useImageSizes } from "./Quality";
 import { MarkersButton, MarkerTimes } from "./ResolveMarkers";
 import { SaidLowerThirdButton } from "./SaidLowerThird";
 import { ANIMATIONS, FileButton, LabelRow, Sections, Segmented, Slider, SubHead, Tip } from "./controls";
-import { CalloutForm, CarouselForm, ChartForm, CustomForm, ErasForm, FlowchartForm, PicturesForm, QuoteForm, RebuiltForm, StatsForm, TableForm, TextForm, TimelineForm } from "./GraphicForms";
+import { CalloutForm, CarouselForm, ChartForm, ClipForm, CustomForm, ErasForm, FlowchartForm, PicturesForm, QuoteForm, RebuiltForm, StatsForm, TableForm, TextForm, TimelineForm } from "./GraphicForms";
 import type { Props } from "./api";
 import { BackdropPicker, EdgeControls, layoutMore, layoutSummary } from "./forms/common";
 import { isMapSrc, mapHold } from "../src/mgm/mapSrc";
@@ -196,7 +196,8 @@ export const ContentForm: React.FC<{
   if (type === "flowchart") return <FlowchartForm props={props} set={set} />;
   if (type === "carousel") return <CarouselForm props={props} set={set} onImages={onSlideFiles} onDeck={onDeck} onCrop={onCrop} />;
   if (type === "rebuilt") return <RebuiltForm props={props} set={set} onDeck={onDeck} onError={onError} />;
-  if (type === "custom") return <CustomForm props={props} set={set} onError={onError} />;
+  if (type === "clip") return <ClipForm props={props} set={set} onCrop={onCrop} onError={onError} />;
+  if (type === "custom") return <CustomForm key={props.fromScript?.cue ?? ""} props={props} set={set} onError={onError} />;
   if (type === "pictures") return <PicturesForm props={props} set={set} onImages={onSlideFiles} onDeck={onDeck} onCrop={onCrop} />;
 
   if (type === "lowerThird")

@@ -80,7 +80,7 @@ export const madeAsOptions = (type: GraphicType, p: Props): { now: MadeKey; opti
 
 const piece = (id: string, q: Partial<Piece>) => ({ id, name: id, kind: "text", x: 0.074, w: 0.835, ...q }) as Piece;
 /** A heading and its lines on a full screen, for the Slide Rebuilder: the lines come in one at a time. */
-const onFullScreen = ({ heading, lines, source }: Words): Props => {
+export const onFullScreen = ({ heading, lines, source }: Words): Props => {
   const all = source ? [...lines, `– ${source}`] : lines;
   const top = heading ? 0.28 : 0.12;
   // As big as the lines they wrap to leave room for.

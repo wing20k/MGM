@@ -9,6 +9,7 @@ import { ANIMATIONS, FileButton, Sections, Segmented, Tip } from "../controls";
 import { ASK_FOR_SETTINGS_FREE, buildCustomPrompt, codeFrom, describePhotos, problemForChatbot } from "../customPrompt";
 import { ASK_FOR_SETTINGS, CodeSettingsForm, MoveThings, useCodeSettings } from "../CustomSettings";
 import { FlashCheck } from "../FlashCheck";
+import { momentsIn } from "../retime";
 import { PhotoSet, photoSizes } from "../PhotoSet";
 import type { CustomProps } from "../../src/mgm/custom";
 import type { FormProps } from "./common";
@@ -27,13 +28,16 @@ const promptFacts = (p: CustomProps, pictureCount: number): [string, string][] =
   ["title", (p.title ?? "").trim() ? "a title" : "no title"],
   ["what it shows", (p.description ?? "").trim()],
   ["pictures", String(pictureCount)],
+  ["what's said", p.heard && !p.heard.off ? JSON.stringify([p.heard.text, p.heard.pieces]) : ""],
 ];
+const UNSAID = ["what it shows", "pictures", "title", "what's said"]; // changes too long to spell out
 
 // What the prompt said when it was last copied, kept while the window is open (not saved), so
 // the form can say when it's out of date. Forgotten when code comes from elsewhere (a template,
 // the top bar's Clear, Undo): that code wasn't written from this prompt. Try it and Clear the code
 // are this form's own, so they keep it.
-let copiedFacts: [string, string][] | null = null;
+// Each of a script's graphics has its own.
+const copiedFacts = new Map<string, [string, string][]>();
 
 export const CustomForm: React.FC<FormProps & { onError: (e: string) => void }> = ({ props, set, onError }) => {
   const pictures: string[] = props.pictures ?? [];
@@ -53,13 +57,22 @@ export const CustomForm: React.FC<FormProps & { onError: (e: string) => void }> 
   const [problem, setProblem] = useState<CodeProblem | null>(null);
   const [said, setSaid] = useState("");
   const code: string = props.code ?? "";
+  const heard = (props as CustomProps).heard;
   const changed = codeFrom(answer) !== code.trim();
   const settings = useCodeSettings(code);
   const changes: Record<string, unknown> = props.codeSettings ?? {};
+  // Its moments are kept with what's said, to move with the words if the cut changes.
+  useEffect(() => {
+    if (!heard || !code || !settings) return;
+    const moments = momentsIn(settings);
+    if (JSON.stringify(moments) !== JSON.stringify(heard.moments ?? [])) set({ heard: { ...heard, moments } });
+  }, [settings, code, heard]); // eslint-disable-line react-hooks/exhaustive-deps
   const [moving, setMoving] = useState(false);
-  const [copied, setCopied] = useState(copiedFacts);
+  const mine = props.fromScript ? `${props.fromScript.set}:${props.fromScript.cue}` : "";
+  const [copied, setCopied] = useState(copiedFacts.get(mine) ?? null);
   const remember = (facts: [string, string][] | null) => {
-    copiedFacts = facts;
+    if (facts) copiedFacts.set(mine, facts);
+    else copiedFacts.delete(mine);
     setCopied(facts);
   };
   const tried = React.useRef(false);
@@ -68,8 +81,9 @@ export const CustomForm: React.FC<FormProps & { onError: (e: string) => void }> 
   const stale = copied
     ? facts.flatMap(([name, now], i) => {
         const was = copied[i]?.[1];
-        if (was === now) return [];
-        return [name === "what it shows" || name === "pictures" || name === "title" ? name : name === "photo set" ? (now === "a photo set" ? "a photo set added" : "the photo set taken out") : `${name} ${was} → ${now}`];
+        // Once there's code, its moments move with the words instead.
+        if (was === now || (name === "what's said" && code)) return [];
+        return [UNSAID.includes(name) ? name : name === "photo set" ? (now === "a photo set" ? "a photo set added" : "the photo set taken out") : `${name} ${was} → ${now}`];
       })
     : [];
 
@@ -158,6 +172,23 @@ export const CustomForm: React.FC<FormProps & { onError: (e: string) => void }> 
             placeholder="e.g. A simple volcano that rumbles, then erupts: lava bursts up and falls back down its sides, and the smoke drifts away."
             onChange={(e) => set({ description: e.target.value })}
           />
+          {heard && (
+            <div className="heard">
+              <label className="check">
+                <input type="checkbox" checked={!heard.off} onChange={(e) => set({ heard: { ...heard, off: e.target.checked ? undefined : true } })} /> Give the chatbot what's said, and when
+                <Tip text="The script's paragraph and the transcript's words with their times go in the prompt, so it's timed to the voice. Untick it if they shouldn't go to an outside chatbot." />
+              </label>
+              {!heard.off && (
+                <details>
+                  <summary className="hint">What it's given</summary>
+                  {heard.text && <p className="hint">{heard.text}</p>}
+                  {heard.pieces.map((x, i) => (
+                    <p key={i} className="hint piece"><span>{x.at.toFixed(1)}s</span> {x.words}</p>
+                  ))}
+                </details>
+              )}
+            </div>
+          )}
           <label>
             Pictures (optional) <Tip text="Artwork for the code to use, such as the slide's drawing. Attach the same pictures in the chat, in the same order." />
           </label>

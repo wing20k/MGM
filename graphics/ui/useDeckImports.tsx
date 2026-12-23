@@ -32,7 +32,10 @@ import { withPicturesAdded } from "./pictureLists";
 import { besidePicture, mainPicture } from "./beside";
 import { measured } from "./EditInRebuilder";
 import { withDeckWords } from "./deckWords";
+import { clipPatch, isClip, takeClip } from "./clips";
 import { withoutTimesOf } from "./identity";
+import { plainName } from "./scriptFiles";
+import type { Crop } from "../src/mgm/templates";
 import { linesInTurn, type ScriptOption, timedEach, type When } from "./scriptGraphics";
 
 const tooManyPictures = (room: number, p: Props) => {
@@ -45,6 +48,15 @@ const PICTURE_LISTS = {
   fullSlide: { list: "slides", crops: "crops", captions: "captions", empty: ["slideTimes", "slideZooms", "slideFocus", "slideMoves"] },
   pictures: { list: "pictures", crops: "crops", captions: "captions", empty: [] as string[] },
   carousel: { list: "images", crops: "crops", captions: "captions", empty: ["imageTimes"] },
+};
+
+const mostOf = (as: keyof typeof PICTURE_LISTS, grid?: boolean) => (as === "pictures" ? maxPictures({ arrange: grid ? "grid" : "row" }) : Infinity);
+/** A graphic with only these pictures: nothing of the ones that were there before. `captions`: what's said of each is its caption. */
+const onlyPictures = (as: keyof typeof PICTURE_LISTS, pics: { url: string; crop: Crop | null; alt?: string; notes?: string }[], grid?: boolean, captions = true) => (p: Props): Props => {
+  const lists = PICTURE_LISTS[as];
+  const cleared = Object.fromEntries([lists.crops, lists.captions, ...lists.empty, "looks", "slideText", "slideWords"].map((k) => [k, undefined]));
+  const how = as === "pictures" ? { arrange: grid ? "grid" : "row" } : {};
+  return withPicturesAdded({ ...p, ...cleared, ...(as === "fullSlide" ? {} : { title: "" }), deckWords: undefined, ...how, extras: [], callouts: [], [lists.list]: [] }, lists, pics.slice(0, mostOf(as, grid)), captions);
 };
 
 /** The Slide Rebuilder with a slide's pieces in it. */
@@ -500,6 +512,24 @@ export const useDeckImports = ({
       setType(t);
     };
     if (o.kind === "patch") return place(o.type, (p) => ({ ...p, ...o.patch }));
+    if (o.kind === "none" || o.kind === "footage") return;
+    if (o.kind === "clip") {
+      const { file: f } = o;
+      const patch = clipPatch({}, { name: f.name, sound: f.sound! }, undefined, o.picture);
+      return place("clip", (p) => ({ ...p, pictures: [], crops: undefined, detail: "", extras: [], itemTimes: undefined, animation: "inOut", ...patch }));
+    }
+    if (o.kind === "files") return place(o.as, onlyPictures(o.as, o.pics.map((q) => ({ url: q.url, crop: null, alt: q.caption })), o.grid), o.pics.map((q) => q.of));
+    if (o.kind === "fileBeside") {
+      try {
+        const { w, h } = await pictureSize(o.pic.url);
+        const made = besidePicture({ url: o.pic.url, name: plainName(o.pic.name), crop: null, aspect: w / h }, o.words, o.source, await measured());
+        return place("rebuilt", (p) => ({ ...p, ...made, notes: undefined }));
+      } catch (e) {
+        return setError((e as Error).message);
+      }
+    }
+    // Nothing of the last Custom graphic: it's drawn like the script's other graphics, until it's changed.
+    if (o.kind === "ask") return place("custom", (p) => ({ ...p, title: "", description: o.ask, heard: undefined, code: "", codeSettings: null, pictures: [], photos: [], extras: [], itemTimes: undefined, freeRein: false, backdrop: "brand", noCard: undefined, animation: "inOut" }));
     if (o.kind === "chart") return place("chart", (p) => ({ ...p, charts: undefined, ...chartFromDeck({ ...p, charts: undefined } as ChartProps, 0, o.chart) }));
     if (!file) return;
     setDeckBusy(`Opening slide${"slides" in o && o.slides ? `s ${o.slides.join(", ")}` : ` ${o.slide}`} of ${file.name}… (a deck's first time can take a minute: it goes through Keynote)`);
@@ -516,13 +546,7 @@ export const useDeckImports = ({
       if (o.kind === "pictures") {
         const pics = combinePictures((await deckApi<Taken>(`/api/pptx-pictures?slides=${(o.slides ?? [o.slide]).join(",")}`, file)).slides).pictures.filter((p) => !p.decoration);
         if (!pics.length) throw new Error(`No pictures could be taken out of slide ${o.slide}. Choose The slide's picture for it instead.`);
-        const lists = PICTURE_LISTS[o.as];
-        // Only these: nothing of the pictures that were there before.
-        const cleared = Object.fromEntries([lists.crops, lists.captions, ...lists.empty, "looks", "slideText", "slideWords"].map((k) => [k, undefined]));
-        const untitled = o.as === "fullSlide" ? {} : { title: "" };
-        const how = o.as === "pictures" ? { arrange: o.grid ? "grid" : "row" } as const : null;
-        const used = how ? pics.slice(0, maxPictures(how)) : pics;
-        return place(o.as, (p) => withPicturesAdded({ ...p, ...cleared, ...untitled, deckWords: undefined, ...how, extras: [], callouts: [], [lists.list]: [] }, lists, used, false), o.slides ? used.map((q) => q.slide!) : []);
+        return place(o.as, onlyPictures(o.as, pics, o.grid, false), o.slides ? pics.slice(0, mostOf(o.as, o.grid)).map((q) => q.slide!) : []);
       }
       const { slides } = await deckApi<{ slides: DeckSlide[] }>(`/api/deck-images?name=${encodeURIComponent(file.name)}`, file);
       if (o.kind === "slides") {
@@ -572,6 +596,18 @@ export const useDeckImports = ({
       if (!still) return setError("Drop a still image to draw on.");
       void upload(still).then((r) => set({ frameStill: r.url }), (e: Error) => setError(e.message));
       return;
+    }
+    if (type === "clip") {
+      const clip = files.find((f) => isClip(f.name));
+      const picture = files.find(isImage);
+      if (!clip && !picture) return setError("Drop a sound or video clip, or a picture for its card.");
+      setDeckBusy(`Reading ${(clip ?? picture)!.name}…`);
+      return void (async () => {
+        const url = picture && (await upload(picture)).url;
+        const taken = clip && (await takeClip(clip));
+        const now = propsByType.clip;
+        set({ ...(taken ? clipPatch(now, taken, undefined, now.pictures?.length ? undefined : taken.still) : {}), ...(url ? { pictures: [url], crops: undefined } : {}) });
+      })().catch((e: Error) => setError(e.message)).finally(() => setDeckBusy(""));
     }
     const deckFile = files.find(isDeck);
     if (type === "rebuilt") {

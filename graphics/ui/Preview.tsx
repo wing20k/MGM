@@ -10,6 +10,7 @@ import { api, type Props, storage, upload, useFeatures } from "./api";
 import { PlaceEditor, placing, usePlacing } from "./PlaceEditor";
 import { ExtrasEditor } from "./Extras";
 import { placeable } from "../src/mgm/placed";
+import { clipPlan } from "../src/mgm/clipPlan.mjs";
 
 // Remembered per Mac, like the Suggestions button.
 const SAFE_KEY = "mgm-safe-areas";
@@ -179,7 +180,7 @@ export const Preview: React.FC<{ type: GraphicType; props: Props; frames: number
           controls
           loop
           autoPlay
-          // No graphic has sound; muted, the browser lets it start by itself (and says nothing).
+          // Its own sound (a clip card's) is played beside it; muted, the browser lets it start by itself (and says nothing).
           initiallyMuted
           acknowledgeRemotionLicense
           errorFallback={({ error }) => (
@@ -191,6 +192,7 @@ export const Preview: React.FC<{ type: GraphicType; props: Props; frames: number
           )}
         />
         </BeatsContext.Provider>
+        {type === "clip" && props.sound && <ClipSoundPlayer key={mountKey} player={player} props={props} />}
         {!hasContent(type, props) && <EmptyHint type={type} />}
         {extrasOn && <ExtrasEditor type={type} props={props} onPatch={onPatch} />}
         {placingOn && canPlace && !extrasOn && <PlaceEditor props={props} player={player} frames={frames} onPatch={onPatch} />}
@@ -220,6 +222,39 @@ export const Preview: React.FC<{ type: GraphicType; props: Props; frames: number
         }}
       />
       <div className="beats-notes" ref={setNotes} />
+    </>
+  );
+};
+
+/** A clip card's sound along with its preview, once it's turned on: a browser won't start sound by itself. */
+const ClipSoundPlayer: React.FC<{ player: React.RefObject<PlayerRef | null>; props: Props }> = ({ player, props }) => {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [on, setOn] = useState(false);
+  const plan = clipPlan(props);
+  useEffect(() => {
+    const p = player.current;
+    const a = audio.current;
+    if (!p || !a) return;
+    const follow = () => {
+      const t = p.getCurrentFrame() / props.fps - plan.at;
+      const playing = on && p.isPlaying() && t >= 0 && t < plan.long;
+      if (!playing) return a.pause();
+      if (Math.abs(a.currentTime - (plan.from + t)) > 0.15) a.currentTime = plan.from + t;
+      if (a.paused) void a.play().catch(() => {});
+    };
+    const stop = () => a.pause();
+    p.addEventListener("frameupdate", follow);
+    p.addEventListener("pause", stop);
+    return () => {
+      p.removeEventListener("frameupdate", follow);
+      p.removeEventListener("pause", stop);
+      a.pause();
+    };
+  }, [on, props.fps, plan.at, plan.from, plan.long, props.sound.url]);
+  return (
+    <>
+      <audio ref={audio} src={props.sound.url} preload="auto" />
+      <button className={`clip-sound${on ? " on" : ""}`} onClick={() => setOn(!on)}>{on ? "Sound on" : "Hear the clip"}</button>
     </>
   );
 };

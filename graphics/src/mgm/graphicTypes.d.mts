@@ -26,6 +26,7 @@ export declare const GRAPHIC_KINDS: {
   carousel: Kind;
   pictures: Kind;
   rebuilt: Kind;
+  clip: Kind;
   custom: Kind;
 };
 export type GraphicType = keyof typeof GRAPHIC_KINDS;

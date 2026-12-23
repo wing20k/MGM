@@ -36,6 +36,7 @@ export const GRAPHIC_KINDS = {
   carousel: { fileLabel: "Carousel", overlay: footageIsOverlay },
   pictures: { fileLabel: "Pictures", overlay: footageIsOverlay },
   rebuilt: { fileLabel: "SlideRebuilder", overlay: (p) => p?.layout === "panel" || footageIsOverlay(p) },
+  clip: { fileLabel: "ClipCard", overlay: false },
   custom: { fileLabel: "Custom", overlay: footageIsOverlay },
 };
 

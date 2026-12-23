@@ -341,6 +341,23 @@ export const ffmpegRate = (fps) => {
 };
 
 /**
+ * A sound to go under the picture, from `at`, silence either side, exactly as long as the video: uncompressed in ProRes,
+ * AAC in an MP4. Its ends are eased by a few hundredths of a second, so one cut part way through doesn't click.
+ */
+export const soundArgs = ({ file, at = 0, from = 0, long }, seconds, format) => {
+  const plays = Math.min(long, Math.max(0.1, seconds - at));
+  const ease = Math.min(plays < long - 0.01 ? 0.4 : 0.03, plays / 4);
+  const delay = Math.round(at * 1000);
+  return [
+    "-ss", String(from), "-t", plays.toFixed(3), "-i", file,
+    "-map", "0:v:0", "-map", "1:a:0",
+    "-af", `aresample=48000,aformat=channel_layouts=stereo,afade=t=in:d=0.02,afade=t=out:st=${Math.max(0, plays - ease).toFixed(3)}:d=${ease.toFixed(3)},adelay=${delay}|${delay},apad`,
+    ...(format === "mp4" ? ["-c:a", "aac", "-b:a", "320k"] : ["-c:a", "pcm_f32le"]),
+    "-t", seconds.toFixed(6),
+  ];
+};
+
+/**
  * Renders a full video (ProRes 4444, ProRes 422 HQ, or H.264 MP4) with parallel Chrome workers
  * feeding ordered PNG frames into ffmpeg. Supports AbortSignal cancellation and progress callbacks.
  */
@@ -361,6 +378,7 @@ export const renderVideo = async ({
   browser = null, // an open browser to use (a podcast video's parts share one), as for renderStillFrame
   width = 1920, // the frame's size: 1080 × 1920 for a podcast short
   height = 1080,
+  sound = null, // a clip card's: { file, at, from, long }, in seconds (src/mgm/clipPlan.mjs)
 }) => {
   const checkCancelled = () => {
     if (signal?.aborted) {
@@ -402,6 +420,7 @@ export const renderVideo = async ({
     ffmpegRate(fps),
     "-i",
     "-",
+    ...(sound ? soundArgs(sound, durationInFrames / fps, format) : []),
   ];
 
   const bt709Filter = "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv";

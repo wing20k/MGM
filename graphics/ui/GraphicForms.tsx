@@ -7,6 +7,7 @@ export { ChartForm } from "./forms/ChartForm";
 export { TableForm } from "./forms/TableForm";
 export { TimelineForm } from "./forms/TimelineForm";
 export { CarouselForm } from "./forms/CarouselForm";
+export { ClipForm } from "./forms/ClipForm";
 export { PicturesForm } from "./forms/PicturesForm";
 export { ErasForm } from "./forms/ErasForm";
 export { FlowchartForm } from "./forms/FlowchartForm";

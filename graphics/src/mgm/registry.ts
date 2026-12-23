@@ -22,6 +22,7 @@ import { Eras } from "./eras";
 import { Carousel, carouselPlan, type CarouselProps } from "./carousel";
 import { MAX_GRID, Pictures } from "./pictures";
 import { Rebuilt } from "./rebuilt";
+import { ClipCard } from "./clipCard";
 import { Custom } from "./custom";
 import { GRAPHIC_KINDS, type GraphicType, isOverlay } from "./graphicTypes.mjs";
 import { type ItemTimes, withMarks } from "./beats";
@@ -390,6 +391,21 @@ export const GRAPHICS: Record<
       animation: "inOut",
     },
   },
+  clip: {
+    label: "Clip card",
+    ...GRAPHIC_KINDS.clip,
+    component: withExtras("clip", ClipCard),
+    defaults: {
+      ...common,
+      sound: null,
+      title: "",
+      detail: "",
+      pictures: [],
+      arrange: "beside",
+      meter: true,
+      animation: "inOut",
+    },
+  },
   custom: {
     label: "Custom",
     ...GRAPHIC_KINDS.custom,
@@ -573,6 +589,7 @@ export const PAGE_RULES: Record<GraphicType, PageRules> = {
     background: overFootage,
   }),
   rebuilt: page({ name: (p) => p.pieces?.find((q: { role?: string }) => q.role === "title")?.text || p.pieces?.[0]?.name || "slide", drop: "Drop a .pptx to rebuild one of its slides, or pictures to add as pieces", background: (p) => p.layout === "panel" || overFootage(p) }),
+  clip: page({ name: (p) => said2(p.title) || said2(p.sound?.name) || "clip", drop: "Drop a sound or video clip, or a picture for the card", pictures: { list: "pictures", crops: "crops", noun: "image", max: 1 }, empty: "Choose the clip first." }),
   custom: page({ name: (p) => said2(p.title) || said2(p.description) || "custom", drop: "Nothing to drop here: add its pictures and photos in the form", background: overFootage }),
 };
 
@@ -602,7 +619,8 @@ const CONTENT_KEYS: Record<GraphicType, string[]> = {
   carousel: ["extras", "deckWords", "itemTimes", "title", "images", "crops", "captions", "imageTimes", "callouts", "looks"],
   pictures: ["extras", "deckWords", "itemTimes", "title", "pictures", "crops", "captions", "looks"],
   rebuilt: ["extras", "itemTimes", "pieces", "steps", "aspect", "slideImage", "notes", "leftOut"],
-  custom: ["extras", "itemTimes", "title", "description", "code", "pictures", "photos", "codeSettings"],
+  clip: ["extras", "itemTimes", "sound", "soundFrom", "soundFor", "title", "detail", "pictures", "crops"],
+  custom: ["extras", "itemTimes", "title", "description", "heard", "code", "pictures", "photos", "codeSettings"],
 };
 // A chart's own look, kept per chart when the rest of it is left out.
 const CHART_LOOK = ["colours", "chartColour", "palette", "itemColours", "fillStyle", "doughnut", "pieLabels", "pieValues", "panelWidth", "imageScale", "slowZoom", "noShadow"];
@@ -699,6 +717,7 @@ export const hasContent = (type: GraphicType, p: Record<string, any>): boolean =
     return (p.eras ?? []).some((e: Record<string, any>) => said(e.range) || said(e.name) || (e.events ?? []).some((v: Record<string, any>) => said(v.date) || said(v.label)));
   if (type === "pictures") return !!p.pictures?.length;
   if (type === "rebuilt") return !!p.pieces?.length;
+  if (type === "clip") return !!p.sound;
   if (type === "custom") return !!String(p.code ?? "").trim();
   return !!p.images?.length;
 };

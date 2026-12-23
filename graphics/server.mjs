@@ -13,6 +13,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { brandStore } from "./lib/brandStore.mjs";
@@ -31,6 +32,8 @@ import { readCharts, readDeck, readSlides } from "./lib/pptx.mjs";
 import { createPremiere, premiereNote, sizeOf } from "./lib/premiere.mjs";
 import { pruneUploads } from "./lib/prune-uploads.mjs";
 import { setStore } from "./lib/sets.mjs";
+import { clipPlan } from "./src/mgm/clipPlan.mjs";
+import { fileKind, filesIn, pathIn, takePicture, takeSound } from "./lib/scriptFiles.mjs";
 import { findChrome, findFfmpeg, findFfprobe, hasRenderBackend, renderStillFrame, renderVideo } from "./lib/renderer.mjs";
 import {
   addToResolve,
@@ -459,6 +462,7 @@ const pump = async () => {
       scale: sizeScale(job.size),
       overlay,
       format,
+      sound: soundFor(job),
       comment: `mgm graphic=${job.props?.graphicId ?? ""} export=${job.id}`,
       signal: controller.signal,
       onProgress: (p) => {
@@ -504,6 +508,7 @@ const pump = async () => {
         earlier,
         slide,
         { moments: job.moments, on: !!markers },
+        job.type === "clip",
       );
       entry.resolve = r.ok
         ? { added: true, project: r.project.name, folder: r.folder.name, at: new Date().toISOString(), ...placedNote(r, place) }
@@ -515,7 +520,9 @@ const pump = async () => {
       const { place, at, seconds } = job.premiereTarget;
       entry.premiere = { waiting: true };
       await writeJson(path.join(LIBRARY, `${job.id}.json`), entry);
-      premiere.add({ id: job.id, file: dest, place: !!place, at: typeof at === "number" ? at : null, seconds, ...sizeOf(job.size) });
+      // An older panel would put a clip card's sound over what's on A1, so it only goes in the bin.
+      const sound = job.type === "clip";
+      premiere.add({ id: job.id, file: dest, ...(sound ? { sound } : {}), place: !!place && !(sound && premiere.status().outOfDate), at: typeof at === "number" ? at : null, seconds, ...sizeOf(job.size) });
     }
     job.status = "done";
     console.log(`Exported ${dest} (${job.renderSeconds}s render)`);
@@ -925,6 +932,61 @@ app.post("/api/script", express.raw({ type: "*/*", limit: "100mb" }), async (req
   }
 });
 
+// Chosen in the Mac's own window, a script's folder is known, so the pictures and clips beside it can be found (23 Dec 2026).
+app.post("/api/script/choose", async (_req, res) => {
+  const last = (await readSettings()).scriptFolder;
+  const start = [last, os.homedir()].find((f) => f && fs.existsSync(f));
+  const file = desktopHooks.chooseFile
+    ? await desktopHooks.chooseFile(start, "Choose a script", ["docx", "txt", "md"], "Scripts")
+    : await chooseFile(start, "Choose a script (Word or text):", ["org.openxmlformats.wordprocessingml.document", "public.plain-text", "net.daringfireball.markdown"]);
+  if (!file) return res.json({ script: null });
+  try {
+    const word = /\.docx$/i.test(file);
+    if (!word && !/\.(txt|md)$/i.test(file)) throw new Error("Use a Word document (.docx) or a text file, or paste the words in.");
+    const folder = path.dirname(file);
+    const read = word ? { lines: await readDocx(await fsp.readFile(file)) } : { text: await fsp.readFile(file, "utf8") };
+    await updateSettings((s) => void (s.scriptFolder = folder));
+    res.json({ script: { name: path.basename(file), ...read, folder, files: await filesIn(folder).catch(() => []) } });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+app.post("/api/script/choose-folder", async (req, res) => {
+  const start = [req.body?.current, (await readSettings()).scriptFolder, os.homedir()].find((f) => f && fs.existsSync(f));
+  const folder = await (desktopHooks.chooseFolder ?? chooseFolder)(start, "Choose the folder with the script's pictures and clips:");
+  res.json(folder ? { folder, files: await filesIn(folder) } : { folder: null });
+});
+app.post("/api/script/files", async (req, res) => {
+  const folder = String(req.body?.folder ?? "");
+  if (!path.isAbsolute(folder) || !fs.existsSync(folder)) return res.status(404).json({ error: `The folder isn't there any more: ${folder}. Choose it again.` });
+  res.json({ folder, files: await filesIn(folder) });
+});
+// One a cue asks for, copied into uploads: a picture's URL, or a clip's sound.
+app.post("/api/script/take", async (req, res) => {
+  const { folder, name } = req.body ?? {};
+  const file = pathIn(folder, name);
+  if (!file) return res.status(404).json({ error: `${name} isn't in the script's folder any more.` });
+  try {
+    res.json(fileKind(file) === "picture" ? { url: await takePicture(file, UPLOADS) } : { sound: await takeSound(file, UPLOADS) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+// A clip dropped in, or chosen in the form: only its sound is kept.
+app.post("/api/clip", async (req, res) => {
+  const name = path.basename(String(req.query.name ?? "clip"));
+  if (!["sound", "video"].includes(fileKind(name))) return res.status(400).json({ error: "Use a sound file (WAV, MP3, M4A, AIFF or FLAC) or a video (MP4 or MOV)." });
+  const tmp = path.join(os.tmpdir(), `mgm-clip-${crypto.randomUUID()}${path.extname(name).toLowerCase()}`);
+  try {
+    await pipeline(req, fs.createWriteStream(tmp));
+    res.json({ sound: await takeSound(tmp, UPLOADS, name) });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  } finally {
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+  }
+});
+
 app.get("/api/recent-decks", async (_req, res) => {
   const list = (await readSettings()).recentDecks ?? [];
   res.json({ decks: list.filter((d) => fs.existsSync(path.join(DECKS, d.file))) });
@@ -1246,6 +1308,14 @@ app.post("/api/sets", async (req, res) => {
     res.status(400).json({ error: err.message });
   }
 });
+// A clip beside a script, for the page to take a frame of: only one the saved set names.
+app.get("/api/sets/:id/file", async (req, res) => {
+  const s = await sets.read(req.params.id);
+  const name = String(req.query.name ?? "");
+  const file = s?.files?.some((f) => f?.name === name) ? pathIn(s.folder, name) : null;
+  if (!file) return res.status(404).end();
+  res.sendFile(file, { dotfiles: "allow" });
+});
 app.post("/api/sets/remove", async (req, res) => {
   if (!(await sets.remove(req.body?.id))) return res.status(404).json({ error: "That script isn't saved here." });
   res.json({ ok: true });
@@ -1347,6 +1417,16 @@ const cleanMoments = (list) =>
     .filter((m) => Number.isFinite(m?.at) && m.at >= 0 && m.at < 3600)
     .slice(0, 200)
     .map((m) => ({ at: Math.round(m.at * 1000) / 1000, label: String(m.label ?? "").slice(0, 80), ...(typeof m.kind === "string" ? { kind: m.kind.slice(0, 20) } : {}) }));
+
+/** A clip card's sound, for its export: the app's copy of it, and when it plays. */
+const soundFor = (job) => {
+  if (job.type !== "clip") return null;
+  const name = String(job.props?.sound?.url ?? "").match(/^\/uploads\/([a-f0-9]{12}\.(?:wav|mp3|m4a|flac))$/)?.[1];
+  const file = name && path.join(UPLOADS, name);
+  if (!file || !fs.existsSync(file)) throw new Error("The clip's sound isn't there any more. Choose the clip again.");
+  const { at, from, long } = clipPlan(job.props);
+  return { file, at, from, long };
+};
 
 const queueJob = async ({ type, props, folder, name, size, format, addToResolve: add, onTimeline, replaceEarlier, slideFootage, resolveTarget, moments, markers, premiere: toPremiere }) => {
   if (!TYPES[type]) throw new Error(`Unknown graphic type: ${type}`);
@@ -1648,6 +1728,19 @@ app.get("/api/resolve", async (_req, res) => {
   res.json(await resolveStatus());
 });
 
+// A script's own clip, as it is, onto the timeline: the file the set names, on free tracks (23 Dec 2026).
+app.post("/api/resolve/clip", async (req, res) => {
+  const { set, name, timeline, frame } = req.body ?? {};
+  const s = await sets.read(set);
+  const file = s?.files?.some((f) => f?.name === name) ? pathIn(s.folder, name) : null;
+  if (!file) return res.status(404).json({ error: `${name} isn't in the script's folder any more.` });
+  if (typeof timeline !== "string" || !Number.isFinite(frame)) return res.status(400).json({ error: "Read the timeline again first." });
+  const r = await addToResolve(file, undefined, { timeline, at: frame }, [], null, null, true);
+  if (!r.ok) return res.status(400).json({ error: r.reason });
+  if (!r.placed) return res.status(400).json({ error: `It's in the media pool, but not on the timeline. ${r.placeReason ?? ""}` });
+  res.json({ track: r.placed.track, ...(r.soundReason ? { warning: r.soundReason } : {}) });
+});
+
 app.post("/api/resolve/add", async (req, res) => {
   const id = String(req.body?.id ?? "");
   if (!/^[a-z0-9-]+$/.test(id)) return res.status(400).json({ error: "Bad id" });
@@ -1675,6 +1768,7 @@ app.post("/api/resolve/add", async (req, res) => {
     req.body?.replaceEarlier ? await ownEarlier(entry.file, entry.props) : [],
     slideFor(entry.type, entry.props, req.body?.slideFootage && place),
     { moments: entry.moments, on: false },
+    entry.type === "clip",
   );
   if (!r.ok) return res.status(400).json({ error: r.reason });
   entry.resolve = { added: true, project: r.project.name, folder: r.folder.name, at: new Date().toISOString(), ...placedNote(r, place) };

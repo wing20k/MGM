@@ -13,21 +13,42 @@ const FALL = 0.82; // a level falls to this share of itself each frame, so bars 
  * One level a frame, 0 to 1, from mono samples: each frame's loudness (RMS in decibels, from FLOOR_DB to TOP_DB),
  * rising at once and falling gently. Rounded to three places, so it saves small and reads back the same.
  */
-export const levelsFromSamples = (samples, sampleRate, fps, frames = Math.ceil((samples.length / sampleRate) * fps)) => {
+export const levelsFromSamples = (samples, sampleRate, fps, frames = Math.ceil((samples.length / sampleRate) * fps)) => settle(loudness(samples, sampleRate, fps, frames), FLOOR_DB, TOP_DB);
+
+/**
+ * A clip's: from its own loudness, as music is louder and steadier than a voice and would fill the meter throughout. Its
+ * loudest moments are full bars, and how far it falls below them sets the rest.
+ */
+export const clipLevels = (samples, sampleRate, fps) => {
+  const db = loudness(samples, sampleRate, fps, Math.ceil((samples.length / sampleRate) * fps));
+  const heard = db.filter((d) => d > -60).sort((a, b) => a - b);
+  if (!heard.length) return db.map(() => 0);
+  const at = (share) => heard[Math.min(heard.length - 1, Math.floor(heard.length * share))];
+  const top = at(0.97);
+  // Half the time it's under the middle of the meter, within reason.
+  const floor = top - Math.min(36, Math.max(8, 2 * (top - at(0.5))));
+  return settle(db, floor, top);
+};
+
+/** Each frame's loudness, in decibels. */
+const loudness = (samples, sampleRate, fps, frames) => {
   const out = new Array(frames);
-  let held = 0;
   for (let k = 0; k < frames; k++) {
     const a = Math.floor((k * sampleRate) / fps);
     const b = Math.min(samples.length, Math.floor(((k + 1) * sampleRate) / fps));
     let sum = 0;
     for (let i = a; i < b; i++) sum += samples[i] * samples[i];
     const rms = b > a ? Math.sqrt(sum / (b - a)) : 0;
-    const db = rms > 0 ? 20 * Math.log10(rms) : -Infinity;
-    const level = Math.min(1, Math.max(0, (db - FLOOR_DB) / (TOP_DB - FLOOR_DB)));
-    held = Math.max(level, held * FALL);
-    out[k] = Math.round(held * 1000) / 1000;
+    out[k] = rms > 0 ? 20 * Math.log10(rms) : -Infinity;
   }
   return out;
+};
+const settle = (dbs, floor, top) => {
+  let held = 0;
+  return dbs.map((db) => {
+    held = Math.max(Math.min(1, Math.max(0, (db - floor) / (top - floor))), held * FALL);
+    return Math.round(held * 1000) / 1000;
+  });
 };
 
 /**
@@ -47,6 +68,12 @@ export const meterBars = (levels, frame, m = METER) => {
   }
   return boxes;
 };
+
+/** A clip card's levels, 30 a second whatever the graphic's frame rate, a letter each so they save small (0 to 61). */
+export const SOUND_FPS = 30;
+const LETTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+export const packLevels = (levels) => levels.map((v) => LETTERS[Math.round(Math.min(1, Math.max(0, v)) * 61)]).join("");
+export const unpackLevels = (text) => Array.from(String(text ?? ""), (c) => Math.max(0, LETTERS.indexOf(c)) / 61);
 
 /** "#RRGGBB" (or "rgba(r,g,b,a)") and an opacity as [r, g, b, a] bytes. */
 export const rgbaOf = (colour, opacity = 1) => {

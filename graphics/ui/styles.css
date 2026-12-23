@@ -407,6 +407,8 @@ main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 /* Safe-area guides over the preview (EBU R 95: action 93%, title 90%). Drawn over the
    Player's frame, not part of the graphic, and clicks pass through to its controls. */
 .stage { position: relative; }
+.clip-sound { position: absolute; right: 10px; top: 10px; z-index: 3; }
+.clip-sound.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* Move and size: the graphic's box on the preview, its corners, and the line it snapped to. */
 /* Only the boxes and handles catch the mouse, so the player's own controls still work under the layer. */
 .place-layer { position: absolute; left: 0; right: 0; top: 0; aspect-ratio: 16 / 9; z-index: 3; pointer-events: none; }
@@ -1187,6 +1189,10 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .script-cue .raw { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .script-cue .hint button.link { font-size: inherit; }
 .script-cue select { width: 100%; }
+.script-cue .what { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.script-file { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.script-file img { width: 48px; height: 30px; object-fit: cover; border-radius: 3px; border: 1px solid var(--line); }
+.script-file select { flex: 1; min-width: 100px; width: auto; }
 .script-cue .when { font-variant-numeric: tabular-nums; }
 /* What an opened cue's graphic is made as, above its form */
 .made-as { flex: none; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; }
@@ -1199,6 +1205,9 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .script-swatches button { width: 24px; height: 24px; }
 .script-cue .tick input { width: auto; margin: 0; display: block; }
 .set-state { margin-right: 6px; font-weight: 600; color: var(--text); }
+.heard .piece { margin: 0; }
+.heard .piece span { display: inline-block; min-width: 48px; font-variant-numeric: tabular-nums; }
+.set-state.waiting { color: #e0a04a; }
 .set-state.done { color: var(--accent); }
 .set-state.failed, .set-state.changed { color: #e0a04a; }
 .script-window > .script-off { max-height: 22vh; overflow: auto; }

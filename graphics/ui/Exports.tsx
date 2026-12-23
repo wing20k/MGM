@@ -52,6 +52,7 @@ export type Item = {
     // The footage under a side panel slid with it: how many copies were made (or remade), or why not.
     slid?: number;
     slideReason?: string;
+    soundReason?: string; // why a clip card's sound isn't on the timeline with it
     // How many clips on timelines got the graphic's moments as markers (25 Nov 2026).
     marked?: number;
   };
@@ -917,6 +918,7 @@ export const ExportsList: React.FC<{
                     <div className="hint">Its moments are markers on the clip{it.resolve.marked > 1 ? ` (${it.resolve.marked} clips)` : ""}</div>
                   )}
                   {!!it.resolve.slid && <div className="hint">The footage under it slides with the panel{it.resolve.slid > 1 ? ` (${it.resolve.slid} places)` : ""}</div>}
+                  {it.resolve.soundReason && <div className="hint warn">{it.resolve.soundReason}</div>}
                   {it.resolve.slideReason && <div className="hint warn">Footage not slid: {it.resolve.slideReason}</div>}
                   {it.resolve.replaced && (
                     <div className={`hint${it.resolve.replaced.cut ? " warn" : ""}`}>

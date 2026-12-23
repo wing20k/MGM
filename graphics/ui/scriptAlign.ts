@@ -80,6 +80,18 @@ export type Side = "after" | "before"; // the words it goes with come after the 
 /** `how`: found by its own words, by the script around it, or not on the timeline yet. */
 export type Placed = { at: number | null; how: "own" | "script" | "none"; side: Side };
 
+/** When a passage of the script has been said, in seconds: its last word that's on the timeline. */
+export const saidBy = (from: number, to: number, map: number[], said: Spoken): number | null => {
+  for (let i = to - 1; i >= from; i--) if (map[i] >= 0) return said.end[map[i]];
+  return null;
+};
+
+/** How long nobody speaks for after `at`, in seconds (Infinity: nothing's said after it). */
+export const quietFrom = (at: number, words: SaidWord[]): number => {
+  const next = words.find((w) => (w.end ?? w.at + 0.3) > at + 0.05);
+  return next ? Math.max(0, next.at - at) : Infinity;
+};
+
 const NEAR = 25; // script words each side of a cue to look for one that's said
 const LOOK = 60; // seconds before a cue to look for its own words
 
@@ -101,6 +113,8 @@ export const placeCue = (cue: Cue, map: number[], said: Spoken, words: SaidWord[
   const b = prev(cue.pos - 1, cue.pos - NEAR);
   if (a < 0 && b < 0) return { at: null, how: "none", side: side ?? "after" };
   const after = a >= 0 ? said.at[map[a]] : said.end[map[b]];
+  // A clip goes in the gap: as soon as the words before it have been said.
+  if (cue.kind === "clip" && !side) return { at: b >= 0 ? said.end[map[b]] : after, how: "script", side: "after" };
   const p = next(cue.from, cue.pos);
   const before = p >= 0 ? said.at[map[p]] : after;
   if (!side && lines.length) {
@@ -116,6 +130,6 @@ export const placeCue = (cue: Cue, map: number[], said: Spoken, words: SaidWord[
     const hit = matchSaid(own, near)[0];
     if (hit) return { at: hit.at, how: "own", side: hit.at < after - 0.5 ? "before" : "after" };
   }
-  const s = side ?? "after";
+  const s = side ?? cue.about?.side ?? "after";
   return { at: s === "before" ? before : after, how: "script", side: s };
 };

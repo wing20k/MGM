@@ -11,6 +11,7 @@
 - A script with no cues says why its list is empty, and points to **Suggest…** and **Add a graphic…**
 
 ### Fixed
+- A slide the app had put at **Probably 4:10** no longer says so once you've timed its graphic or exported it: it has the time you gave it
 - **Script…** starts with the background you last picked, or your brand's default. It used to take whatever the graphic on screen had, so it could come up as **Subtle gradient**
 
 ## 4.7.0

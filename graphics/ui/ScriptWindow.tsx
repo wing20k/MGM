@@ -11,7 +11,7 @@ import { type ClipSound, droppedName, filesFor, type Found, isDropped, lookedAga
 import { isClip, stillOf, takeClip } from "./clips";
 import { type ExportSettings, type Item, shortFolder } from "./Exports";
 import { durationInFrames, GRAPHICS, type GraphicType } from "../src/mgm/registry";
-import { canGo, exportOf, freshSet, keepingUp, markOf, movedSince, savedAs, type ScriptSet, type SetState, stateOf } from "./scriptSet";
+import { canGo, checkedAt, exportOf, freshSet, keepingUp, markOf, movedSince, savedAs, type ScriptSet, type SetState, stateOf } from "./scriptSet";
 import type { ScriptSets, SetInfo } from "./useScriptSet";
 import { FindPlace } from "./FindPlace";
 import { NotesChatbot } from "./NotesChatbot";
@@ -146,7 +146,7 @@ export const ScriptWindow: React.FC<{
   onTimed: (timed: Record<string, Props>) => void; // from their markers in Resolve
   onRestart: (cues: string[]) => void;
   onUndoRestart: (was: ScriptSet, cues: string[]) => void;
-  onSettle: (whens: Record<string, When>) => void; // placed by hand since: right where their words are now
+  onSettle: (whens: Record<string, When & { checked?: boolean }>) => void; // placed by hand since: right where their words are now
   onScreen: string | null; // the cue whose graphic is in the editor
   items: Item[];
   itemsLoaded: boolean;
@@ -562,8 +562,21 @@ export const ScriptWindow: React.FC<{
     onOpen(r.key, { cue: r.cue.id, raw: r.cue.raw, options: r.options, deck: deck?.file ?? null, when, look }, afresh);
   };
 
+  // One the app wasn't sure of, or couldn't place, that's been timed or exported since: it's where the editor has it.
+  const checked = rows.flatMap((r) => {
+    if (!bare || !said?.timeline || !r.made || (r.place?.at != null && r.place.how !== "likely")) return [];
+    const at = checkedAt(r.made, r.place?.at ?? null, said.timeline.id, said.fps);
+    return at === null ? [] : [{ cue: r.cue.id, at, exact: !!markOf(r.made.props)?.exact }];
+  });
+  useEffect(() => {
+    if (!checked.length || !said?.timeline) return;
+    const { timeline, fps, words } = said;
+    sets.change((s) => ({ ...s, put: { ...s.put, ...Object.fromEntries(checked.map((c) => [c.cue, putAt(c.at, timeline.id, words, c.exact)])) } }));
+    onSettle(Object.fromEntries(checked.map((c) => [c.cue, { timeline: timeline.id, fps, at: c.at, until: null, words, ...(c.exact ? { exact: true } : {}), checked: true }])));
+  });
   useEffect(() => {
     const whens = Object.fromEntries(rows.flatMap((r) => {
+      if (checked.some((c) => c.cue === r.cue.id)) return [];
       const when = r.made && markOf(r.made.props)?.at === null ? whenOf(r) : null;
       return when ? [[r.cue.id, when]] : [];
     }));

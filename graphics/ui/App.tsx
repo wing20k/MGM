@@ -492,7 +492,7 @@ export const App: React.FC = () => {
     if (look.colour !== was.colour) setPropsByType((all) => followColour(all, look.colour));
     if (look.backgroundStyle !== was.backgroundStyle) rememberBackground(activeBrand, look.backgroundStyle);
   };
-  const settleCues = (whens: Record<string, When>) => changeSet((g, c) => (whens[c] ? settled(g, whens[c]) : g));
+  const settleCues = (whens: Record<string, When & { checked?: boolean }>) => changeSet((g, c) => (whens[c] ? settled(g, whens[c]) : g));
   // Timed from their markers in Resolve: where the editor put them, so right where their words are.
   const timeCues = (timed: Record<string, Props>) =>
     changeSet((g, c) => (timed[c] ? { ...g, moments: undefined, props: { ...timed[c], fromScript: { ...g.props.fromScript, at: null } } } : g));

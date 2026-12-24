@@ -1,6 +1,6 @@
 import { GRAPHICS } from "../src/mgm/registry";
 import { timedAt } from "../ui/scriptGraphics";
-import { movedSince, movedTo } from "../ui/scriptSet";
+import { checkedAt, movedSince, movedTo, settled } from "../ui/scriptSet";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filesFor } from "../ui/scriptFiles";
@@ -118,3 +118,25 @@ test("one put at the playhead starts on that frame, and keeps to it when the cut
   // Back to its words, it has its lead again.
   assert.equal(movedTo(there, w(30)).props.resolveAt.frame, 737 + 1);
 });
+
+test("one that was only probably there is where the editor has it, once timed or exported", () => {
+  const guess = when("Next,");
+  const mark = (at: number | null, frame: number) => ({ key: "k", type: "fullSlide" as const, props: { resolveAt: { timeline: "t1", frame }, fromScript: { set: "s", cue: "slide:2", key: "k", at } } });
+  const asPlaced = mark(guess, Math.round((guess - 0.5) * 25));
+  assert.equal(checkedAt(asPlaced, guess, "t1", 25), null, "only opened");
+  assert.ok(Math.abs(checkedAt({ ...asPlaced, sent: { id: "e", sig: "x" } }, guess, "t1", 25)! - guess) < 0.05, "exported");
+  const timed = mark(null, 1000);
+  assert.equal(checkedAt(timed, guess, "t1", 25), 40.5);
+  assert.equal(checkedAt(timed, null, "t1", 25), 40.5, "one that had no place");
+  assert.equal(checkedAt(mark(guess, 1000), guess, "t1", 25), 40.5, "timed before this");
+  assert.equal(checkedAt(timed, guess, "t2", 25), null, "another timeline");
+  assert.equal(checkedAt({ ...asPlaced, sent: { id: "e", sig: "x" } }, guess + 9, "t1", 25), null, "its words have moved since");
+  // It keeps its frame, isn't said to have moved, and follows the cut from there.
+  const now = { timeline: "t1", fps: 25, at: 40.5, until: null, words };
+  const g = settled(mark(guess, 1000), { ...now, checked: true });
+  assert.equal(g.props.resolveAt.frame, 1000);
+  assert.equal(movedSince(g, now), null);
+  const put = putAt(40.5, "t1", words);
+  assert.deepEqual(placesOf(videosOf(freshSetWith(["Engine", "Moorings"]))[0].cues, null, words, "t1", { "slide:2": put }).get("slide:2"), { at: 40.5, how: "hand" });
+});
+const freshSetWith = (titles: string[]) => ({ ...freshSet("d", []), bare: true, slides: titles.map((title, i) => ({ n: i + 1, title })) });

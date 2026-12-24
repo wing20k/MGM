@@ -6,7 +6,7 @@ import type { Props } from "./api";
 import type { Cue, ScriptLine } from "./script";
 import type { ScriptFile } from "./scriptFiles";
 import type { Side } from "./scriptAlign";
-import { startOf, timedAt, type When } from "./scriptGraphics";
+import { LEAD, startOf, timedAt, type When } from "./scriptGraphics";
 import { retimed } from "./retime";
 import { type BareSlide, type Put, videosOf } from "./slideSet";
 
@@ -153,10 +153,26 @@ export const movedTo = <V extends Version>(g: V, when: When & { put?: boolean })
   return { ...g, ...(props.resolveAt && !at ? { moments: undefined } : {}), props: { ...props, ...(mark ? { fromScript: { ...mark, at: when.at, exact: when.exact } } : {}) } };
 };
 
-/** One placed by hand: from here on it moves with its words as they are now. */
-export const settled = <V extends Version>(g: V, when: When): V => {
+/**
+ * Where a graphic the app wasn't sure of (`place`) belongs, now the editor has settled it: timed again, or exported.
+ * Null if they haven't, or its words have moved since.
+ */
+export const checkedAt = (g: Version, place: number | null, timeline: string, fps: number): number | null => {
   const mark = markOf(g.props);
-  return mark?.at === null && g.props.resolveAt?.timeline === when.timeline ? { ...g, props: { ...g.props, fromScript: { ...mark, at: when.at, exact: when.exact } } } : g;
+  const at = g.props.resolveAt;
+  if (!mark || at?.timeline !== timeline) return null;
+  const lead = mark.exact || g.type === "clip" ? 0 : LEAD;
+  if (mark.at !== null) {
+    if (mark.at === undefined || place === null || Math.abs(mark.at - place) > 0.5) return null;
+    const asPlaced = Math.abs(at.frame - Math.max(0, mark.at - lead) * fps) <= 1;
+    if (asPlaced && !g.sent) return null;
+  }
+  return at.frame / fps + lead;
+};
+/** One placed by hand: from here on it moves with its words as they are now. `checked`: so is one the editor has settled (`checkedAt`). */
+export const settled = <V extends Version>(g: V, when: When & { checked?: boolean }): V => {
+  const mark = markOf(g.props);
+  return mark && (mark.at === null || when.checked) && g.props.resolveAt?.timeline === when.timeline ? { ...g, props: { ...g.props, fromScript: { ...mark, at: when.at, exact: when.exact } } } : g;
 };
 
 /** The script's background changed: a graphic takes it unless it had been given one of its own. */

@@ -995,7 +995,7 @@ Each slide and file gets a row, and everything above about opening, joining, **M
 - **Slides are placed by what's said** on Resolve's timeline: the words on a slide, in its notes and in its pictures' alt text. They
   needn't be read out, or be in the deck's order, and slides the video doesn't use are left alone.
 - A **time** means the app is confident of it. **Probably 4:10** is worth checking: click it to go there in Resolve, then **That's right** or
-  move it. **Not placed** means there wasn't enough to go on, which is usual for a slide that's only a picture. A picture or clip whose file name is said is only ever a **Probably**.
+  move it. Once you've timed its graphic, or exported it, it has the time you gave it. **Not placed** means there wasn't enough to go on, which is usual for a slide that's only a picture. A picture or clip whose file name is said is only ever a **Probably**.
 - **Put it at the playhead** places one where Resolve's playhead is. **Find it in what's said…** shows the transcript, with a search: click the
   word it comes in on. Both are in the **⋯** menu too, for moving one that has a time. Slides you place help the app place the ones around them.
 - If the cut changes, one you placed stays with the words it was put at. **Forget where you put it** (**⋯**) lets the app place it again.

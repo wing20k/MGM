@@ -2,6 +2,7 @@
 import { durationInFrames, type GraphicType } from "../src/mgm/registry";
 import { timelineSeconds, parsePoints } from "../src/mgm/timeline";
 import { canGoByLine, LINE_GAP, type Piece, type Step, wordLines } from "../src/mgm/rebuilt";
+import { REMADE_FIRST, REMADE_GAP, type SlideText } from "../src/mgm/templates";
 import { newId, type Props } from "./api";
 import { cleanLine, type DeckChart, slideProps, tableText } from "./deck";
 import { linesOf, markedProps, markerTargets, readFully, SAID_HOLD, SAID_OUT, saidTimes } from "./ResolveMarkers";
@@ -10,7 +11,7 @@ import { heardFrom } from "./heard";
 import { onFullScreen } from "./madeAs";
 import { cueCaption, type Found, pictureOf, plainName, type ScriptFile } from "./scriptFiles";
 import { clipPlan } from "../src/mgm/clipPlan.mjs";
-import { type DeckInfo, slideTitle, suggestFor } from "./suggest";
+import { type DeckInfo, type DeckPara, slideTitle, suggestFor } from "./suggest";
 import { MAX_GRID, MAX_PICTURES } from "../src/mgm/pictures";
 import { parseKinetic, wordKey } from "../src/mgm/kinetic";
 import { fillTimes, findReading, matchSaid, matchWords, readUntil, type SaidWord, wordsOf } from "./transcriptMatch";
@@ -19,9 +20,10 @@ export type ScriptOption = { key: string; label: string } & (
   | { kind: "patch"; type: GraphicType; patch: Props }
   | { kind: "chart"; chart: DeckChart }
   | { kind: "rebuild"; slide: number }
-  | { kind: "slide"; slide: number; alt?: string; notes?: string } // with what the deck says about its picture
+  | { kind: "slide"; slide: number; page?: number; alt?: string; notes?: string } // with what the deck says about its picture
+  | { kind: "remade"; slide: number; page?: number; text: SlideText; notes?: string } // a PDF page's picture beside its points; `text.page` says where it is
   | { kind: "pictures"; as: "fullSlide" | "pictures" | "carousel"; slide: number; grid?: boolean; slides?: number[] } // `slides`: of several, made one graphic
-  | { kind: "slides"; slide: number; slides: number[]; about: { slide: number; alt?: string; notes?: string }[] }
+  | { kind: "slides"; slide: number; slides: number[]; about: { slide: number; page?: number; alt?: string; notes?: string }[] }
   | { kind: "beside"; slide: number; words: string; source?: string }
   | { kind: "ask"; ask: string; name?: string } // Custom: a chatbot writes it from what the script asks for
   | { kind: "files"; as: "fullSlide" | "pictures" | "carousel"; pics: FilePic[]; grid?: boolean } // pictures from the script's folder
@@ -34,6 +36,19 @@ export type ScriptOption = { key: string; label: string } & (
 export type FilePic = { name: string; url: string; caption?: string; of: number };
 export const NOTHING = "note"; // the key of one that isn't to be made
 export type DeckRead = { slides: DeckInfo[]; charts: DeckChart[] };
+
+/**
+ * A PDF's slides as a script means them: by the numbers on them, which its pages stop matching once a slide builds up
+ * over several. The last page of each is the slide, finished.
+ */
+export const byNumber = (deck: DeckRead): DeckRead => {
+  const { slides } = deck;
+  if (!slides.some((s) => s.page?.step) || !slides.every((s) => /^\d+$/.test(s.page?.label ?? ""))) return deck;
+  const last = slides.filter((s, i) => !slides[i + 1]?.page?.step);
+  const numbers = last.map((s) => Number(s.page!.label));
+  if (new Set(numbers).size < numbers.length) return deck;
+  return { ...deck, slides: last.map((s, i) => ({ ...s, n: numbers[i], page: { ...s.page!, step: undefined, n: s.n } })) };
+};
 
 const count = (s: string) => wordsOf(s).length;
 /** A few short points sit beside the speaker; more, or longer ones, need the whole screen. */
@@ -86,6 +101,37 @@ const clipOptions = (file: ScriptFile, files: ScriptFile[]): ScriptOption[] => {
 /** What the script's files offer a cue: the ones it means, all of them, and the pictures of the cues either side. */
 export type Beside = { found: Found; files: ScriptFile[]; near: ScriptFile[] };
 
+/** A slide's heading. A PDF's page with no title has none: its first words would be said twice. */
+const headingOf = (info: DeckInfo) => (info.page && !info.boxes.some((b) => b.title) ? "" : slideTitle(info));
+const POINTS = 9; // the most that can be read beside a picture
+const WIDE = 3; // a picture this many times as wide as it's tall is small beside words
+const SOURCE = /https?:|www\.|\bet al\b|\((?:19|20)\d\d\)/;
+/** A PDF page's picture beside its points (24 Dec 2026), and whether that's likely what's wanted; null if it hasn't both. */
+export const remadePage = (info: DeckInfo): { option: ScriptOption; likely: boolean } | null => {
+  const pic = info.page?.picture;
+  if (!pic) return null;
+  const heading = headingOf(info);
+  const points: DeckPara[] = info.boxes.flatMap((b) => (b.title ? [] : b.paras)).map((q) => ({ ...q, text: cleanLine(q.text.trim()) })).filter((q) => q.text && q.text !== heading && !SOURCE.test(q.text));
+  if (!points.length || points.length > POINTS) return null;
+  // On the side it was; one over or under them goes on the right.
+  const words = info.boxes.filter((b) => !b.title && b.x !== undefined);
+  const left = words.length > 0 && words.every((b) => pic.x + pic.w / 2 < b.x!);
+  const r4 = (v: number) => Math.max(0, Math.round(v * 10000) / 10000);
+  const text: SlideText = {
+    on: true,
+    heading,
+    bullets: points.map((q) => q.text),
+    ...(points.some((q) => q.level) ? { levels: points.map((q, i) => (i ? q.level : 0)) } : {}),
+    side: left ? "left" : "right",
+    page: { t: r4(pic.y), l: r4(pic.x), b: r4(1 - pic.y - pic.h), r: r4(1 - pic.x - pic.w) },
+  };
+  const n = info.page!.n;
+  return {
+    option: { key: "remade", label: "Full screen: picture and bullets", kind: "remade", slide: info.n, ...(n ? { page: n } : {}), text, notes: info.notes },
+    likely: info.n > 1 && !info.page!.maths && (points.length > 1 || !!points[0].bullet) && (pic.w * 16) / (pic.h * 9) < WIDE,
+  };
+};
+
 /** What a cue could be made as. `near`: the slides asked for either side of it, whose picture its words could go beside. None: it's for the editor (a note, a picture to find) or its slide isn't there. */
 export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = [], beside?: Beside): ScriptOption[] => {
   const out: ScriptOption[] = [];
@@ -132,10 +178,18 @@ export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = [],
   // No deck, or no such slide in it: a picture of the slide, if there's one.
   if (!info) return cue.kind === "slide" ? (out.push(...fileOptions(beside ? picsOf(cue, beside.found.files) : [])), list(), out) : out;
   const charts = deck!.charts.map((c, index) => ({ c, index })).filter((x) => x.c.slide === info.n);
-  const full: ScriptOption[] = [
-    { key: "rebuilt", label: "Full screen: Slide Rebuilder", kind: "rebuild", slide: info.n },
-    { key: "fullSlide", label: "Full screen: the slide's picture", kind: "slide", slide: info.n, ...(info.alts?.length === 1 ? { alt: info.alts[0] } : {}), notes: info.notes },
-  ];
+  const page = info.page;
+  const heading = headingOf(info);
+  const lines = info.boxes.flatMap((b) => b.paras.map((q) => cleanLine(q.text.trim()))).filter((t) => t && t !== heading);
+  const whole: ScriptOption = { key: "fullSlide", label: "Full screen: the slide's picture", kind: "slide", slide: info.n, ...(page?.n ? { page: page.n } : {}), ...(info.alts?.length === 1 && !page ? { alt: info.alts[0] } : {}), notes: info.notes };
+  // A PDF's page can't be taken apart, but its words can be put on screen. As it is, if they aren't all there is.
+  const typed: ScriptOption[] = page && lines.length && lines.length <= 12 ? [{ key: "rebuilt", label: "Full screen: its words", kind: "patch", type: "rebuilt", patch: onFullScreen({ heading, lines, source: "" }) }] : [];
+  const remade = page ? remadePage(info) : null;
+  const full: ScriptOption[] = remade
+    ? remade.likely ? [remade.option, whole, ...typed] : [whole, remade.option, ...typed]
+    : page
+    ? page.drawn || info.n === 1 ? [whole, ...typed] : [...typed, whole]
+    : [{ key: "rebuilt", label: "Full screen: Slide Rebuilder", kind: "rebuild", slide: info.n }, whole];
   // Its pictures without the slide round them, laid out another way.
   const n = info.realPictures ?? 0;
   const pics = (as: "fullSlide" | "pictures" | "carousel", label: string): ScriptOption => ({ key: `pictures:${as}`, label, kind: "pictures", as, slide: info.n });
@@ -158,15 +212,13 @@ export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = [],
       const bullets = s.lines.slice(1).map(cleanLine);
       const r = s.type === "sidePanel" ? { heading: s.lines[0], bullets } : s.type === "framed" ? statement(s.lines.join("\n")) : slideProps(s.type, s.lines).patch;
       if (!r) continue;
-      if (s.type === "sidePanel") short = !info.realPictures && bullets.length <= PANEL_POINTS && bullets.every((b) => count(b) <= PANEL_WORDS);
+      if (s.type === "sidePanel") short = !info.realPictures && !page?.drawn && bullets.length <= PANEL_POINTS && bullets.every((b) => count(b) <= PANEL_WORDS);
       add(s.label, s.type, r);
     }
   }
   if (cue.items && !out.some((o) => o.key === "sidePanel")) list();
   // Its words beside the speaker, however the slide's laid out.
   if (!out.some((o) => o.key === "sidePanel")) {
-    const heading = slideTitle(info);
-    const lines = info.boxes.flatMap((b) => b.paras.map((q) => cleanLine(q.text.trim()))).filter((t) => t && t !== heading);
     if (lines.length && lines.length <= 10) add(`Side panel: heading and ${lines.length} line${lines.length === 1 ? "" : "s"}`, "sidePanel", { heading, bullets: lines });
   }
   // First what the slide is: a chart or table; a few short points as a side panel; anything else the slide itself.
@@ -187,9 +239,12 @@ export const joinedOptions = (slides: number[], deck: DeckRead | null): ScriptOp
     kind: "slides",
     slide: slides[0],
     slides,
-    about: infos.map((s) => ({ slide: s.n, ...(s.alts?.length === 1 ? { alt: s.alts[0] } : {}), notes: s.notes })),
+    about: infos.map((s) => ({ slide: s.n, ...(s.page?.n ? { page: s.page.n } : {}), ...(s.alts?.length === 1 && !s.page ? { alt: s.alts[0] } : {}), notes: s.notes })),
   };
-  if (n < 2) return [whole];
+  // One slide building up over its pages: the last has it all, so its points can come in beside its picture.
+  const last = infos.at(-1)!;
+  const built = infos.slice(1).every((s) => s.page?.step === infos[0].n) ? remadePage(last)?.option : undefined;
+  if (n < 2) return built ? [whole, { ...built, key: `joined:remade:${list}` }] : [whole];
   const made = [
     pics("fullSlide", `Their ${n} pictures: one at a time`),
     pics("pictures", n > MAX_PICTURES ? `Their first ${MAX_PICTURES} pictures: side by side` : `Their ${n} pictures: side by side`),
@@ -302,6 +357,22 @@ export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
   // Slides and pictures share the time there is, if it's less than they'd take.
   if (type === "fullSlide" || type === "carousel") {
     const n = Math.max(1, (props.slides ?? props.images ?? []).length);
+    // Remade from its words: each point comes in as it's said.
+    const st: SlideText | null | undefined = type === "fullSlide" && n === 1 ? props.slideText?.[0] : null;
+    if (st?.on) {
+      const points = (st.bullets ?? []).filter((b) => b.trim());
+      const found = matchSaid(points, words, { before: st.heading });
+      if (found.some(Boolean)) {
+        const at: number[] = [];
+        points.forEach((_, k) => {
+          const next = found.slice(k).find(Boolean);
+          const t = found[k] ? found[k]!.at - 0.3 : k ? Math.min(at[k - 1] + REMADE_GAP, next ? next.at - 0.3 : Infinity) : Math.min(REMADE_FIRST, next!.at - 0.3);
+          at.push(r2(Math.max(k ? at[k - 1] : 0, Math.min(t, (room ?? Infinity) - 1)))); // on screen before it goes
+        });
+        const need = Math.max(props.slideSeconds ?? 8, at.at(-1)! + 3, until === null ? 0 : until + SAID_HOLD + SAID_OUT);
+        return { ...placed, slideText: [{ ...st, at }], slideSeconds: r2(Math.max(2, Math.min(need, room ?? Infinity))) };
+      }
+    }
     // One whose words are read out stays until they have been.
     if (type === "fullSlide" && n === 1 && until !== null) return { ...placed, slideSeconds: r2(Math.min(Math.max(props.slideSeconds ?? 8, until + SAID_HOLD + SAID_OUT), room ?? Infinity)) };
     if (room === null) return placed;

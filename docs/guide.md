@@ -989,7 +989,7 @@ exported with the rest.
 - Speech recorded on a separate sound file isn't read yet: the words come from the video clips' own sound.
 - Without Resolve, the list and **Open** still work, without times.
 
-**No script?** In the same window, choose **Choose a deck or pictures…**, or drop them in: a PowerPoint, pictures, audio and video clips, or a mix.
+**No script?** In the same window, choose **Choose a deck or pictures…**, or drop them in: a PowerPoint or PDF, pictures, audio and video clips, or a mix.
 Each slide and file gets a row, and everything above about opening, joining, **Made as**, **Background** and exporting works the same.
 
 - **Slides are placed by what's said** on Resolve's timeline: the words on a slide, in its notes and in its pictures' alt text. They
@@ -1001,6 +1001,11 @@ Each slide and file gets a row, and everything above about opening, joining, **M
 - If the cut changes, one you placed stays with the words it was put at. **Forget where you put it** (**⋯**) lets the app place it again.
 - **Hide the ones not placed** shortens the list when a deck covers more than one video. For the next video, open its timeline and
   **Read the timeline again**.
+- **A PDF of slides** works too, one row a page. A page with a picture or chart and bullets starts as **Full screen: picture and bullets**: the picture cropped from the page
+  beside its bullets, which come in as they're said. If the crop isn't right, use **Cropped** on the slide's row. A very wide picture, or a page with a formula, starts as the whole page, with
+  that as another choice (it isn't offered when the picture can't be told from the words). One that's only words can be a side panel, or its words full screen:
+  read them over, as a PDF doesn't say what order its words go in. Pages that build up one slide are joined as one graphic; **Separate them** undoes it. Its pictures
+  can only be cropped from the page, so use the .pptx if there is one. A scanned PDF has no words to go by: place its pages yourself. A script's deck can be a PDF too: its slides go by the numbers printed on them.
 - **Add pictures…** puts more on the list. To change the deck, use **Deck**, then **Change deck…**.
 
 **Add a graphic…** puts one on the list that nobody asked for. Choose the kind, and type its words if you have them: they're in it when you open it, and timed to what's said.
@@ -1008,12 +1013,12 @@ It starts on the frame Resolve's playhead is on, and **⋯** moves it. **Just a 
 **Start an empty list** in the **Script…** window. One you've opened but not filled in says **Nothing in it yet**, and isn't exported.
 
 **Only have notes?** An email, notes from a chat, or nothing but the video: your own chatbot can turn them into a list. Choose **Only have notes?** in the
-**Script…** window, or **Suggest…** on a list you've started, to add to it.
+**Script…** window, or **Suggest…** on a list you've started, to add to it. That includes a script with no cues in it, whose list starts empty.
 
-1. Paste or type what you've been told, in any order. You can leave it empty.
-2. **Copy the prompt** into a new chat, or **Save as a file…** and attach it. It has your notes, what's said on Resolve's timeline (or the script, before there's a
-   cut), the deck's words and the files' names. The app sends nothing itself, so check they're all right to share with the chatbot you use.
-3. Paste its whole answer back and **Check the answer**. Untick any you don't want, then add them. They're rows like any other: open, change, time and export them.
+1. **Copy the prompt** into a new chat, or **Save as a file…** and attach it. The window lists what's in it: what's said on Resolve's timeline (or the script, before there's a
+   cut), the deck's words and the files' names. **See the whole prompt** shows every word. The app sends nothing itself, so check it's all right to share with the chatbot you use.
+   If you've been told anything else, paste or type it in **Anything to add?** first, in any order. You can leave that empty.
+2. Paste its whole answer back and **Check the answer**. Untick any you don't want, then add them. They're rows like any other: open, change, time and export them.
 
 - It can suggest quotes, text, points, names, figures, charts, tables, timelines, steps, the deck's slides, your files, and custom graphics (which open with their own prompt). Things that
   aren't graphics, such as "cut the cough", come back as a note for you.

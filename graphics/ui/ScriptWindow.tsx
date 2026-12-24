@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { BrandProfile } from "../src/brand";
 import { api, deckApi, deckIsAt, isImage, type Props, upload, useFeatures } from "./api";
 import { BackgroundPicker } from "./BackgroundPicker";
-import { startOf, type DeckRead, fileOptions, joinedOptions, NOTHING, optionsFor, picsOf, sameJoined, type ScriptOption, type When } from "./scriptGraphics";
+import { byNumber, startOf, type DeckRead, fileOptions, joinedOptions, NOTHING, optionsFor, picsOf, sameJoined, type ScriptOption, type When } from "./scriptGraphics";
 import { type ClipSound, droppedName, filesFor, type Found, isDropped, lookedAgain, plainName, type ScriptFile } from "./scriptFiles";
 import { isClip, stillOf, takeClip } from "./clips";
 import { type ExportSettings, type Item, shortFolder } from "./Exports";
@@ -21,7 +21,7 @@ import type { Suggested } from "./notesPrompt";
 import { draftIdOf, draftMarks, fetchDrafts, type OnTimeline, putDrafts, readDrafts, shorter, takeDrafts, toCheck } from "./draftMarkers";
 import { type MenuAction, PopMenu } from "./PopMenu";
 import { type Cue, readScript, type ScriptLine, scriptLines, type ScriptVideo } from "./script";
-import { BARE, bareSlides, type BarePlace, placesOf, putAt, putNow, videosOf } from "./slideSet";
+import { buildsOf, rejoined, BARE, bareSlides, type BarePlace, placesOf, putAt, putNow, videosOf } from "./slideSet";
 import { alignWords, coverage, placeCue, quietFrom, saidBy, type Side, spokenOf } from "./scriptAlign";
 import { type CanTranscribe, Transcribing } from "./Transcribe";
 import { cleanSaid, type SaidWord } from "./transcriptMatch";
@@ -72,6 +72,7 @@ const SetNote: React.FC<{ state: SetState; item?: Item }> = ({ state, item }) =>
   );
 
 /** A cue as it was opened: what it can be made as, and what's needed to make it again another way. */
+const READS = /\.(?:pptx|pdf)$/i; // the decks whose words can be read
 export type OpenedCue = { cue: string; raw: string; options: ScriptOption[]; deck: File | null; when: When | null; look: Props };
 const STATES: Record<SetState, string> = { new: "", waiting: "Needs its code", empty: "Nothing in it yet", ready: "Ready", exporting: "Exporting", done: "Exported", changed: "Changed since its export", failed: "Its export failed" };
 const day = (at: string) => (at ? new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
@@ -219,11 +220,14 @@ export const ScriptWindow: React.FC<{
 
   /* The deck for this video. */
   const mine = saved ? deckOf(videos, k, saved.decks) : null;
-  const deck = mine ? decks[mine.file] : undefined;
+  const asRead = mine ? decks[mine.file] : undefined;
+  const deck = useMemo(() => (asRead && !bare ? { ...asRead, read: byNumber(asRead.read) } : asRead), [asRead, bare]);
+  const isPdf = !!mine && /\.pdf$/i.test(mine.name);
   const takeDeck = async (file: File, name: string) => {
     deckIsAt(file, name);
     const r = await deckApi<DeckRead>(`/api/pptx-deck?name=${encodeURIComponent(file.name)}`, file);
     setDecks((d) => ({ ...d, [name]: { file, read: r } }));
+    return r;
   };
   useEffect(() => {
     if (!mine || deck) return;
@@ -237,8 +241,13 @@ export const ScriptWindow: React.FC<{
     if (!video || !saved) return;
     void work(`Reading ${file.name}…`, async () => {
       const { deck: name } = await api<{ deck: string }>(`/api/deck?name=${encodeURIComponent(file.name)}`, undefined, file);
-      await takeDeck(file, name);
-      sets.change((s) => ({ ...s, decks: { ...s.decks, [video.id]: { name: file.name, file: name } } }));
+      const r = await takeDeck(file, name);
+      sets.change((s) => ({
+        ...s,
+        decks: { ...s.decks, [video.id]: { name: file.name, file: name } },
+        // A PDF's pages are joined by its own builds: another deck's say nothing about them.
+        ...(s.bare && [file.name, mine?.name ?? ""].some((n) => /\.pdf$/i.test(n)) ? { joined: rejoined(s.joined, r) } : {}),
+      }));
     });
   };
   // A deck changed for another: its slides are the list.
@@ -252,6 +261,14 @@ export const ScriptWindow: React.FC<{
   useEffect(() => {
     if (!bare || !deck || !mine || thumbs[mine.file]) return;
     const name = mine.file;
+    if (isPdf) {
+      // Its pages are drawn here, with nothing to wait for but that.
+      void deckApi<{ slides: { n: number; url: string }[] }>(`/api/deck-images?name=${encodeURIComponent(mine.name)}`, deck.file).then(
+        (r) => setThumbs((t) => ({ ...t, [name]: Object.fromEntries(r.slides.map((s) => [s.n, s.url])) })),
+        () => {},
+      );
+      return;
+    }
     const have = deck.read.slides.filter((s) => s.realPictures).map((s) => s.n);
     if (!have.length) return;
     let gone = false;
@@ -272,16 +289,18 @@ export const ScriptWindow: React.FC<{
   const barePicker = useRef<HTMLInputElement>(null);
   const startBare = (all: File[]) =>
     void work("Reading them…", async () => {
-      const pptx = all.find((f) => /\.pptx$/i.test(f.name));
+      const found = all.filter((f) => READS.test(f.name));
+      if (found.length > 1) throw new Error("One deck at a time: each has a list of its own.");
+      const pptx = found[0] as File | undefined;
       const media = all.filter((f) => isImage(f) || isClip(f.name));
-      if (!pptx && !media.length) throw new Error("Use a PowerPoint (.pptx), pictures, or audio and video clips.");
+      if (!pptx && !media.length) throw new Error("Use a PowerPoint (.pptx) or PDF, pictures, or audio and video clips.");
       let from: Partial<ScriptSet> = {};
       if (pptx) {
         const { deck: file } = await api<{ deck: string }>(`/api/deck?name=${encodeURIComponent(pptx.name)}`, undefined, pptx);
         deckIsAt(pptx, file);
         const r = await deckApi<DeckRead>(`/api/pptx-deck?name=${encodeURIComponent(pptx.name)}`, pptx);
         setDecks((d) => ({ ...d, [file]: { file: pptx, read: r } }));
-        from = { slides: bareSlides(r), decks: { [BARE]: { name: pptx.name, file } } };
+        from = { slides: bareSlides(r), joined: buildsOf(r), decks: { [BARE]: { name: pptx.name, file } } };
       }
       setSaid(null);
       await sets.start({ ...freshSet(pptx?.name ?? (media.length === 1 ? media[0].name : `${media.length} pictures and clips`), []), bare: true, ...from });
@@ -327,7 +346,7 @@ export const ScriptWindow: React.FC<{
       void work("Adding them…", () => addFiles(media));
     }
     for (const f of rest) {
-      if (/\.pptx$/i.test(f.name)) {
+      if (READS.test(f.name)) {
         if (saved) chooseDeck(f);
         else if (rest.length === 1) return startBare(all);
         else setError("Add the script first, then its deck.");
@@ -662,14 +681,15 @@ export const ScriptWindow: React.FC<{
     setUndo({ was: saved, video: video.id, cues });
     setNote("");
     onRestart(cues);
+    if (bare && deck) sets.change((s) => ({ ...s, joined: { ...buildsOf(deck.read), ...s.joined } }));
   };
   const goTo = (t: number) => said?.timeline && void api("/api/resolve/playhead", { timeline: said.timeline.id, frame: Math.round(t * said.fps) }).catch((e) => setError((e as Error).message));
 
   return (
     <div className="modal" onClick={onClose}>
       <div className="modal-body script-window takes-drops" onClick={(e) => e.stopPropagation()} onDragOver={(e) => e.preventDefault()} onDrop={drop}>
-        <input ref={deckPicker} type="file" accept=".pptx" hidden onChange={(e) => (e.target.files?.[0] && chooseDeck(e.target.files[0]), (e.target.value = ""))} />
-        <input ref={barePicker} type="file" multiple accept={saved ? "image/*,audio/*,video/*" : ".pptx,image/*,audio/*,video/*"} hidden onChange={(e) => { const all = [...(e.target.files ?? [])]; e.target.value = ""; if (all.length) saved ? void work("Adding them…", () => addFiles(all.filter((f) => isImage(f) || isClip(f.name)))) : startBare(all); }} />
+        <input ref={deckPicker} type="file" accept=".pptx,.pdf" hidden onChange={(e) => (e.target.files?.[0] && chooseDeck(e.target.files[0]), (e.target.value = ""))} />
+        <input ref={barePicker} type="file" multiple accept={saved ? "image/*,audio/*,video/*" : ".pptx,.pdf,image/*,audio/*,video/*"} hidden onChange={(e) => { const all = [...(e.target.files ?? [])]; e.target.value = ""; if (all.length) saved ? void work("Adding them…", () => addFiles(all.filter((f) => isImage(f) || isClip(f.name)))) : startBare(all); }} />
         <div className="script-bar">
           <h3>{bare ? (mine || files.length ? "Graphics from slides and pictures" : "Graphics for a video") : "Graphics from a script"}</h3>
           {saved && <span className="hint">{saved.name}</span>}
@@ -744,7 +764,7 @@ export const ScriptWindow: React.FC<{
                   )}
                 </PopMenu>
               ) : (
-                <button className={slidesIn(video).length ? "wanted" : ""} disabled={!!busy} title={slidesIn(video).length ? "Its slides need the .pptx" : "The .pptx its slides are in"} onClick={() => deckPicker.current?.click()}>{bare ? "Add a deck…" : "Choose its deck…"}</button>
+                <button className={slidesIn(video).length ? "wanted" : ""} disabled={!!busy} title={slidesIn(video).length ? "Its slides need the .pptx or PDF" : "The .pptx or PDF its slides are in"} onClick={() => deckPicker.current?.click()}>{bare ? "Add a deck…" : "Choose its deck…"}</button>
               )}
               {bare ? (
                 <button disabled={!!busy} onClick={() => barePicker.current?.click()}>Add pictures…</button>
@@ -779,7 +799,7 @@ export const ScriptWindow: React.FC<{
                         ? `${said.timeline?.name ?? "The timeline"}: ${timed.length - likely} of ${rows.length} placed${likely ? `, ${likely} more probably` : ""}.${unplaced ? " Put the rest where they go, or leave them." : ""}`
                         : `Nothing said on ${said.timeline?.name ?? "the timeline"} has been transcribed yet. You can still put each one at the playhead.`
                       : map && map.script >= 0.05
-                      ? `${timed.length === rows.length ? "✓ " : ""}${said.timeline?.name ?? "The timeline"}: ${Math.round(map.script * 100)}% of this script is on it. ${timed.length} of ${rows.length} have a time.`
+                      ? `${rows.length && timed.length === rows.length ? "✓ " : ""}${said.timeline?.name ?? "The timeline"}: ${Math.round(map.script * 100)}% of this script is on it.${rows.length ? ` ${timed.length} of ${rows.length} have a time.` : ""}`
                       : `${said.timeline?.name ?? "The timeline"} doesn't have this script's words on it yet, so there are no times.`}
                   </span>
                 )}
@@ -800,7 +820,7 @@ export const ScriptWindow: React.FC<{
             <Transcribing said={said} any={!!said?.words.length} read={read} show={show} />
             <div className="script-cues">
               {!rows.length && bare && <p className="hint" style={{ padding: 12 }}>Nothing here yet: add a deck or pictures, use <b>Suggest…</b> with your notes, or <b>Add a graphic…</b> of your own.</p>}
-              {!rows.length && !bare && <p className="hint" style={{ padding: 12 }}>There are no cues in this one. Cues are in square brackets, or a line such as Slide 1.</p>}
+              {!rows.length && !bare && <p className="hint" style={{ padding: 12 }}>This script doesn't say where graphics go, so there's nothing to list yet. (It would with cues in square brackets, or lines such as Slide 1.) Use <b>Suggest…</b> to have your own chatbot find some in what's said, or <b>Add a graphic…</b> of your own.</p>}
               {rows.map((r, i) => {
                 if (bare && placedOnly && said && r.place?.at == null && r.cue.id !== finding) return null;
                 const takes = !r.with.length && takesFile(r.cue, r.found, files, inDeck(r.cue));

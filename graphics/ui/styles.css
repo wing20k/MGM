@@ -983,6 +983,11 @@ button.from-resolve { margin-top: 10px; }
 /* Slide Rebuilder: the chatbot round trip. */
 .modal-body.chatbot > * { flex: none; } /* so the answer box keeps its height when the results show */
 .modal-body.chatbot textarea { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.modal-body.chatbot .slot-buttons button { margin: 0; }
+.chatbot-has p, .chatbot-has ul { margin: 0; }
+.chatbot-has ul { padding-left: 18px; }
+.chatbot-prompt summary { cursor: pointer; color: var(--muted); user-select: none; }
+.chatbot-prompt textarea { margin-top: 6px; }
 .chatbot-picture { width: min(480px, 100%); border-radius: 4px; border: 1px solid var(--line); }
 .chatbot-read { border: 1px solid var(--line); border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
 .chatbot-read p { margin: 0; }

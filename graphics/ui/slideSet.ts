@@ -16,6 +16,21 @@ export type Put = { at: number; timeline: string; words: string[]; wait: number;
 
 export const bareSlides = (deck: DeckRead): BareSlide[] => deck.slides.map((s) => ({ n: s.n, title: slideTitle(s).replace(/\s+/g, " ").trim().slice(0, 80) }));
 
+/** A PDF's slides that build up over several pages, as one graphic each: the pages joined to their first. */
+export const buildsOf = (deck: DeckRead): Record<string, string> => Object.fromEntries(deck.slides.flatMap((s) => (s.page?.step ? [[`slide:${s.n}`, `slide:${s.page.step}`]] : [])));
+/** What's joined once a deck is changed for this one: its own builds, and not the last deck's slides. */
+export const rejoined = (joined: Record<string, string>, deck: DeckRead): Record<string, string> => ({
+  ...Object.fromEntries(Object.entries(joined).filter(([id]) => !id.startsWith("slide:"))),
+  ...buildsOf(deck),
+});
+/** What a slide says that the one before it, building up to it, didn't. */
+const newLines = (deck: DeckRead | null, n: number, lines: string[]): string[] => {
+  const i = deck?.slides.findIndex((s) => s.n === n) ?? -1;
+  if (i < 1 || !deck!.slides[i].page?.step) return lines;
+  const before = new Set(deck!.slides[i - 1].boxes.flatMap((b) => b.paras.map((p) => p.text)));
+  return lines.filter((l) => !before.has(l));
+};
+
 const cue = (c: Pick<Cue, "id" | "kind" | "raw" | "line"> & Partial<Cue>): Cue => ({ pos: 0, from: 0, inline: false, ...c });
 /** The videos a set has: its script's, or for one with no script, one with everything in it. */
 export const videosOf = (s: Pick<ScriptSet, "name" | "lines" | "splits" | "joins" | "bare" | "slides" | "files" | "added">): ScriptVideo[] => {
@@ -59,7 +74,7 @@ export const placesOf = (cues: Cue[], deck: DeckRead | null, words: SaidWord[], 
   const texts = slides.map((c): SlideText => {
     const s = deck?.slides.find((x) => x.n === c.slide);
     const chart = deck?.charts.filter((x) => x.slide === c.slide).map((x) => x.title ?? "") ?? [];
-    return s ? { own: [...s.boxes.flatMap((b) => b.paras.map((p) => p.text)), ...s.tables.flat(2), ...chart], notes: s.notes, alts: s.alts } : { own: [] };
+    return s ? { own: [...newLines(deck, s.n, s.boxes.flatMap((b) => b.paras.map((p) => p.text))), ...s.tables.flat(2), ...chart], notes: s.notes, alts: s.alts } : { own: [] };
   });
   const found = placeSlides(texts, words, slides.map((c) => hand.get(c.id)));
   return new Map(

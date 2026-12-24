@@ -20,6 +20,7 @@ import { brandStore } from "./lib/brandStore.mjs";
 import { newer, parseChangelog } from "./lib/changelog.mjs";
 import { CONVERT_IMAGE, convertToPng, gifIsAnimated, KEEP_IMAGE } from "./lib/convert-image.mjs";
 import { deckImages } from "./lib/deck-images.mjs";
+import { readPdfDeck } from "./lib/pdfDeck.mjs";
 import { findMade, keepMade, madeIndex, readEditRequest, tidyMade } from "./lib/made.mjs";
 import { slideKeys } from "./lib/panelSlide.mjs";
 import { chooseFile, chooseFolder, DEFAULT_DATA_DIR, getOsVersion, listSystemFonts, openAppWindow, openFileOrUrl, revealInFileManager } from "./lib/platform/mac.mjs";
@@ -1230,6 +1231,12 @@ app.post("/api/pptx-charts", async (req, res) => {
 app.post("/api/pptx-deck", async (req, res) => {
   try {
     const body = await deckOf(req);
+    if (/\.pdf$/.test(String(req.query.deck))) {
+      const slides = await readPdfDeck(body);
+      res.json({ slides, charts: [] });
+      if (req.query.name) await rememberDeck(body, String(req.query.name)).catch(() => {});
+      return;
+    }
     const counts = await pictureCounts(body).catch(() => []);
     const real = Object.fromEntries(counts.map((c) => [c.n, { realPictures: c.total - c.decoration, alts: c.alts, notes: c.notes }]));
     // A picture filling a slide with nothing else on it is the slide, not its background.
@@ -1238,7 +1245,7 @@ app.post("/api/pptx-deck", async (req, res) => {
     res.json({ slides, charts: await readCharts(body) });
     if (req.query.name) await rememberDeck(body, String(req.query.name)).catch(() => {});
   } catch (err) {
-    res.status(400).json({ error: `Couldn't read that file as a .pptx (${err.message})` });
+    res.status(400).json({ error: `Couldn't read that ${/\.pdf$/.test(String(req.query.deck)) ? "PDF" : "file as a .pptx"} (${err.message})` });
   }
 });
 

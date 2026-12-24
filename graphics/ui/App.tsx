@@ -133,6 +133,18 @@ const brandBgSignature = (brand: BrandProfile): string =>
     .map((s) => s.id)
     .join(",")}`;
 
+// The background a script's graphics start with (24 Dec 2026): the last one picked with this brand, else the brand's
+// own. Not the graphic on screen's, which may be old work with another.
+const BACKGROUND_KEY = "mgm-background";
+const rememberBackground = (brand: BrandProfile, style: string) => storage.set(BACKGROUND_KEY, JSON.stringify([brandBgSignature(brand), style]));
+const currentBackground = (brand: BrandProfile): string => {
+  try {
+    const [sig, style] = JSON.parse(storage.get(BACKGROUND_KEY) ?? "[]");
+    if (sig === brandBgSignature(brand) && typeof style === "string") return normalizeBackgroundStyle(style, brand);
+  } catch {}
+  return brandDefaultBackgroundStyle(brand);
+};
+
 // The row of graphics, by what each one mostly shows.
 const TYPE_GROUPS: [string, GraphicType[]][] = [
   ["Words", ["sidePanel", "popupBox", "lowerThird", "quote", "framed", "callout"]],
@@ -478,6 +490,7 @@ export const App: React.FC = () => {
     sets.change((x) => ({ ...x, look }));
     changeSet((g) => followLook(g, was, look), true);
     if (look.colour !== was.colour) setPropsByType((all) => followColour(all, look.colour));
+    if (look.backgroundStyle !== was.backgroundStyle) rememberBackground(activeBrand, look.backgroundStyle);
   };
   const settleCues = (whens: Record<string, When>) => changeSet((g, c) => (whens[c] ? settled(g, whens[c]) : g));
   // Timed from their markers in Resolve: where the editor put them, so right where their words are.
@@ -818,7 +831,7 @@ export const App: React.FC = () => {
     stageRow: (
       <>
         {rules.background(props) ? (
-          <select className="stage-bg" title="Background" value={bgValue} onChange={(e) => set({ backgroundStyle: e.target.value })}>
+          <select className="stage-bg" title="Background" value={bgValue} onChange={(e) => (rememberBackground(activeBrand, e.target.value), set({ backgroundStyle: e.target.value }))}>
             <BackgroundOptions brand={activeBrand} />
           </select>
         ) : (
@@ -1118,7 +1131,7 @@ export const App: React.FC = () => {
           sets={sets}
           onOpen={(key, from, afresh) => (setScriptOpen(false), openCue(key, from, afresh))}
           brand={activeBrand}
-          look={lookOf(props)}
+          look={{ ...lookOf(props), backgroundStyle: currentBackground(activeBrand) }}
           onLook={cueLook}
           onMove={moveCues}
           onTimed={timeCues}

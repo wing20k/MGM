@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **PDF slides in Script…**, with a script or without. Pages are placed by what's said, as a PowerPoint's slides are. One with a picture and bullets starts as **Full screen: picture and bullets**: the picture cropped from the page, the bullets coming in as they're said. One with only words can be a side panel or full screen. Pages that build up one slide become one graphic
+- **Crop** for the pictures beside a slide remade from its words
+
+### Changed
+- **Suggest…** says what's in the prompt before you copy it, and can show all of it. Your own notes are now clearly an optional extra
+- A script with no cues says why its list is empty, and points to **Suggest…** and **Add a graphic…**
+
+### Fixed
+- **Script…** starts with the background you last picked, or your brand's default. It used to take whatever the graphic on screen had, so it could come up as **Subtle gradient**
+
 ## 4.7.0
 
 ### Added

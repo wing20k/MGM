@@ -5,6 +5,8 @@ import React, { useEffect, useState } from "react";
 import { type RemadePicture, remadePics, remadeSide, type SlideText } from "../src/mgm/templates";
 import { api, upload } from "./api";
 import { FileButton, Segmented } from "./controls";
+import { CropEditor } from "./CropEditor";
+import { isMapSrc } from "../src/mgm/mapSrc";
 import { besideWords, type DeckPicture, deckOfSlide, readingOrder, slidePicturesFor, startingPictures } from "./remade";
 
 // The pictures read from each slide's deck while the window is open, so a row opened again doesn't ask again.
@@ -34,10 +36,14 @@ const toggled = (on: RemadePicture[], pic: RemadePicture, options: DeckPicture[]
 export const RemadePictureControls: React.FC<{ src: string; st: SlideText; onChange: (st: SlideText) => void }> = ({ src, st, onChange }) => {
   const [options, setOptions] = useState<DeckPicture[] | null>(null);
   const [note, setNote] = useState("");
-  const fromDeck = !!deckOfSlide(src);
+  const [cropping, setCropping] = useState<string | null>(null);
+  // A PDF's picture is part of the slide's own page: there's nothing to take from its deck.
+  const page = st.page;
+  const fromDeck = !page && !!deckOfSlide(src);
   const unset = st.pictures === undefined && st.picture === undefined;
   useEffect(() => {
     let live = true;
+    if (page) return setOptions([{ url: src, crop: page, alt: "", decoration: false, place: null }]);
     if (!fromDeck) return setOptions([]);
     picturesOf(src).then(
       (list) => {
@@ -119,8 +125,25 @@ export const RemadePictureControls: React.FC<{ src: string; st: SlideText; onCha
       {options?.length === 0 && !note && !on.length && <p className="hint">{fromDeck ? "The slide has no pictures of its own to put beside the words." : ""} Choose one to put beside them.</p>}
       {note && <p className="hint warn">{note}</p>}
       <div className="slot-buttons">
+        {on.map((p, k) =>
+          isMapSrc(p.src) ? null : (
+            <button key={`${p.src}-${k}`} className={p.crop ? "has" : ""} title={`Choose how much of ${on.length > 1 ? `picture ${k + 1}` : "the picture"} shows`} onClick={() => setCropping(p.src)}>
+              {p.crop ? "Cropped" : "Crop"}
+              {on.length > 1 ? ` ${k + 1}` : ""}
+            </button>
+          ),
+        )}
         <FileButton small label={on.length ? "Add a picture…" : "Choose a picture…"} accept="image/*" onFile={(f) => void choose(f)} />
       </div>
+      {cropping !== null && on.some((p) => p.src === cropping) && (
+        <CropEditor
+          src={cropping}
+          crop={on.find((p) => p.src === cropping)!.crop}
+          what="picture"
+          onChange={(crop) => put(on.map((p) => (p.src === cropping ? { ...p, crop } : p)))}
+          onClose={() => setCropping(null)}
+        />
+      )}
     </>
   );
 };

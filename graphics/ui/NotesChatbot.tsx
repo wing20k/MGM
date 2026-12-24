@@ -19,8 +19,15 @@ export const NotesChatbot: React.FC<{
   const [take, setTake] = useState<boolean[]>([]);
   const sources = { ...from, notes };
   const prompt = useMemo(() => buildNotesPrompt(sources), [from, notes]);
-  const has = [from.words.length && "what's said", from.deck && "the deck", !from.words.length && from.script && "the script", from.files.length && "the files' names"].filter(Boolean) as string[];
-  const nothing = !notes.trim() && !has.length;
+  const count = (n: number, one: string) => `${n.toLocaleString("en-GB")} ${one}${n === 1 ? "" : "s"}`;
+  const has = [
+    from.words.length && `What's said on the timeline (${count(from.words.length, "word")})`,
+    !from.words.length && from.script.trim() && `The script (${count(from.script.trim().split(/\s+/).length, "word")})`,
+    from.deck && `The deck (${count(from.deck.slides.length, "slide")})`,
+    from.files.length && `The names of your pictures and clips (${from.files.length})`,
+    notes.trim() && "Your notes",
+  ].filter(Boolean) as string[];
+  const nothing = !has.length;
   const copy = async (text: string, say: string) => setDone((await copyText(text)) ? say : "Couldn't copy: click in the window and try again.");
   const save = () => {
     const a = document.createElement("a");
@@ -45,22 +52,34 @@ export const NotesChatbot: React.FC<{
           <h2>Suggest with a chatbot</h2>
           <button onClick={onClose}>Close</button>
         </div>
-        <p className="hint">Your own chatbot (Gemini, ChatGPT, Claude…) turns what you've been told into a list of graphics. Nothing is sent from the app: you copy and paste, and choose which to add.</p>
+        <p className="hint">Your own chatbot (Gemini, ChatGPT, Claude…) turns what's said, and anything you've been told, into a list of graphics. Nothing is sent from the app: you copy and paste, and choose which to add.</p>
 
-        <h3 className="sub-head">1. What you've been told</h3>
-        <textarea rows={6} value={notes} aria-label="Notes" placeholder="Paste the email, or type your notes: what they asked for, in any order. You can leave this empty." onChange={(e) => onNotes(e.target.value)} />
-
-        <h3 className="sub-head">2. Give it to the chatbot</h3>
-        <p className="hint">
-          {has.length ? `The prompt also has ${has.length > 1 ? `${has.slice(0, -1).join(", ")} and ${has.at(-1)}` : has[0]}` : "Nothing said on the timeline has been read, so the prompt has only your notes"} (about {Math.max(0.1, Math.round(prompt.split(/\s+/).length / 100) / 10)}k words in all). Check that's all right to share with the chatbot you use.
-        </p>
+        <h3 className="sub-head">1. Copy the prompt into your chatbot</h3>
+        {nothing ? (
+          <p className="hint warn">There's nothing to put in the prompt yet. Add some notes here, or close this and use <b>Read the timeline again</b> once it's transcribed.</p>
+        ) : (
+          <div className="chatbot-has">
+            <p>The prompt is ready, with:</p>
+            <ul>{has.map((x) => <li key={x}>{x}</li>)}</ul>
+            {!from.words.length && <p className="hint">Nothing said on the timeline has been read, so what it suggests won't have times.</p>}
+          </div>
+        )}
+        <label htmlFor="chatbot-notes">Anything to add? (optional)</label>
+        <textarea id="chatbot-notes" rows={4} value={notes} placeholder="Paste an email, or type what they asked for, in any order. It's added to the prompt." onChange={(e) => (onNotes(e.target.value), setDone(""))} />
         <div className="slot-buttons">
-          <button className="primary" disabled={nothing} onClick={() => void copy(prompt, "Prompt copied. Paste it into a new chat.")}>Copy the prompt</button>
+          <button className="primary" disabled={nothing} onClick={() => void copy(prompt, "Prompt copied. Paste it into a new chat, then bring its answer back here.")}>Copy the prompt</button>
           <button disabled={nothing} onClick={save}>Save as a file…</button>
+          {!nothing && <span className="hint">About {prompt.split(/\s+/).length.toLocaleString("en-GB")} words. Check it's all right to share with the chatbot you use.</span>}
         </div>
+        {!nothing && (
+          <details className="chatbot-prompt">
+            <summary>See the whole prompt</summary>
+            <textarea rows={10} readOnly value={prompt} aria-label="The whole prompt" />
+          </details>
+        )}
         {done && !read && <p className="hint copied">{done}</p>}
 
-        <h3 className="sub-head">3. Paste its answer</h3>
+        <h3 className="sub-head">2. Paste its answer</h3>
         <textarea rows={6} value={answer} aria-label="The chatbot's answer" placeholder="Paste the chatbot's whole answer here" onChange={(e) => (setAnswer(e.target.value), setRead(null))} />
         <div className="slot-buttons">
           <button className="primary" disabled={!answer.trim()} onClick={check}>Check the answer</button>

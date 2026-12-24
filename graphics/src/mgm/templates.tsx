@@ -1050,6 +1050,8 @@ export type SlideText = {
   // The pictures beside the words (26 Nov 2026), on `side`: [] none; none yet (and no `picture`), the slide's own once read.
   pictures?: RemadePicture[];
   side?: "left" | "right";
+  // From a PDF (24 Dec 2026): where the picture is on the slide's own page, which is what's cropped to show it.
+  page?: Crop;
   // 3.12's one picture, read as `pictures` when there are none.
   picture?: RemadePicture | null;
 };

@@ -13,7 +13,9 @@
 
 export type DeckPara = { text: string; level: number; bullet: boolean | null };
 export type DeckBox = { x?: number; y?: number; w?: number; h?: number; title: boolean; paras: DeckPara[] };
-export type DeckInfo = { n: number; boxes: DeckBox[]; tables: string[][][]; pictures: number; builds: boolean; diagrams: number; realPictures?: number; alts?: string[]; notes?: string };
+export type DeckInfo = { n: number; boxes: DeckBox[]; tables: string[][][]; pictures: number; builds: boolean; diagrams: number; realPictures?: number; alts?: string[]; notes?: string; page?: PdfPage };
+/** A PDF's page (`lib/pdfDeck.mjs`), which can only be shown whole or have its words used. `step`: the page the slide it's another step of starts on; `drawn`: there's more on it than words; `n`: the page, when slides go by the numbers printed on them; `picture`: where what isn't words is, if it's apart from them; `maths`: its words have formulas, which plain ones lose. */
+export type PdfPage = { label?: string; step?: number; drawn: boolean; n?: number; picture?: { x: number; y: number; w: number; h: number }; maths?: boolean };
 
 export type FullSlideMode = "builds" | "text" | "zoom";
 export type Suggestion =

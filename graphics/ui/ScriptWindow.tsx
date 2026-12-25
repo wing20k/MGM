@@ -145,6 +145,7 @@ export const ScriptWindow: React.FC<{
   onMove: (moves: Record<string, When>) => void;
   onTimed: (timed: Record<string, Props>) => void; // from their markers in Resolve
   onRestart: (cues: string[]) => void;
+  onCleared: (set: string) => void; // the list was cleared: its graphics go from the editor too
   onUndoRestart: (was: ScriptSet, cues: string[]) => void;
   onSettle: (whens: Record<string, When & { checked?: boolean }>) => void; // placed by hand since: right where their words are now
   onScreen: string | null; // the cue whose graphic is in the editor
@@ -153,7 +154,7 @@ export const ScriptWindow: React.FC<{
   x: ExportSettings;
   onExportAll: (cues: string[], say: (text: string) => void) => Promise<string>;
   onExportSettings: () => void;
-}> = ({ sets, onOpen, onClose, brand, look: screenLook, onLook, onMove, onTimed, onSettle, onRestart, onUndoRestart, onScreen, items, itemsLoaded, x, onExportAll, onExportSettings }) => {
+}> = ({ sets, onOpen, onClose, brand, look: screenLook, onLook, onMove, onTimed, onSettle, onRestart, onCleared, onUndoRestart, onScreen, items, itemsLoaded, x, onExportAll, onExportSettings }) => {
   const { resolveEnabled } = useFeatures();
   const saved = sets.set;
   const [pasting, setPasting] = useState("");
@@ -696,6 +697,23 @@ export const ScriptWindow: React.FC<{
     onRestart(cues);
     if (bare && deck) sets.change((s) => ({ ...s, joined: { ...buildsOf(deck.read), ...s.joined } }));
   };
+  // Clear all (25 Dec 2026): a clean window for the next script. This one is kept, to go back to from the list.
+  const [cleared, setCleared] = useState("");
+  const clear = () =>
+    void work("Saving this one…", async () => {
+      if (!saved?.id || !(await sets.close())) return;
+      onCleared(saved.id);
+      setCleared(saved.name);
+      setSaid(null);
+      setPasting("");
+      setNote("");
+      setUndo(null);
+      setPicked(null);
+      setFinding(null);
+      setAsking(false);
+      setPlacedOnly(false);
+      setThere(null);
+    });
   const goTo = (t: number) => said?.timeline && void api("/api/resolve/playhead", { timeline: said.timeline.id, frame: Math.round(t * said.fps) }).catch((e) => setError((e as Error).message));
 
   return (
@@ -707,13 +725,14 @@ export const ScriptWindow: React.FC<{
           <h3>{bare ? (mine || files.length ? "Graphics from slides and pictures" : "Graphics for a video") : "Graphics from a script"}</h3>
           {saved && <span className="hint">{saved.name}</span>}
           <span className="spacer" />
-          {saved && <button disabled={!!busy} title="This one is kept: go back to it from the list" onClick={() => (sets.close(), setSaid(null), setPasting(""), setNote(""))}>{bare ? "Start another…" : "Another script…"}</button>}
+          {saved && <button disabled={!!busy} title="Clears this window, ready for another video. This one is kept under Ones you've worked on, to go back to." onClick={clear}>Clear all</button>}
           <button onClick={onClose}>Close</button>
         </div>
         {(error || sets.error) && <p className="hint warn" role="alert">{error || sets.error}</p>}
         {busy && <p className="hint" role="status">{busy}</p>}
         {!saved ? (
           <>
+            {cleared && <p className="hint" role="status">Cleared. “{cleared}” and its graphics are kept under <b>Ones you've worked on</b>.</p>}
             <p className="hint">
               The app finds what a script asks to have on screen, such as <b>[Slide 1]</b> or <b>[Display: “a quotation”]</b>, and lists the graphics each video needs.
               Drop the Word document here, choose it, or paste the words.
@@ -745,6 +764,7 @@ export const ScriptWindow: React.FC<{
                       disabled={!!busy}
                       onClick={() => {
                         if (!window.confirm(`Remove “${e.name}” and its graphics from this list? Exported files stay.`)) return;
+                        setCleared("");
                         void work("Removing it…", async () => (await sets.remove(e.id), await findEarlier()));
                       }}
                     >

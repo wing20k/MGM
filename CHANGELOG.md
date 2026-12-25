@@ -5,8 +5,10 @@
 ### Added
 - **PDF slides in Script…**, with a script or without. Pages are placed by what's said, as a PowerPoint's slides are. One with a picture and bullets starts as **Full screen: picture and bullets**: the picture cropped from the page, the bullets coming in as they're said. One with only words can be a side panel or full screen. Pages that build up one slide become one graphic
 - **Crop** for the pictures beside a slide remade from its words
+- **Clear all**, beside **Clear**, empties every graphic in one click before you start on another video. **Undo** brings them back
 
 ### Changed
+- **Clear all** in **Script…** replaces **Another script…** and **Start another…**. It empties the window for the next video and takes the script's graphics out of the main window. The script is still kept under **Ones you've worked on**
 - **Suggest…** says what's in the prompt before you copy it, and can show all of it. Your own notes are now clearly an optional extra
 - A script with no cues says why its list is empty, and points to **Suggest…** and **Add a graphic…**
 

@@ -68,11 +68,16 @@ export const useScriptSet = () => {
     storage.set(OPEN_KEY, id);
     put(whole);
   }, [save]);
-  const close = useCallback(() => {
-    void save();
+  /** Saves it first: one that can't be saved stays open, with `error` saying why. → whether it closed. */
+  const close = useCallback(async () => {
+    do {
+      await save();
+      if (!savedAt.current) return false;
+    } while (latest.current !== savedAt.current); // changed while it was saving
     storage.set(OPEN_KEY, null);
     savedAt.current = null;
     put(null);
+    return true;
   }, [save]);
   const remove = useCallback(async (id: string) => {
     await inTurn(() => api("/api/sets/remove", { id }));

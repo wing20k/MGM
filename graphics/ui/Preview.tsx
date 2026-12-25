@@ -15,7 +15,7 @@ import { clipPlan } from "../src/mgm/clipPlan.mjs";
 // Remembered per Mac, like the Suggestions button.
 const SAFE_KEY = "mgm-safe-areas";
 
-export const Preview: React.FC<{ type: GraphicType; props: Props; frames: number; onPatch: (patch: Props) => void; large: boolean; onLarge: () => void; extrasOn?: boolean }> = ({ type, props, frames, onPatch, large, onLarge, extrasOn }) => {
+export const Preview: React.FC<{ cleared: number; type: GraphicType; props: Props; frames: number; onPatch: (patch: Props) => void; large: boolean; onLarge: () => void; extrasOn?: boolean }> = ({ cleared, type, props, frames, onPatch, large, onLarge, extrasOn }) => {
   const { resolveEnabled } = useFeatures();
   // The markers' notes go under the preview, so it can make room for them.
   const [notes, setNotes] = useState<HTMLDivElement | null>(null);
@@ -88,6 +88,12 @@ export const Preview: React.FC<{ type: GraphicType; props: Props; frames: number
     }
     lastStill.current = { type, still };
   }, [type, still]);
+  // Clear all, for another video: the still goes, whichever graphic is showing.
+  useEffect(() => {
+    if (!cleared) return;
+    setBackdropUrl("");
+    setBackdrop((b) => (b === "frame" ? "checker" : b));
+  }, [cleared]);
   // A frame chosen on another tab is the callout's still as well, if it hasn't one.
   useEffect(() => {
     if (type === "callout" && !still && backdrop === "frame" && backdropUrl) onPatch({ frameStill: backdropUrl });

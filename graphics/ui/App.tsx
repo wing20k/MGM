@@ -316,7 +316,15 @@ export const App: React.FC = () => {
     setTemplateNote(`Switched brand to “${found.name}”.`);
   };
 
+  // What Clear all took away besides the graphics themselves, by the graphics it cleared, for Undo to bring back too.
+  const alsoCleared = useRef(new WeakMap<object, { beforeExample: typeof beforeExample; origins: typeof origins }>());
   const history = useUndo({ propsByType, names }, type, (s, t) => {
+    const also = alsoCleared.current.get(s.propsByType);
+    if (also) {
+      setBeforeExample(also.beforeExample);
+      setOrigins(also.origins);
+      setTemplateNote("");
+    }
     setPropsByType(s.propsByType);
     setNames(s.names);
     setType(t);
@@ -379,6 +387,24 @@ export const App: React.FC = () => {
     setBeforeExample((b) => ({ ...b, [type]: undefined }));
     setOrigins((o) => ({ ...o, [type]: {} }));
     setTemplateNote("");
+  };
+  // Clear all (25 Dec 2026): every graphic at once, before starting on another video. A script's graphics stay in its
+  // list. `some`: only these ones (a script's, as its list is cleared).
+  const [clearings, setClearings] = useState(0);
+  const inUse = GRAPHIC_TYPES.some((t) => holdsWork(t, propsByType[t]) || !!beforeExample[t]);
+  const clearAll = (some: GraphicType[] = GRAPHIC_TYPES) => {
+    const { propsByType: was, names: called } = now.current;
+    const without = <V,>(all: Record<string, V>) => Object.fromEntries(Object.entries(all).filter(([k]) => !some.includes(k as GraphicType)));
+    const cleared = { ...was, ...Object.fromEntries(some.map((t) => [t, { ...startingProps(t, activeBrand), fps: was[t].fps }])) };
+    alsoCleared.current.set(was, { beforeExample, origins });
+    alsoCleared.current.set(cleared, { beforeExample: without(beforeExample), origins: without(origins) });
+    setPropsByType(cleared);
+    setNames(without(called));
+    setBeforeExample(without(beforeExample));
+    setOrigins(without(origins));
+    setError("");
+    // The still behind the preview is from the last video too.
+    if (some === GRAPHIC_TYPES) setClearings((n) => n + 1);
   };
   // A new slide, chart or table loaded over another starts with default timings, not the last one's. Over one that's been
   // exported it's a new graphic too (22 Dec 2026): its exports don't
@@ -1008,6 +1034,13 @@ export const App: React.FC = () => {
           >
             Clear
           </button>
+          <button
+            disabled={!inUse}
+            title="Clears every graphic, ready for another video. Undo brings them back. Scripts' lists and exports stay."
+            onClick={() => (clearAll(), setTemplateNote("Every graphic is cleared. Undo brings them back."))}
+          >
+            Clear all
+          </button>
           {/* Always here, so the buttons don't move from one graphic to the next; greyed out where there's no example. */}
           <ExampleMenu examples={examples} showing={exampleShowing} onPick={showExample} onClear={putBack} />
           <button className={`exports-button${anyFailed && !running.length ? " failed" : ""}`} title={anyFailed ? "An export failed: open Export to see why" : "Export settings, and what's exporting and been exported"} onClick={() => setExportOpen(true)}>
@@ -1080,7 +1113,7 @@ export const App: React.FC = () => {
         )}
 
         <main>
-          <Preview type={type} props={props} frames={frames} onPatch={set} large={large} onLarge={() => setLarge(!large)} extrasOn={formTab === "extras" && !large} />
+          <Preview cleared={clearings} type={type} props={props} frames={frames} onPatch={set} large={large} onLarge={() => setLarge(!large)} extrasOn={formTab === "extras" && !large} />
           <QuickExport
             x={exportSettings}
             origin={origins[type]}
@@ -1137,6 +1170,10 @@ export const App: React.FC = () => {
           onTimed={timeCues}
           onSettle={settleCues}
           onRestart={restartCues}
+          onCleared={(id) => {
+            const its = GRAPHIC_TYPES.filter((t) => markOf(now.current.propsByType[t])?.set === id);
+            if (its.length) clearAll(its);
+          }}
           onUndoRestart={undoRestart}
           onScreen={mark && mark.set === sets.set?.id ? mark.cue : null}
           items={exports.items}

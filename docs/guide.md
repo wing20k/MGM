@@ -255,7 +255,8 @@ be clicked and typed, in the units it shows (85 for 85%), landing on the nearest
 
 **Your work is saved as you go.** When the app opens, the graphics you were working on
 come back, including after an update or a crash, and a dot shows which tabs have work
-in them. **Clear** clears the graphic you're on. **Undo** and **Redo** in the
+in them. **Clear** clears the graphic you're on, and **Clear all** clears every one, ready
+for another video (scripts' lists and exports stay). **Undo** and **Redo** in the
 heading (⌘Z and ⇧⌘Z) step back through changes to any graphic, and show the one that
 changed; in a text box, ⌘Z undoes your typing as usual. Undo lasts until the page
 reloads, and doesn't touch exported files.
@@ -282,7 +283,7 @@ colour, a Cut-out or smaller. Photos look as they always have. Older graphics' s
 pictures are measured when they're opened, so a black icon turns white then.
 
 **The page.** The heading has **Templates…**, **Save as template…** and **Recent
-decks…** on the left, and the **brand** (when there are two or more), **Undo**, **Redo**, **Clear**, **Show example**, **Exports**, **Settings** (⚙) and **Quit** on the
+decks…** on the left, and the **brand** (when there are two or more), **Undo**, **Redo**, **Clear**, **Clear all**, **Show example**, **Exports**, **Settings** (⚙) and **Quit** on the
 right, with messages between them. The graphics are in a row under it, grouped into
 Words, Data, Pictures and Brand. The form is on the left, the same on every graphic. At the top,
 always in view, the **Stage** card has the frame's settings: its heading names the colour and
@@ -984,7 +985,8 @@ exported with the rest.
 - Notes to the editor are listed for you to deal with.
 - **Not yet** beside a cue means its words aren't on the timeline.
 - Click a time to move Resolve's playhead there. Nothing in this window changes the timeline.
-- Scripts are saved on this Mac with their graphics. **Another script…** starts a new one, or goes back to one you've worked on. **Remove**
+- Scripts are saved on this Mac with their graphics. **Clear all** empties the window, ready for another video, and takes the script's graphics out of the main window's
+  forms. The script and its graphics are kept under **Ones you've worked on**: **Open** goes back to one. **Remove**
   takes one off that list; its exported files stay. Opening a graphic replaces what's in that graphic's form (**Undo** brings it back).
 - Speech recorded on a separate sound file isn't read yet: the words come from the video clips' own sound.
 - Without Resolve, the list and **Open** still work, without times.

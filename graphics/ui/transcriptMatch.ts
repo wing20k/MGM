@@ -43,8 +43,19 @@ const termOf = (label: string) => {
   return keys.length && keys.length <= 4 ? keys : null;
 };
 
-const endOf = (w: SaidWord) => w.end ?? w.at + 0.3;
+export const endOf = (w: SaidWord) => w.end ?? w.at + 0.3;
 const phraseOf = (words: SaidWord[], a: number, b: number) => words.slice(a, Math.min(b + 1, a + 8)).map((w) => w.text.trim()).join(" ");
+
+/** Where what's typed is said: the first and last word of each place, in order. The last word typed may be part of one. */
+export const findTyped = (typed: string, words: SaidWord[]): [number, number][] => {
+  const plain = (t: string) => wordsOf(t).map((k) => k.replace(/'/g, "")); // "kendricks" finds "Kendrick's"
+  const keys = plain(typed);
+  if (!keys.length) return [];
+  const spoken = words.flatMap((w, i) => plain(w.text).map((k) => ({ k, i })));
+  return spoken.flatMap((_, p): [number, number][] =>
+    keys.every((k, n) => (n === keys.length - 1 ? spoken[p + n]?.k.startsWith(k) : spoken[p + n]?.k === k)) ? [[spoken[p].i, spoken[p + keys.length - 1].i]] : [],
+  );
+};
 const ARTICLES = new Set(["a", "an", "the"]);
 
 /**

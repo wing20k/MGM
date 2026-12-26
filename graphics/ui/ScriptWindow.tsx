@@ -919,7 +919,10 @@ export const ScriptWindow: React.FC<{
                 ];
                 return (
                 <React.Fragment key={r.cue.id}>
-                <div aria-current={r.cue.id === hereId || undefined} title={r.cue.id === atPlayhead ? "At the playhead" : undefined} onClickCapture={() => setPicked(r.cue.id)} ref={r.cue.id === hereId ? hereRow : undefined} className={`script-cue${bare ? " bare" : ""}${r.cue.id === hereId ? " here" : ""}`}>
+                <div aria-current={r.cue.id === hereId || undefined} title={r.cue.id === atPlayhead ? "At the playhead" : undefined} onClickCapture={(e) => {
+                  // Drawing the row again part-way through a click on a tick box puts the tick back, so that one picks the row itself.
+                  if (!(e.target instanceof HTMLInputElement && e.target.type === "checkbox")) setPicked(r.cue.id);
+                }} ref={r.cue.id === hereId ? hereRow : undefined} className={`script-cue${bare ? " bare" : ""}${r.cue.id === hereId ? " here" : ""}`}>
                   <div className="tick">
                     {r.made && canGo(states[i].state) && (
                       <input
@@ -927,7 +930,10 @@ export const ScriptWindow: React.FC<{
                         aria-label="Goes with Export all ready"
                         title="Goes with Export all ready"
                         checked={!saved.leaveOut[r.cue.id]}
-                        onChange={(e) => change({ leaveOut: { ...saved.leaveOut, [r.cue.id]: !e.target.checked } })}
+                        onChange={(e) => {
+                          setPicked(r.cue.id);
+                          change({ leaveOut: { ...saved.leaveOut, [r.cue.id]: !e.target.checked } });
+                        }}
                       />
                     )}
                   </div>

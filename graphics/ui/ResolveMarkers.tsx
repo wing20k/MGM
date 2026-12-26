@@ -26,7 +26,7 @@ import { beatsOf, FromPlayhead } from "./Beats";
 import { Segmented, Slider } from "./controls";
 import { api, type Props, storage, useFeatures } from "./api";
 import { SaidTranscript } from "./SaidTranscript";
-import { cleanSaid, type MatchHow, matchSaid, readLines, sentenceStart, type SaidWord, SLIDE_MATCH, slideKeys } from "./transcriptMatch";
+import { cleanSaid, endOf, type MatchHow, matchSaid, readLines, sentenceStart, type SaidWord, SLIDE_MATCH, slideKeys } from "./transcriptMatch";
 import { type CanTranscribe, Transcribing } from "./Transcribe";
 import { decodeMarkers, FILE_FPS, guessFps, readMarkersFile } from "./markersFile";
 import { usePremiere } from "./premiere";
@@ -304,9 +304,9 @@ export const readFully = (type: GraphicType, props: Props, patch: Props, end: nu
  * own time; else the graphic's gap), and one before the first found comes that much before it. The graphic starts
  * `SAID_LEAD` before the earliest, wherever the playhead was: `shift` is how far after the playhead, already taken off
  * the times. `list` is the row's list, `row` its place among the plan's rows. `pins`: words chosen for a row by hand (by its
- * place in `times`). `end`: when the last line that's read out has been, or null. `read`: the lines that are, and when each has been.
+ * place in `times`). `startAt`: where the graphic starts, when that was chosen too; anything said before it is there as it starts. `end`: when the last line that's read out has been, or null. `read`: the lines that are, and when each has been.
  */
-export const saidTimes = (type: GraphicType, props: Props, target: Target, words: SaidWord[], pins: Record<number, [number, number]> = {}) => {
+export const saidTimes = (type: GraphicType, props: Props, target: Target, words: SaidWord[], pins: Record<number, [number, number]> = {}, startAt: number | null = null) => {
   const base = target.plan(target.groups.map(() => []), null);
   const listOf = (r: Row) => (target.groups.length < 2 ? 0 : Math.max(0, target.groups.findIndex((g) => g.label === r.group)));
   const rows = base.rows
@@ -331,10 +331,16 @@ export const saidTimes = (type: GraphicType, props: Props, target: Target, words
     prev = at;
     times.push({ at, phrase: m?.phrase ?? null, list: listOf(rows[i]) });
   }
-  const shift = times.length ? r2(Math.max(0, Math.min(...times.map((t) => t.at)) - SAID_LEAD)) : 0;
+  const shift = startAt !== null ? r2(startAt) : times.length ? r2(Math.max(0, Math.min(...times.map((t) => t.at)) - SAID_LEAD)) : 0;
   const first = found.find(Boolean);
-  const read = first ? readLines(linesOf(type, props), words.filter((w) => w.at >= first.at - 0.05).map((w) => ({ ...w, at: w.at - shift, end: (w.end ?? w.at + 0.3) - shift }))) : [];
-  const ends = [...found.flatMap((m) => (m?.end !== undefined ? [m.end - shift] : [])), ...read.map((l) => l.until)];
+  // Looked for from a second before the first thing found, wherever the graphic starts: a line is only read out if it's said near the one before.
+  const near = first ? first.at - SAID_LEAD : 0;
+  const read = first
+    ? readLines(linesOf(type, props), words.filter((w) => w.at >= first.at - 0.05).map((w) => ({ ...w, at: w.at - near, end: endOf(w) - near })))
+        .map((l) => ({ ...l, until: l.until + near - shift }))
+        .filter((l) => l.until > 0)
+    : [];
+  const ends = [...found.flatMap((m) => (m?.end !== undefined ? [m.end - shift] : [])), ...read.map((l) => l.until)].filter((t) => t > 0);
   // Text takes a moment to draw on, so it starts that much before its first word.
   const early = type === "framed" || type === "quote" ? SAID_EARLY : 0;
   return {
@@ -346,6 +352,26 @@ export const saidTimes = (type: GraphicType, props: Props, target: Target, words
     times: times.map((t) => ({ ...t, at: r2(Math.max(0, t.at - shift - early)) })),
   };
 };
+
+/**
+ * The plan from what's said: `lists` as markers, and `out`, where it's gone by when the word it goes after was chosen
+ * (26 Dec 2026). Without one, it stays until what's read out has been (`read`, and `hold` more). With nothing timed, only
+ * its length changes, so times set by hand stay.
+ */
+export const saidPlan = (type: GraphicType, props: Props, target: Target, lists: Marker[][], read: number | null, out: Marker | null, hold = SAID_HOLD): Plan => {
+  const slides = type === "fullSlide" || type === "carousel"; // as long as their slides or images
+  const planned = target.plan(lists, out);
+  if (!slides && !lists.some((l) => l.length)) return { rows: planned.rows, patch: out ? { durationInSeconds: out.at } : {} };
+  // Its extras or callouts have ends of their own, but the graphic still goes where it's told.
+  if (out) return slides ? planned : { ...planned, patch: { ...planned.patch, durationInSeconds: out.at } };
+  return target.noOut ? planned : { ...planned, patch: readFully(type, props, planned.patch, read, Math.max(0, ...planned.rows.map((r) => r.at)), hold) };
+};
+
+/** For what's said: a graphic of pictures or callouts has nothing to listen for, so each waits for its word to be chosen. */
+export const saidTarget = (type: GraphicType, target: Target | null): Target | null =>
+  target && NO_WORDS.has(type)
+    ? { ...target, ownGaps: true, plan: (marks, out) => { const p = target.plan(marks, out); return { ...p, rows: p.rows.map((r) => ({ ...r, said: r.said ?? "" })) }; } }
+    : target;
 
 export const markerTargets = (type: GraphicType, props: Props): Target | null => {
   const own = ownTargets(type, props);
@@ -993,8 +1019,8 @@ export const MarkersButton: React.FC<{ type: GraphicType; props: Props; set: (p:
           Timings from Resolve…
         </button>
       )}
-      {resolveEnabled && !NO_WORDS.has(type) && (
-        <button className="from-resolve" title="Times each thing to where its words are said, from Resolve's transcript: no markers needed" onClick={() => setOpen("said")}>
+      {resolveEnabled && (
+        <button className="from-resolve" title="Times each thing to where its words are said, and starts and ends the graphic on words you choose, from Resolve's transcript: no markers needed" onClick={() => setOpen("said")}>
           Time from what's said…
         </button>
       )}
@@ -1008,7 +1034,7 @@ export const MarkersButton: React.FC<{ type: GraphicType; props: Props; set: (p:
   );
 };
 
-// Graphics with nothing to listen for: what comes in is pictures or callouts.
+// Graphics with nothing to listen for: what comes in is pictures or callouts, each put on a word by hand.
 const NO_WORDS = new Set<GraphicType>(["carousel", "pictures", "callout"]);
 
 // Premiere's markers or a markers file, remembered on this Mac. (Resolve's markers and what's said have a button each.)
@@ -1027,12 +1053,12 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
   onClose,
 }) => {
   // Worked out once, from the graphic as it was when the dialog opened.
-  const [target] = useState(() => markerTargets(type, props));
+  const [plain] = useState(() => markerTargets(type, props));
   const [read, setRead] = useState<Read | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [colours, setColours] = useState<Record<string, string>>(() =>
-    Object.fromEntries((target?.groups ?? []).map((g) => [g.key, storage.get(colourKey(g.key)) ?? (g.key === "main" ? "all" : "none")])),
+    Object.fromEntries((plain?.groups ?? []).map((g) => [g.key, storage.get(colourKey(g.key)) ?? (g.key === "main" ? "all" : "none")])),
   );
   const [goes, setGoes] = useState(false);
   const [fromStart, setFromStart] = useState(false);
@@ -1052,6 +1078,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
   // What Premiere's panel said: the sequence and where its playhead was (seconds), for where the graphic goes.
   const [pRead, setPRead] = useState<{ sequence: string; playhead: number } | null>(null);
   const said = source === "said";
+  const target = useMemo(() => (said ? saidTarget(type, plain) : plain), [said, plain]);
   const fromFile = source === "file";
   // The file as read, the sequence's frame rate (a guess until changed) and which of its markers is the start.
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
@@ -1100,12 +1127,17 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
     setRead({ timeline: r.timeline, project: r.project, markers: [], playhead: 0 });
     setPins({});
     setLookFrom(null);
+    setStartsOn(null);
+    setEndsOn(null);
     setPicking(null);
   };
+  // The words the graphic starts on and goes after, when they're chosen (26 Dec 2026).
+  const [startsOn, setStartsOn] = useState<number | null>(null);
+  const [endsOn, setEndsOn] = useState<number | null>(null);
   // Words chosen by hand for a thing (first and last), and the word it starts looking from.
   const [pins, setPins] = useState<Record<number, [number, number]>>({});
   const [lookFrom, setLookFrom] = useState<number | null>(null);
-  const [picking, setPicking] = useState<number | "from" | null>(null);
+  const [picking, setPicking] = useState<number | "from" | "start" | "end" | null>(null);
   const [hold, setHold] = useState(() => Number(storage.get(SAID_HOLD_KEY) ?? SAID_HOLD));
 
   const load = async (from = source) => {
@@ -1152,7 +1184,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
   // past it, so it tries further back, and keeps the nearest that finds the most.
   const from = (look: number, own = pins) => {
     const start = Math.min(look, ...Object.values(own).map((p) => p[0]));
-    return { look: start, ...saidTimes(type, props, target!, words!.words.slice(start), Object.fromEntries(Object.entries(own).map(([k, [a, b]]) => [k, [a - start, b - start]]))) };
+    return { look: start, ...saidTimes(type, props, target!, words!.words.slice(start), Object.fromEntries(Object.entries(own).map(([k, [a, b]]) => [k, [a - start, b - start]])), startsOn === null ? null : words!.words[startsOn].at) };
   };
   const auto = useMemo(() => {
     if (!words?.words.length || !target) return 0;
@@ -1169,9 +1201,14 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
     colour: "Said",
     name: t.phrase ? `“${t.phrase}”` : "not found in what's said: follows on",
   }));
-  const saidFound = (fromSaid?.times ?? []).map((t) => !!t.phrase);
   const saidLists: Marker[][] = (target?.groups ?? []).map((_, g) => saidMarks.filter((_, i) => fromSaid!.times[i].list === g));
-  const saidShift = fromSaid?.shift ?? 0;
+  // With nothing found and no word chosen, it starts where it is on this timeline, or at the playhead.
+  const placed = !!read?.timeline && props.resolveAt?.timeline === read.timeline.id && Number.isFinite(props.resolveAt?.frame);
+  const saidShift = !fromSaid ? 0 : startsOn !== null || fromSaid.times.length ? fromSaid.shift : (placed ? props.resolveAt.frame : words!.playhead) / words!.fps;
+  // It starts to go once the word it goes after has been said.
+  const canEndOn = !(type === "carousel" && target?.noOut);
+  const saidStays = fromSaid && endsOn !== null && canEndOn ? r2(endOf(words!.words[endsOn]) - saidShift) : null;
+  const saidOut: Marker | null = saidStays === null ? null : { at: r2(saidStays + afterOut(props)), frame: 0, colour: "Said", name: "" };
 
   const shown = fromFile ? fileRead : read;
   const all = said ? saidMarks : shown?.markers ?? [];
@@ -1195,9 +1232,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
   const canGo = !target?.noOut && lists[0]?.length > 0;
   const out = !said && goes && canGo ? lists[0][lists[0].length - 1] : null;
   if (out) lists[0] = lists[0].slice(0, -1);
-  const planned = target && shown ? target.plan(lists, out) : null;
-  // What's read out stays on screen until it has been.
-  const plan = planned && fromSaid && !target!.noOut ? { ...planned, patch: readFully(type, props, planned.patch, fromSaid.end, Math.max(0, ...planned.rows.map((r) => r.at)), hold) } : planned;
+  const plan = !target || !shown ? null : fromSaid ? saidPlan(type, props, target, lists, fromSaid.end, saidOut, hold) : target.plan(lists, out);
   const used = markersUsed(plan, start, out);
   const unused = picked.filter((m) => !used.some((u) => u.frame === m.frame && u.colour === m.colour));
   // How many markers the main list takes, to explain spare ones.
@@ -1208,6 +1243,11 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
   // Ones that come in as (or after) the out animation starts, which ends on the last marker.
   const goesFrom = out ? out.at - afterOut(props) : 0;
   const tight = out ? mainRows.filter((r) => r.at > goesFrom - 0.01 && !late.includes(r.label.trim())).map((r) => r.label.trim()) : [];
+  // From what's said: things its last word leaves no time for, and ones said before its first.
+  const unseen = saidStays === null ? [] : (plan?.rows ?? []).filter((r) => !r.first && r.at > saidStays - 0.01).map((r) => r.label.trim());
+  const early = startsOn === null ? [] : (fromSaid?.rows ?? []).filter((_, i) => fromSaid!.found[i] && fromSaid!.found[i]!.at < saidShift - 0.01).map((r) => r.label.trim());
+  const backwards = saidStays !== null && saidStays < 0.1;
+  const usable = said ? !backwards && (used.length > 0 || startsOn !== null || saidOut !== null) : used.length > 0;
   const at = (m: Marker) => (start ? r2(m.at - start.at) : m.at);
   const before = lengthOf(props);
   const after = plan ? lengthOf({ ...props, ...plan.patch }) : before;
@@ -1217,7 +1257,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
     storage.set(colourKey(key), v);
   };
   const apply = () => {
-    if (!plan || !used.length) return;
+    if (!plan || !usable) return;
     if (said) storage.set(SAID_HOLD_KEY, String(hold));
     // Where it starts on that timeline (frames from its start), so On the timeline puts it there.
     const fps = words?.fps ?? props.fps ?? 30;
@@ -1229,7 +1269,9 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
         : pr && pRead
           ? { sequence: pRead.sequence, seconds: start?.seconds ?? pRead.playhead, timed: Date.now() }
           : undefined;
-    set({ ...markedProps(plan.patch), readOut: fromSaid?.read.length ? fromSaid.read : undefined, ...(resolveAt ? { resolveAt } : {}), ...(premiereAt ? { premiereAt } : {}) });
+    // Only its start or end chosen: the times things have stay as they are.
+    const times = said && !used.length ? plan.patch : { ...markedProps(plan.patch), readOut: fromSaid?.read.length ? fromSaid.read : undefined };
+    set({ ...times, ...(resolveAt ? { resolveAt } : {}), ...(premiereAt ? { premiereAt } : {}) });
     setDone({ used, length: Math.abs(after - before) > 0.01 ? after : null });
     // Resolve's playhead goes to where it starts, so it's plain where it'll go (and On the timeline puts it there).
     if (resolveAt && (said ? saidShift > 0 : !!start)) {
@@ -1264,17 +1306,33 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
   };
   // Words are chosen for the first thing that wasn't heard, until another is clicked.
   const missing = fromSaid?.rows.findIndex((r, i) => !fromSaid.found[i] && r.said !== "") ?? -1;
-  const chosenFor = picking ?? Math.max(0, missing);
+  const chosenFor = picking ?? (fromSaid?.rows.length ? Math.max(0, missing) : "start");
   const pickWords = ([a, b]: [number, number]) => {
     if (chosenFor === "from") {
       setLookFrom(a);
       setPins((p) => Object.fromEntries(Object.entries(p).filter(([, x]) => x[0] >= a)));
       setPicking(null);
+    } else if (chosenFor === "start" || chosenFor === "end") {
+      setPicking(chosenFor);
+      if (chosenFor === "start") setStartsOn(a);
+      else setEndsOn(b);
     } else {
       setPicking(chosenFor);
       setPins((p) => ({ ...p, [chosenFor]: [a, b] }));
     }
   };
+  const toHear = fromSaid?.rows.filter((r) => r.said !== "") ?? [];
+  const wordAt = (i: number) => `“${words!.words[i].text.trim()}”`;
+  /** The list's row for where the graphic starts or ends: click it, then its word. */
+  const edgeRow = (which: "start" | "end", word: number | null, chosen: string, auto: string, clear: () => void) => (
+    <tr className={`pick${chosenFor === which ? " on" : ""}`} onClick={() => setPicking(which)}>
+      <td><button className="link">{which === "start" ? "Starts" : "Ends"}</button></td>
+      <td className={word === null ? "muted" : ""}>
+        {word === null ? auto : chosen}
+        {word !== null && <> <button className="link" title="Let the app choose again" onClick={(e) => (e.stopPropagation(), clear())}>Undo</button></>}
+      </td>
+    </tr>
+  );
   const nameOf = (r: { label: string; said?: string }) => (r.said ? `“${short(r.said.trim().replace(/^[“"]|[”"]$/g, ""), 60)}”` : r.label);
 
   let lastGroup: string | undefined;
@@ -1399,8 +1457,10 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
             ) : said ? (
               <>
                 <p className="hint">
-                  Each of the things below is timed to where its words are said, starting near Resolve's playhead. If one is wrong or wasn't
-                  heard, click it, then click its first word in the transcript, or drag across all its words. The graphic starts a second before the first.
+                  {NO_WORDS.has(type)
+                    ? "There are no words here to listen for. Click a thing below,"
+                    : "Each of the things below is timed to where its words are said, starting near Resolve's playhead. If one is wrong or wasn't heard, click it,"}{" "}
+                   then click its first word in the transcript, or drag across all its words. <b>Starts</b> and <b>Ends</b> can be put on a word the same way.
                   {type === "fullSlide" && props.slideWords?.some(Boolean)
                     ? " Each slide is matched on its own words from the deck; one without words (a picture) keeps its own time."
                     : ""}
@@ -1427,17 +1487,17 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
                   {fromFile
                     ? `${all.length} marker${all.length === 1 ? "" : "s"} after the start.`
                     : said
-                    ? `${shown.project?.name} › ${shown.timeline?.name}: ${words?.clips ?? 0} transcribed clip${words?.clips === 1 ? "" : "s"}. ${saidFound.filter(Boolean).length} of ${fromSaid?.rows.filter((r) => r.said !== "").length ?? 0} found.${saidFound.some(Boolean) ? ` The graphic goes on the timeline at ${clock(saidShift)}.` : ""}`
+                    ? `${shown.project?.name} › ${shown.timeline?.name}: ${words?.clips ?? 0} transcribed clip${words?.clips === 1 ? "" : "s"}.${toHear.length ? ` ${toHear.filter((r) => fromSaid!.found[fromSaid!.rows.indexOf(r)]).length} of ${toHear.length} found.` : ""}`
                     : `${shown.project?.name} › ${shown.timeline?.name}: ${all.length} marker${all.length === 1 ? "" : "s"} after the playhead.`}
                 </p>
                 {said && <Transcribing said={words} any={!!words?.words.length} read={readSaid} show={showSaid} />}
                 {said && words && !words.words.length && !words.untranscribed?.length && (
                   <p className="hint warn">Nothing is said on this timeline in a transcribed clip.</p>
                 )}
-                {fromSaid && words && words.words.length > 0 && fromSaid.rows.length > 0 && (
+                {fromSaid && words && words.words.length > 0 && (
                   <>
                     <p className="hint">
-                      {chosenFor === "from" ? "Click the word to look from:" : <>Choose the words for <b>{nameOf(fromSaid.rows[chosenFor] ?? fromSaid.rows[0])}</b>:</>}
+                      {chosenFor === "from" ? "Click the word to look from, or type it:" : chosenFor === "start" ? <>Choose the word the graphic <b>starts</b> on:</> : chosenFor === "end" ? <>Choose the last word it stays up for. It starts to go once that's been said:</> : <>Choose the words for <b>{nameOf(fromSaid.rows[chosenFor] ?? fromSaid.rows[0])}</b>:</>}
                     </p>
                     <SaidTranscript
                       words={words.words}
@@ -1445,7 +1505,10 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
                       playhead={words.playhead / words.fps}
                       found={fromSaid.found.map((m) => (m ? { at: m.at, end: m.end ?? m.at } : null))}
                       active={typeof chosenFor === "number" ? chosenFor : null}
-                      single={chosenFor === "from"}
+                      single={typeof chosenFor !== "number"}
+                      starts={startsOn}
+                      ends={saidStays === null ? null : endsOn}
+                      typing={chosenFor === "from"}
                       onPick={pickWords}
                     />
                     <div className="said-look">
@@ -1493,9 +1556,16 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
                   </span>
                 </label>
                 )}
-                {plan.rows.length > 0 && (said ? !!words?.words.length : all.length > 0) && (
+                {(said ? !!words?.words.length : plan.rows.length > 0 && all.length > 0) && (
                   <table className="marker-list">
                     <tbody>
+                      {fromSaid && edgeRow(
+                        "start",
+                        startsOn,
+                        startsOn === null ? "" : `${clock(saidShift)} (chosen) · ${wordAt(startsOn)}`,
+                        `${clock(saidShift)} · ${fromSaid.times.length ? "a second before the first thing" : placed ? "where it is on the timeline now" : "at Resolve's playhead"}`,
+                        () => setStartsOn(null),
+                      )}
                       {plan.rows.map((row, i) => {
                         const head = groups.length > 1 && row.group !== lastGroup ? row.group : undefined;
                         lastGroup = row.group;
@@ -1514,7 +1584,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
                                 {heard
                                   ? `${clock(heard.at)}${pins[k] ? " (chosen)" : ""} · “${heard.phrase}”`
                                   : k >= 0 && fromSaid!.rows[k].said === ""
-                                  ? `comes in after it: ${secs(row.at)}`
+                                  ? NO_WORDS.has(type) ? `no word chosen: ${secs(row.at)}` : `comes in after it: ${secs(row.at)}`
                                   : row.follows
                                   ? `follows on: ${secs(row.at)}`
                                   : row.first
@@ -1529,6 +1599,13 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
                           </React.Fragment>
                         );
                       })}
+                      {fromSaid && canEndOn && edgeRow(
+                        "end",
+                        saidStays === null ? null : endsOn,
+                        endsOn === null ? "" : `${clock(endOf(words!.words[endsOn]))} (chosen) · once ${wordAt(endsOn)} has been said`,
+                        `${clock(saidShift + after)} · ${fromSaid.end !== null && plan.patch.durationInSeconds ? "once it's been read" : "its usual length"}`,
+                        () => setEndsOn(null),
+                      )}
                       {out && (
                         <tr>
                           <td>Ends</td>
@@ -1538,11 +1615,16 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
                     </tbody>
                   </table>
                 )}
-                {plan.rows.length === 0 && <p className="hint">There's nothing in this graphic for markers to time yet.</p>}
+                {backwards && <p className="hint warn">It ends before it starts. Choose a later word for its end, or an earlier one for its start.</p>}
+                {!backwards && unseen.length > 0 && (
+                  <p className="hint warn">It goes before {unseen.join(", ")} can be seen. Choose a later word for its end.</p>
+                )}
+                {early.length > 0 && <p className="hint">Said before it starts, so there from the start: {early.join(", ")}.</p>}
+                {!said && plan.rows.length === 0 && <p className="hint">There's nothing in this graphic for markers to time yet.</p>}
                 {!said && plan.rows.length > 0 && all.length === 0 && (
                   <p className="hint">{fromFile ? "No markers after the start." : "No markers after the playhead. Is the playhead before them?"}</p>
                 )}
-                {said && words && words.words.length > 0 && all.length === 0 && plan.rows.length > 0 && !(words.mac?.state === "ready" && words.untranscribed?.some((c) => c.heard)) && (
+                {said && words && words.words.length > 0 && all.length === 0 && toHear.length > 0 && !(words.mac?.state === "ready" && words.untranscribed?.some((c) => c.heard)) && (
                   <p className="hint warn">None of these were found. Choose their words in the transcript, or look from another word.</p>
                 )}
                 {!said && unused.length > 0 && plan.rows.length > 0 && (
@@ -1569,10 +1651,10 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
                     {secs(Math.max(0, goesFrom))}. Move the last marker later in {ed}, or it will go before it's been seen.
                   </p>
                 )}
-                {fromSaid && fromSaid.end !== null && !target.noOut && type !== "fullSlide" && type !== "carousel" && (
+                {fromSaid && fromSaid.end !== null && !saidOut && !target.noOut && type !== "fullSlide" && type !== "carousel" && (
                   <Slider label="Stays after it's been read" value={hold} min={0} max={5} step={0.1} fmt={(v) => `${v.toFixed(1)}s`} onChange={setHold} />
                 )}
-                {Math.abs(after - before) > 0.01 && (
+                {!backwards && Math.abs(after - before) > 0.01 && (
                   <p className="hint">
                     The graphic will be {after.toFixed(1)} s long (now {before.toFixed(1)} s).
                   </p>
@@ -1580,7 +1662,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
               </>
             )}
             <div className="deck-actions">
-              <button className="primary" disabled={!used.length || busy} onClick={apply}>
+              <button className="primary" disabled={!usable || busy} onClick={apply}>
                 {said ? "Use these times" : `Use ${used.length || ""} marker${used.length === 1 ? "" : "s"}`}
               </button>
               {fromFile ? (

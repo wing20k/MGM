@@ -889,6 +889,14 @@ them under the preview. It reads every transcribed clip on the timeline (not the
 - It looks from the start of the sentence at the playhead (the orange line). If some of it isn't said after that, it tries up to a minute
   further back. To choose where it looks from, click **Look from another word…**, then the word. **Earlier** and **Later** show more of the
   transcript, and **Find them again** undoes your choices.
+- **To find a word anywhere on the timeline,** type it (or a few in a row) in the box above the transcript. Return goes to the next place
+  it's said. **Choose it** uses that one for whatever you're choosing: a thing in the list, the start, the end, or where to look from.
+- **To set where the graphic starts or ends,** click **Starts** or **Ends** in the list, then the word. It starts on the first word you
+  choose. It stays up for the last one, and starts to go once that's been said. Each thing in it still comes in where its words are said.
+  **Undo** beside either lets the app choose again. If you choose only a start or an end, and nothing in the list is found, the times
+  its things have stay as they are.
+- **Pictures, a carousel and callouts** have no words to listen for: click each one, then the word it comes in on. A carousel that goes back round to
+  its first image can't be given an end.
 - **What's read out stays on screen until it has been.** **Stays after it's been read** sets how much longer. Text and quotes also get
   shorter to match; other graphics only get longer.
 
@@ -903,7 +911,7 @@ revealed works too. The reveals, top to bottom, are taken to be the slide's para
 numbers don't match, the reveals keep their own times. The last slide stays on until three seconds after its last
 reveal (or for the usual slide time, if that's longer).
 
-Wherever the playhead is, a graphic timed from what's said starts **a second before the first thing found**, and
+Wherever the playhead is, a graphic timed from what's said starts **a second before the first thing found** (unless you choose its word), and
 **On the timeline** puts it there: the playhead only needs to be near the words. **Use these times** moves Resolve's
 playhead to where it starts, so you can see where it'll go. With **Replace earlier versions** on, a new version timed
 to a new start moves there: the earlier clip comes off that timeline (its file stays) and the new one goes on at the

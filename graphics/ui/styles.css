@@ -1278,6 +1278,12 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wh
 .said-words button.found { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 .said-words button.playhead { border-left: 2px solid #e0a04a; border-radius: 0 6px 6px 0; }
 .said-words button.more { flex: 1 0 100%; text-align: left; color: var(--accent); }
+.said-words button.hit { outline: 2px solid #e0a04a; opacity: 1; }
+.said-words .edge { align-self: center; padding: 1px 6px; border-radius: 4px; background: #e0a04a; color: #1b1b1b; font-size: 11px; font-weight: 600; }
+.said-find { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.said-find input { width: 260px; margin: 0; }
+.said-find button { width: auto; margin: 0; }
+.said-find .hint { margin: 0; }
 .said-look { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
 .said-look .hint { flex: 1; margin: 0; }
 .said-look button { width: auto; margin: 0; }

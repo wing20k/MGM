@@ -25,6 +25,7 @@ import { type MenuAction, PopMenu } from "./PopMenu";
 import { type Cue, readScript, type ScriptLine, scriptLines, type ScriptVideo } from "./script";
 import { buildsOf, rejoined, BARE, bareSlides, type BarePlace, placesOf, putAt, putNow, videosOf } from "./slideSet";
 import { alignWords, coverage, placeCue, quietFrom, saidBy, type Side, spokenOf } from "./scriptAlign";
+import { nameFor, ReviewSheet } from "./ReviewSheet";
 import { type CanTranscribe, Transcribing } from "./Transcribe";
 import { cleanSaid, type SaidWord } from "./transcriptMatch";
 
@@ -661,6 +662,22 @@ export const ScriptWindow: React.FC<{
       await findMarkers();
     });
   const strays = goes.filter((r) => moves[r.cue.id]).length;
+  // The review sheet: every one that's been opened, exported or not, unless it's left out.
+  const wants = rows.map((r, i) => ({ r, state: states[i].state })).filter(({ r }) => r.key && r.key !== NOTHING && !r.key.startsWith("footage:") && !saved?.leaveOut[r.cue.id]);
+  const onSheet = wants.filter(({ r, state }) => r.made && r.made.key === r.key && state !== "empty" && state !== "waiting").map(({ r }) => r);
+  const notYet = wants.length - onSheet.length;
+  const forSheet = () =>
+    onSheet.map((r) => {
+      const { type, props, name } = r.made!;
+      const at = said?.timeline && props.resolveAt?.timeline === said.timeline.id ? props.resolveAt.frame / said.fps : null;
+      const long = said ? durationInFrames({ ...props, fps: said.fps } as never) / said.fps : 0;
+      return { type, props, name: nameFor(type, name), times: at === null ? [] : [{ from: at, to: at + long }] };
+    });
+  const untimed = onSheet.filter((r) => !said?.timeline || r.made!.props.resolveAt?.timeline !== said.timeline.id).length;
+  const sheetLeft = [
+    notYet ? `${notYet} ${notYet === 1 ? "graphic isn't" : "graphics aren't"} in it: not opened yet, empty, or waiting for code.` : "",
+    untimed ? `${untimed === onSheet.length ? "It has no times" : `${untimed} ${untimed === 1 ? "has" : "have"} no time`}, as ${untimed === 1 ? "it isn't" : "they aren't"} placed on ${resolveEnabled ? "the timeline open in Resolve" : "a timeline"}.` : "",
+  ].filter(Boolean).join(" ");
   const sendAll = () => {
     setNote("");
     void work("Sending them to the export queue…", async () => setNote(await onExportAll(goes.map((r) => r.cue.id), setBusy)));
@@ -989,6 +1006,7 @@ export const ScriptWindow: React.FC<{
                 {goes.length ? `Export all ready (${goes.length})` : "Export all ready"}
               </button>
               <button title="Where they go and how: opens the Export settings" onClick={onExportSettings}>Export settings…</button>
+              <ReviewSheet key={video.id} title={videos.length > 1 ? video.name : saved.name.replace(/\.(docx|txt|md)$/i, "").replace(/_/g, " ")} list={forSheet} left={sheetLeft} folder={x.folder} setFolder={x.setFolder} disabled={!!busy || !onSheet.length} />
               <span className="hint">
                 {exporting > 0 && `${exporting} exporting… `}
                 {note ||

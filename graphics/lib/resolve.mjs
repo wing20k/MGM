@@ -903,7 +903,7 @@ const shape = (state, r = {}) => ({
 
 // The timeline check (24 Nov 2026): the app's clips on the open timeline (files named as it names them: MGM_LABELS),
 // one CLIP line each (track, start and end as frames from the timeline's start, file, its frame rate and size, whether
-// it's switched on, whether a footage slide is under it, the track's name), and the timeline's own frame rate and size.
+// it's switched on, whether a footage slide is under it, the track's name, whether it has the app's markers, how much of its start is trimmed), and the timeline's own frame rate and size.
 // Reads only.
 const TIMELINE = `${CONNECT}${FRAMES}${MOMENTS_LUA}
 local tl = project:GetCurrentTimeline()
@@ -926,10 +926,12 @@ if now and start then out("PLAYHEAD", tostring(now - start)) end
 local first = tl:GetStartFrame()
 local tracks = tl:GetTrackCount("video")
 for i = 1, tracks do
+  local okt, on = pcall(function() return tl:GetIsTrackEnabled("video", i) end)
+  local shown = not okt or on ~= false
   for _, it in ipairs(tl:GetItemListInTrack("video", i) or {}) do
     local mpi = it:GetMediaPoolItem()
     local name = mpi and (mpi:GetClipProperty("File Name") or "") or ""
-    local label = name:match("^(%a+)_.+_v%d+%.mov$")
+    local label = name:match("^(%a+)_.+_v%d+%.mov$") or name:match("^(%a+)_.+_v%d+%.mp4$")
     if label and labels[label] and not isSlideCopy(it) then
       local slid = "0"
       for j = 1, i - 1 do
@@ -938,15 +940,15 @@ for i = 1, tracks do
         end
       end
       out("CLIP", tostring(i), tostring(it:GetStart() - first), tostring(it:GetEnd() - first), mpi:GetClipProperty("File Path") or "",
-        tostring(mpi:GetClipProperty("FPS") or ""), tostring(mpi:GetClipProperty("Resolution") or ""), it:GetClipEnabled() and "1" or "0", slid,
-        tl:GetTrackName("video", i) or "", hasMoments(it) and "1" or "0")
+        tostring(mpi:GetClipProperty("FPS") or ""), tostring(mpi:GetClipProperty("Resolution") or ""), (shown and it:GetClipEnabled()) and "1" or "0", slid,
+        tl:GetTrackName("video", i) or "", hasMoments(it) and "1" or "0", tostring(it:GetLeftOffset() or 0))
     end
   end
 end
 `;
 
 /** The app's clips on the open timeline, for the timeline check: → { ok, reason, timeline, clips: [{ track, trackName,
- * start, end, file, fps, width, height, enabled, slid }] }, with the timeline's size. */
+ * start, end, file, fps, width, height, enabled, slid, offset }] }, with the timeline's size. `offset`: how much of its start is trimmed, in the timeline's frames. */
 export const resolveTimeline = async (labels) => {
   if (!fs.existsSync(FUSCRIPT)) return shape("not-installed");
   if (!(await running())) return shape("not-running");
@@ -958,9 +960,9 @@ export const resolveTimeline = async (labels) => {
     return {
       ...out,
       timeline: { ...out.timeline, width: w || null, height: h || null },
-      clips: (r.CLIP ?? []).map(([track, start, end, file, fps, res, enabled, slid, trackName, marked]) => {
+      clips: (r.CLIP ?? []).map(([track, start, end, file, fps, res, enabled, slid, trackName, marked, offset]) => {
         const [cw, ch] = String(res).split("x").map(Number);
-        return { track: Number(track), trackName, start: Number(start), end: Number(end), file, fps: Number(fps) || null, width: cw || null, height: ch || null, enabled: enabled === "1", slid: slid === "1", marked: marked === "1" };
+        return { track: Number(track), trackName, start: Number(start), end: Number(end), file, fps: Number(fps) || null, width: cw || null, height: ch || null, enabled: enabled === "1", slid: slid === "1", marked: marked === "1", offset: Number(offset) || 0 };
       }),
     };
   } catch (e) {

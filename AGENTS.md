@@ -19,6 +19,8 @@ Runs locally on each editor's Mac (Express server + React preview + Headless Chr
 - **Podcast videos** (`lib/podcast.mjs`) are never drawn frame by frame: Chrome draws each part once, then one ffmpeg run assembles them. Shorts and the quote reel are drawn whole. The parts in `podcast.tsx` are kept out of `GRAPHICS`, and `render-entry.tsx` looks them up too.
 - **Clip cards** are the one graphic with sound. `clipPlan` says when the clip plays, and the preview, meter and export all read it. Levels are kept in the props, a letter a frame at 30 fps.
 
+- **Review sheet** (`lib/reviewSheet.mjs`, `ui/ReviewSheet.tsx`): `stillsOf` picks its moments from what's on screen, so new types need nothing. A render backend needs `toPdf` as well as `openWorker`: Chrome's is in `renderer.mjs`, the Mac app's in `desktop/renderWorker.mjs`.
+- **On-screen text** (`ui/screenText.ts`, `ui/OnScreenText.tsx`): anything that can't be read must become a gap, never be dropped. A chart's figures are only put with their labels when every one matches the data.
 - **What's on screen** (`src/mgm/onScreen.ts`): words and times are read from the drawn page (`readingOf` in `ui/tooQuickCheck.ts`), so new types need nothing, except `data-words` on a chart's figures or a source and `data-says` on a number that counts. What needn't be read is left out by `tooQuick.ts`, not the reader.
 
 ### Resolve, Premiere and transcribing

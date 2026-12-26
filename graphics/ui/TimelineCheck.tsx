@@ -7,6 +7,9 @@ import { GRAPHICS, type GraphicType } from "../src/mgm/registry";
 import { timecodeAfter } from "../src/mgm/timecode.mjs";
 import { api } from "./api";
 import type { Item } from "./Exports";
+import { OnScreenTextButton } from "./OnScreenText";
+import type { Shown } from "./screenText";
+import { type ForSheet, nameFor, ReviewSheet } from "./ReviewSheet";
 
 type Flag = { kind: string; text: string; info?: boolean; file?: string };
 // `type` and `name`: the graphic's, or from the file name when it wasn't made on this Mac.
@@ -21,6 +24,7 @@ type Row = {
   type: GraphicType | null;
   name: string;
   flags: Flag[];
+  offset?: number; // how much of the clip's start is trimmed, in the timeline's frames
   marked?: boolean; // the app's markers (the graphic's moments) are on the clip
 };
 type Check = {
@@ -32,7 +36,7 @@ type Check = {
 const fileName = (f: string) => f.split("/").pop() ?? f;
 const trackOf = (r: Row) => (!r.trackName || r.trackName === `Video ${r.track}` ? `V${r.track}` : `V${r.track} (${r.trackName})`);
 
-export const TimelineCheck: React.FC<{ onEdit: (it: Item) => void; onClose: () => void }> = ({ onEdit, onClose }) => {
+export const TimelineCheck: React.FC<{ onEdit: (it: Item) => void; onClose: () => void; folder: string; setFolder: (f: string) => void }> = ({ onEdit, onClose, folder, setFolder }) => {
   const [check, setCheck] = useState<Check | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -117,6 +121,46 @@ export const TimelineCheck: React.FC<{ onEdit: (it: Item) => void; onClose: () =
     }
   };
 
+  const isOn = (r: Row) => !r.flags.some((f) => f.kind === "off");
+  /* The review sheet: each graphic once, with every time it's on screen. One switched off isn't in the video. */
+  const onSheet = (r: Row) => !!r.entry && !!GRAPHICS[r.entry.type as GraphicType] && isOn(r);
+  const forSheet = async (): Promise<ForSheet[]> => {
+    const { fps } = check!.timeline;
+    const by = new Map<string, ForSheet>();
+    for (const r of check!.rows.filter(onSheet)) {
+      const time = { from: r.start / fps, to: r.end / fps };
+      const had = by.get(r.file);
+      if (had) {
+        // Cut in two with nothing between, it's on screen for all of it.
+        const last = had.times.at(-1)!;
+        if (Math.abs(last.to - time.from) < 1.5 / fps) last.to = time.to;
+        else had.times.push(time);
+        continue;
+      }
+      // One from another Mac: its pictures are fetched first.
+      const entry = r.entry!.shared ? (await api<{ entry: Item }>("/api/shared/open", { id: r.entry!.id })).entry : r.entry!;
+      by.set(r.file, { type: entry.type, props: entry.props, name: nameFor(entry.type, entry.name), times: [time] });
+    }
+    return [...by.values()];
+  };
+  /* The on-screen text: every clip that's switched on, each time it's used, as long as it's there. */
+  const forText = async (): Promise<Shown[]> => {
+    const { fps } = check!.timeline;
+    const out: Shown[] = [];
+    for (const r of check!.rows.filter(isOn)) {
+      const time = { file: r.file, from: r.start / fps, to: r.end / fps, skip: (r.offset ?? 0) / fps };
+      // One from another Mac that can't be fetched is asked about, like one the app doesn't know.
+      const entry = !onSheet(r) ? null : r.entry!.shared ? await api<{ entry: Item }>("/api/shared/open", { id: r.entry!.id }).then((x) => x.entry, () => null) : r.entry;
+      out.push({ ...time, name: entry ? nameFor(entry.type, entry.name) : fileName(r.file), ...(entry ? { type: entry.type, props: entry.props } : {}) });
+    }
+    return out;
+  };
+  const jumpTo = async (seconds: number) => {
+    await api("/api/resolve/playhead", { timeline: check!.timeline.id, frame: Math.round(seconds * check!.timeline.fps) });
+  };
+  const unknown = check?.rows.filter((r) => !onSheet(r) && isOn(r)) ?? [];
+  const left = unknown.length ? `Not in it, as they're podcast videos or the app doesn't have what they were made from: ${[...new Set(unknown.map((r) => fileName(r.file)))].join(", ")}.` : "";
+
   const toLook = check?.rows.filter((r) => r.flags.some((f) => !f.info)).length ?? 0;
   return (
     <div className="modal" onClick={onClose}>
@@ -193,6 +237,8 @@ export const TimelineCheck: React.FC<{ onEdit: (it: Item) => void; onClose: () =
           <button onClick={() => void read()} disabled={busy}>
             {busy ? "Reading…" : "Read again"}
           </button>
+          {check && <ReviewSheet title={check.timeline.name} list={forSheet} left={left} folder={folder} setFolder={setFolder} disabled={busy || !check.rows.some(onSheet)} />}
+          {check && <OnScreenTextButton title={check.timeline.name} fps={check.timeline.fps} list={forText} jump={jumpTo} folder={folder} disabled={busy || !check.rows.some(isOn)} />}
           <button className="primary" onClick={onClose}>
             Done
           </button>

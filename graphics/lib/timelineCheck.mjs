@@ -77,7 +77,7 @@ export const checkClips = async (timeline, clips, look) => {
       flags.push({ kind: "size", text: `${sizeName(c.width, c.height)} on a ${sizeName(timeline.width, timeline.height)} timeline.` });
     const panel = entry ? !!panelOf(entry.type, entry.props) : type === "sidePanel";
     if (panel && !c.slid) flags.push({ kind: "slide", text: "A side panel with no footage sliding under it." });
-    if (!c.enabled) flags.push({ kind: "off", text: "Switched off on the timeline." });
+    if (!c.enabled) flags.push({ kind: "off", text: "Switched off on the timeline, or its track is." });
     if (!entry) flags.push({ kind: "unknown", text: "Not made on this Mac or shared (made before sharing began), so Edit can't open it here.", info: true });
     else if (entry.by && look.me && entry.by !== look.me) flags.push({ kind: "by", text: `${entry.by}'s graphic: Edit opens it here, and exporting it makes a new version of it.`, info: true });
     rows.push({ ...c, entry: entry ?? null, type, name: entry?.name ?? named.name, flags });

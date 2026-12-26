@@ -200,8 +200,32 @@ export const launchChrome = async () => {
     await fsp.rm(userDataDir, { recursive: true, force: true }).catch(() => {});
   };
 
-  return { cdp, openWorker: (renderUrl, opts) => openWorker(cdp, renderUrl, opts), close };
+  return { cdp, openWorker: (renderUrl, opts) => openWorker(cdp, renderUrl, opts), toPdf: (url) => toPdf(cdp, url), close };
 };
+
+/** A page printed as a PDF, at the paper size its own CSS gives, once it says it's ready (window.__MGM_READY__). */
+const toPdf = async (cdp, url) => {
+  const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+  try {
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+    await cdp.send("Page.enable", {}, sessionId);
+    await cdp.send("Page.navigate", { url }, sessionId);
+    const start = Date.now();
+    for (;;) {
+      const r = await cdp.send("Runtime.evaluate", { expression: "Boolean(window.__MGM_READY__)", returnByValue: true }, sessionId);
+      if (r?.result?.value === true) break;
+      if (Date.now() - start > 60000) throw new Error("The page to print didn't finish loading.");
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const { data } = await cdp.send("Page.printToPDF", { preferCSSPageSize: true, printBackground: true }, sessionId);
+    return Buffer.from(data, "base64");
+  } finally {
+    await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+  }
+};
+
+/** One browser for several stills and a PDF: the app's own, or Chrome. Close it after. */
+export const openBrowser = async () => (customBackend ? customBackend() : launchChrome());
 
 /** Opens one worker tab navigated to `/render.html`, sized to `width` × `height` (1920 × 1080, or 1080 × 1920 for a
  * podcast short) at `scale` (1 = 1080p, 2 = 4K). */

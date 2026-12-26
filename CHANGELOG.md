@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- **On-screen text…**, in the **Timeline check**, makes a text file of what the graphics say and when, to go beside the finished video for students who can't see them. It asks about each picture, Custom graphic or anything else it can't read, offering the slide's words or the deck's alt text where there are some. Anything left empty is marked in the file
+- **Review sheet…**, in **Script…** and in the **Timeline check**, makes a PDF to send to whoever checks the names, spellings and facts: each graphic's picture, its time in the video, its words as text, and room for corrections. Slides, carousels and quotes in turn get a picture each. It goes in your export folder, and never replaces an earlier one
 - **Too quick to read:** a line under the preview says when words aren't up long enough, such as a last bullet that comes in just before the graphic goes, and about how much longer they need. In **Script…**, the graphic's row says so too. It only warns, and leaves out words that are being read aloud
 - **PDF slides in Script…**, with a script or without. Pages are placed by what's said, as a PowerPoint's slides are. One with a picture and bullets starts as **Full screen: picture and bullets**: the picture cropped from the page, the bullets coming in as they're said. One with only words can be a side panel or full screen. Pages that build up one slide become one graphic
 - **Crop** for the pictures beside a slide remade from its words

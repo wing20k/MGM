@@ -74,15 +74,25 @@ export const gather = (looks: Look[], seconds: number, step: number): Reading =>
   type Block = { bits: Map<number, Bit>; parent: number; role?: WordRole };
   const blocks = new Map<string, Block>();
   const turn = new Map<number, number>(); // how many times a box's words have been swapped for others
-  const pictures = new Map<string, { src: string; at: number; until: number }>();
+  const pictures: Reading["pictures"] = [];
   const ends = (last: number) => Math.min(seconds, last + step);
   for (const look of looks) {
     for (const src of look.pictures) {
-      const had = pictures.get(src);
+      // One that goes and comes back is there twice.
+      const had = pictures.find((p) => p.src === src && p.until > look.at - step * 0.5);
       if (had) had.until = ends(look.at);
-      else pictures.set(src, { src, at: look.at, until: ends(look.at) });
+      else pictures.push({ src, at: look.at, until: ends(look.at) });
     }
-    together(look.drawn).forEach((d, i) => {
+    const drawn = together(look.drawn);
+    // A few words at a time: none of a box's words are left, and others are there instead.
+    const now = new Map<number, Drawn[]>();
+    for (const d of drawn) if (d.shown >= SEEN) now.set(d.block, [...(now.get(d.block) ?? []), d]);
+    for (const [id, list] of now) {
+      const had = blocks.get(`${id}/${turn.get(id) ?? 0}`)?.bits;
+      const same = (d: Drawn, b: Bit) => tidy(b.text) === tidy(d.text) && Math.abs(b.box.x - d.x) < d.size && Math.abs(b.box.y - d.y) < d.size;
+      if (had && !list.some((d) => had.has(d.id) || [...had.values()].some((b) => same(d, b)))) turn.set(id, (turn.get(id) ?? 0) + 1);
+    }
+    drawn.forEach((d, i) => {
       if (d.shown < SEEN) return;
       const was = blocks.get(`${d.block}/${turn.get(d.block) ?? 0}`)?.bits.get(d.id)?.text;
       if (was !== undefined && swapped(was, d.text)) turn.set(d.block, (turn.get(d.block) ?? 0) + 1);
@@ -132,7 +142,7 @@ export const gather = (looks: Look[], seconds: number, step: number): Reading =>
     line.until = Math.max(line.until, t.until);
     line.box = around([line.box, t.box]);
   }
-  return { seconds, words: words.map(({ box: _b, parent: _p, ...w }) => w), pictures: [...pictures.values()] };
+  return { seconds, words: words.map(({ box: _b, parent: _p, ...w }) => w), pictures };
 };
 
 /** Looks at the page as it's drawn now. One for each graphic, as it keeps each bit of text's number. */

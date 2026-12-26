@@ -1137,6 +1137,8 @@ export const App: React.FC = () => {
               onShowAll={exports.showAll}
               refresh={exports.refresh}
               resolve={resolve}
+              folder={exportSettings.folder}
+              setFolder={exportSettings.setFolder}
               onOpen={(it) => {
                 setExportOpen(false);
                 loadEntry(it);

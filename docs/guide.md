@@ -705,6 +705,21 @@ graphics** empties its own shared folder (the real Team Folder is never touched)
 
 ### Checking the timeline
 
+**Review sheet…**, in the Timeline check and in **Script…**, makes a PDF to send to whoever checks the names, spellings and facts.
+Each graphic has a picture with everything in, its time in the video, its words as text, and a box for corrections. Slides, a carousel's
+images and quotes that take turns get a picture each. It's saved in your export folder as `Review_…_v01.pdf`, and the next one is `_v02`.
+- From the timeline it has every graphic on it that the app knows, however it was made. One used twice is there once, with both times. Clips that are switched off aren't in it.
+- From **Script…** it has the graphics you've opened, exported or not. The app says how many aren't in it. Without Resolve there are no times.
+- Graphics that go over footage are shown on grey. A Custom graphic's words are only in its pictures.
+
+**On-screen text…**, in the Timeline check, makes a text file of what the graphics say and when, to go beside the finished video for
+students who can't see them. Make it once the edit is final, as the times come from the timeline open in Resolve, counted from its start.
+- What the app can't read is listed for you to fill in: pictures, slides used as pictures, maps, Custom graphics, and graphics it doesn't have. **Jump to it** shows each one in Resolve.
+- Where the deck had alt text, or the slide's own words were read, they're offered. Check them before using them: alt text is often a web page's title.
+- Tick **Nothing to say** for a picture that's only decoration. Anything left empty is marked in the file as not described.
+- The file is shown beside as you go. It's saved as `OnScreenText_…_v01.txt`, and the next one is `_v02`. What you've typed is kept on this Mac for next time.
+- Only graphics made in this app are in it, and clips that are switched off aren't. It helps with accessibility, but doesn't meet any rules by itself.
+
 **Timeline check…**, at the top of the Exports list, lists the app's graphics on the timeline open in Resolve, in time
 order, with their timecode and track, and says what to look at on each:
 
@@ -716,7 +731,7 @@ order, with their timecode and track, and says what to look at on each:
 - **The file isn't there**: moved, renamed, or on a drive that isn't mounted.
 - **Another frame rate or size** than the timeline's (Resolve retimes or scales it).
 - **A side panel with no footage sliding under it.**
-- **Switched off** on the timeline.
+- **Switched off** on the timeline, or on a track that is.
 - **Someone else's graphic**: Edit opens it from the shared graphics (above).
 - **Not made on this Mac or shared** (exported before sharing began): fine to keep, but Edit can't open it here. Its
   type and name come from its file name, and a later file with its name is only a maybe, as it could be someone else's
@@ -929,6 +944,7 @@ the dialog and it carries on.
 5. Put the playhead where you're working. When you open **Script…** again, the graphic that belongs there is marked. Click a row to mark another. **Open** fills it in, times its
    lines to what's said, keeps it up until what's on it has been read, and sets its place, so **On the timeline** puts it there. Check it and change it.
 6. **Back to list** (under the Stage card), then **Open** the next. Each keeps its changes, timings and place: open it again and it's as you left it.
+   **Review sheet…** makes a PDF of them first, to send to the academic to check.
 7. **Export all ready** sends every one you've opened to the export queue, with the settings in **Export settings…**. Or export each as you go.
 
 The **⋯** beside each cue has what you'll only need now and then: timing it from the words on its other side, joining, starting again and

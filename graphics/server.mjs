@@ -58,7 +58,8 @@ import { pictureCounts, picturesOnSlides, slidePictures } from "./lib/slide-pict
 import { slideScene } from "./lib/slide-scene.mjs";
 import { templateStore } from "./lib/templates.mjs";
 import { checkClips } from "./lib/timelineCheck.mjs";
-import { earlierVersions, exportBase, laterVersions, sameGraphic, saveVersion } from "./lib/versions.mjs";
+import { earlierVersions, exportBase, laterVersions, sameGraphic, saveVersion, slug } from "./lib/versions.mjs";
+import { cleanSheet, makeSheet } from "./lib/reviewSheet.mjs";
 import { audioLevels, audioSeconds, buildPodcast, buildReel, buildShort, ffmpegCanAssemble } from "./lib/podcast.mjs";
 import { clock, fullProject } from "./src/mgm/podcastPlan.mjs";
 import { shortProblem } from "./src/mgm/podcastShort.mjs";
@@ -733,6 +734,7 @@ for (const method of ["get", "post", "delete"]) {
 process.on("unhandledRejection", (err) => console.error("Unhandled:", err));
 
 app.use("/api/sets", express.json({ limit: "50mb" })); // every graphic of a lecture
+app.use("/api/review-sheet", express.json({ limit: "50mb" }));
 app.use(express.json({ limit: "4mb" }));
 
 app.get("/api/health", (_req, res) => res.json({ ok: true, version: VERSION }));
@@ -1526,6 +1528,74 @@ app.post("/api/still", async (req, res) => {
     res.json({ file: await done });
   } catch (err) {
     res.status(400).json({ error: `Couldn't save the still. ${renderError(err)}` });
+  }
+});
+
+/* ---------------- the review sheet ---------------- */
+
+// The sheet being printed: its page and stills, only while the PDF's made.
+const printing = new Map();
+app.get("/api/review-sheet/:id", (req, res) => {
+  const page = printing.get(req.params.id);
+  if (!page) return res.status(404).end();
+  res.type("html").send(page.html);
+});
+app.get("/api/review-sheet/:id/:i/:j", (req, res) => {
+  const png = printing.get(req.params.id)?.pictures[req.params.i]?.[req.params.j];
+  if (!png) return res.status(404).end();
+  res.type("png").send(png);
+});
+const serveSheet = (pictures, html) => {
+  const id = crypto.randomUUID();
+  printing.set(id, { pictures, html: html((i, j) => `/api/review-sheet/${id}/${i}/${j}`) });
+  return { url: `${ORIGIN}/api/review-sheet/${id}`, done: () => printing.delete(id) };
+};
+app.post("/api/review-sheet", async (req, res) => {
+  const folder = String(req.body?.folder ?? "");
+  const sheet = cleanSheet(req.body, (t) => Object.hasOwn(TYPES, t));
+  if (!folder) return res.status(400).json({ error: "Choose a folder for it first." });
+  if (!sheet.items.length) return res.status(400).json({ error: "There are no graphics to put in it." });
+  const done = (stillChain = stillChain.then(async () => {
+    await checkWritable(folder);
+    const { pdf, failed } = await makeSheet(sheet, {
+      renderUrl: renderUrl(),
+      propsFor: async (g) => ({ ...g.props, assetBase: ORIGIN, __brand: await activeBrandForRender(g.props) }),
+      overlay: (g) => isOverlay(g.type, g.props),
+      serve: serveSheet,
+      on: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }),
+    });
+    const tmp = path.join(os.tmpdir(), `mgm-sheet-${process.pid}-${Date.now()}.pdf`);
+    try {
+      await fsp.writeFile(tmp, pdf);
+      return { file: await saveVersion(tmp, folder, `Review_${slug(sheet.title)}`, ".pdf"), failed };
+    } finally {
+      await fsp.rm(tmp, { force: true });
+    }
+  }));
+  stillChain = done.catch(() => {});
+  try {
+    res.json(await done);
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't make the review sheet. ${renderError(err)}` });
+  }
+});
+
+/* ---------------- the on-screen text file ---------------- */
+
+app.post("/api/on-screen-text", async (req, res) => {
+  const folder = String(req.body?.folder ?? "");
+  const text = String(req.body?.text ?? "");
+  if (!folder) return res.status(400).json({ error: "Choose a folder for it first." });
+  if (!text.trim()) return res.status(400).json({ error: "There's nothing to save." });
+  const tmp = path.join(os.tmpdir(), `mgm-text-${process.pid}-${crypto.randomUUID()}.txt`);
+  try {
+    await checkWritable(folder);
+    await fsp.writeFile(tmp, text);
+    res.json({ file: await saveVersion(tmp, folder, `OnScreenText_${slug(req.body?.title)}`, ".txt") });
+  } catch (err) {
+    res.status(400).json({ error: `Couldn't save the on-screen text. ${err.message}` });
+  } finally {
+    await fsp.rm(tmp, { force: true });
   }
 });
 

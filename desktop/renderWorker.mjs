@@ -120,6 +120,24 @@ export const createElectronRenderBackend = (BrowserWindow) => async () => {
     }
   };
 
+  // A page printed as a PDF, at the paper size its own CSS gives, once it says it's ready.
+  const toPdf = async (url) => {
+    const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    openWindows.add(win);
+    try {
+      await win.loadURL(url);
+      const start = Date.now();
+      while (!(await win.webContents.executeJavaScript("Boolean(window.__MGM_READY__)"))) {
+        if (Date.now() - start > 60000) throw new Error("The page to print didn't finish loading.");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return await win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true });
+    } finally {
+      openWindows.delete(win);
+      if (!win.isDestroyed()) win.destroy();
+    }
+  };
+
   const close = async () => {
     for (const win of [...openWindows]) {
       try {
@@ -132,5 +150,5 @@ export const createElectronRenderBackend = (BrowserWindow) => async () => {
     openWindows.clear();
   };
 
-  return { openWorker, close };
+  return { openWorker, toPdf, close };
 };

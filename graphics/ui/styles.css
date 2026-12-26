@@ -828,6 +828,20 @@ button.from-resolve { margin-top: 10px; }
 .team-graphics td { vertical-align: top; }
 .team-graphics .tc-actions { white-space: nowrap; text-align: right; }
 .team-graphics .tc-actions button + button { margin-left: 6px; }
+.timeline-check .deck-actions { flex-wrap: wrap; }
+.review-note { flex: 1 0 100%; order: 1; }
+.modal-body.screen-text { width: min(1240px, 100%); height: 86vh; overflow: hidden; text-align: left; }
+.screen-text .halves { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; }
+.screen-text .halves > div { min-height: 0; overflow-y: auto; }
+.screen-text .halves h4 { margin: 0 0 6px; }
+.screen-text .gap { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.screen-text .gap img { display: block; width: 100%; max-height: 150px; object-fit: contain; background: #6b7078; border-radius: 4px; }
+.screen-text .gap textarea { width: 100%; min-height: 64px; }
+.screen-text .gap .offers { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 4px 0; }
+.screen-text .gap .offers button { width: auto; margin: 0; padding: 4px 10px; text-align: left; font-size: 12.5px; white-space: normal; }
+.screen-text .gap label { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; }
+.screen-text .gap label input { width: auto; margin: 0; }
+.screen-text pre { margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 ui-monospace, Menlo, monospace; background: var(--panel-2); border-radius: 6px; }
 .timeline-check .tc { white-space: nowrap; vertical-align: top; font-variant-numeric: tabular-nums; }
 .timeline-check td { vertical-align: top; }
 .timeline-check .tc-actions { white-space: nowrap; text-align: right; }

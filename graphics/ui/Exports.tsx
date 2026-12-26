@@ -815,7 +815,9 @@ export const ExportsList: React.FC<{
   resolve: Resolve;
   onOpen: (it: Item) => void;
   onSaveTemplate: (it: Item) => void;
-}> = ({ items, total, onShowAll, refresh, resolve, onOpen, onSaveTemplate }) => {
+  folder: string; // where exports go: the review sheet goes there too
+  setFolder: (f: string) => void;
+}> = ({ items, total, onShowAll, refresh, resolve, onOpen, onSaveTemplate, folder, setFolder }) => {
   const { resolveEnabled } = useFeatures();
   const [listError, setListError] = useState("");
   const [adding, setAdding] = useState("");
@@ -865,7 +867,7 @@ export const ExportsList: React.FC<{
         )}
         {items.length > 0 && <button className="link" onClick={clearList}>Clear list</button>}
       </div>
-      {resolveEnabled && checking && <TimelineCheck onEdit={onOpen} onClose={() => setChecking(false)} />}
+      {resolveEnabled && checking && <TimelineCheck onEdit={onOpen} onClose={() => setChecking(false)} folder={folder} setFolder={setFolder} />}
       <p className="hint">{items.length ? "Open one to tweak it and export a new version. Removing an item never deletes the file." : "Nothing exported yet. Exports show here as they run."}</p>
       {listError && <p className="error">{listError}</p>}
       {items.map((it) => {

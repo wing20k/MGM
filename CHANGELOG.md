@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.8.0
 
 ### Added
 - **On-screen text…**, in the **Timeline check**, makes a text file of what the graphics say and when, to go beside the finished video for students who can't see them. It asks about each picture, Custom graphic or anything else it can't read, offering the slide's words or the deck's alt text where there are some. Anything left empty is marked in the file
@@ -8,6 +8,8 @@
 - **Too quick to read:** a line under the preview says when words aren't up long enough, such as a last bullet that comes in just before the graphic goes, and about how much longer they need. In **Script…**, the graphic's row says so too. It only warns, and leaves out words that are being read aloud
 - **PDF slides in Script…**, with a script or without. Pages are placed by what's said, as a PowerPoint's slides are. One with a picture and bullets starts as **Full screen: picture and bullets**: the picture cropped from the page, the bullets coming in as they're said. One with only words can be a side panel or full screen. Pages that build up one slide become one graphic
 - **Crop** for the pictures beside a slide remade from its words
+- **Start and end a graphic on a word.** In **Time from what's said…**, click **Starts** or **Ends**, then a word in the transcript. The graphic comes in on the first and starts to go once the last has been said, with no markers needed. Pictures, carousels and callouts can now be put on words there too
+- **Type to find a word** in that transcript, anywhere on the timeline, for **Look from another word…** or anything else you're choosing
 - **Clear all**, beside **Clear**, empties every graphic in one click before you start on another video. **Undo** brings them back
 
 ### Changed
@@ -16,6 +18,7 @@
 - A script with no cues says why its list is empty, and points to **Suggest…** and **Add a graphic…**
 
 ### Fixed
+- The tick on a row in **Script…** changes with one click. It took two if the row wasn't the chosen one
 - A slide the app had put at **Probably 4:10** no longer says so once you've timed its graphic or exported it: it has the time you gave it
 - **Script…** starts with the background you last picked, or your brand's default. It used to take whatever the graphic on screen had, so it could come up as **Subtle gradient**
 

@@ -218,7 +218,7 @@ const QuoteContent: React.FC<{ p: QuoteProps; area: Area; size?: number; id?: st
         ))}
       </div>
       {name && (
-        <div style={{ marginTop: size * 0.7, fontSize: size * ATTR, lineHeight: 1.2 }}>
+        <div data-words="source" style={{ marginTop: size * 0.7, fontSize: size * ATTR, lineHeight: 1.2 }}>
           <div style={{ fontWeight: 600, ...leaving(rise(attrIn, u, 12), itemLeft(p.itemTimes, nameKey, frame, fps)) }}>— {name}</div>
           {role && <div style={{ ...rise(roleIn, u, 12), opacity: roleIn * 0.8 * itemLeft(p.itemTimes, roleKey, frame, fps) }}>{role}</div>}
         </div>

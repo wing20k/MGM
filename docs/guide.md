@@ -358,6 +358,11 @@ Text statement moves that statement and those after it. The **out animation** dr
 length (except Slides and the carousel, whose length comes from their slides or images). A note says
 what moved, and Undo puts it back.
 
+**Too quick to read.** A yellow line under the timeline says when words aren't up long enough, such as a last bullet that comes in
+just before the graphic goes, and about how many more seconds they need. It goes by about three words a second, one thing after
+another. It's only a warning, and never stops an export. A chart's figures, a quote's source and web addresses don't count, nor do
+words timed from what's said, while they stay up until they've been read out. It can't read words in pictures or in a Custom graphic.
+
 **The side column.** Each list (slides, images, pictures, charts, stats, quotes, statements,
 tables, timelines, points, eras, the Slide Rebuilder's steps) folds to a line, with its arrows
 and × still to hand: click a line to open it, and one stays open at a time. The Stage card and
@@ -982,6 +987,7 @@ exported with the rest.
   words are now, and changes its length to match. Your nudges are kept. If a moment's words have gone, it stays at the same time and the list names it for you to check. Untick **Give the chatbot what's
   said, and when** if those words shouldn't go to an outside chatbot. If the script gives terms in capitals, the list also offers them as
   Slide Rebuilder or Text. **Just a note** makes nothing for it.
+- **Needs about 2 more seconds to be read** on a row means its words go too soon (see **Too quick to read**). It still exports.
 - Notes to the editor are listed for you to deal with.
 - **Not yet** beside a cue means its words aren't on the timeline.
 - Click a time to move Resolve's playhead there. Nothing in this window changes the timeline.

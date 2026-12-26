@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Too quick to read:** a line under the preview says when words aren't up long enough, such as a last bullet that comes in just before the graphic goes, and about how much longer they need. In **Script…**, the graphic's row says so too. It only warns, and leaves out words that are being read aloud
 - **PDF slides in Script…**, with a script or without. Pages are placed by what's said, as a PowerPoint's slides are. One with a picture and bullets starts as **Full screen: picture and bullets**: the picture cropped from the page, the bullets coming in as they're said. One with only words can be a side panel or full screen. Pages that build up one slide become one graphic
 - **Crop** for the pictures beside a slide remade from its words
 - **Clear all**, beside **Clear**, empties every graphic in one click before you start on another video. **Undo** brings them back

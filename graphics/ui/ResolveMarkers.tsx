@@ -26,7 +26,7 @@ import { beatsOf, FromPlayhead } from "./Beats";
 import { Segmented, Slider } from "./controls";
 import { api, type Props, storage, useFeatures } from "./api";
 import { SaidTranscript } from "./SaidTranscript";
-import { cleanSaid, type MatchHow, matchSaid, readUntil, sentenceStart, type SaidWord, SLIDE_MATCH, slideKeys } from "./transcriptMatch";
+import { cleanSaid, type MatchHow, matchSaid, readLines, sentenceStart, type SaidWord, SLIDE_MATCH, slideKeys } from "./transcriptMatch";
 import { type CanTranscribe, Transcribing } from "./Transcribe";
 import { decodeMarkers, FILE_FPS, guessFps, readMarkersFile } from "./markersFile";
 import { usePremiere } from "./premiere";
@@ -304,7 +304,7 @@ export const readFully = (type: GraphicType, props: Props, patch: Props, end: nu
  * own time; else the graphic's gap), and one before the first found comes that much before it. The graphic starts
  * `SAID_LEAD` before the earliest, wherever the playhead was: `shift` is how far after the playhead, already taken off
  * the times. `list` is the row's list, `row` its place among the plan's rows. `pins`: words chosen for a row by hand (by its
- * place in `times`). `end`: when the last line that's read out has been, or null.
+ * place in `times`). `end`: when the last line that's read out has been, or null. `read`: the lines that are, and when each has been.
  */
 export const saidTimes = (type: GraphicType, props: Props, target: Target, words: SaidWord[], pins: Record<number, [number, number]> = {}) => {
   const base = target.plan(target.groups.map(() => []), null);
@@ -333,13 +333,14 @@ export const saidTimes = (type: GraphicType, props: Props, target: Target, words
   }
   const shift = times.length ? r2(Math.max(0, Math.min(...times.map((t) => t.at)) - SAID_LEAD)) : 0;
   const first = found.find(Boolean);
-  const until = first ? readUntil(linesOf(type, props), words.filter((w) => w.at >= first.at - 0.05).map((w) => ({ ...w, at: w.at - shift, end: (w.end ?? w.at + 0.3) - shift }))) : null;
-  const ends = [...found.flatMap((m) => (m?.end !== undefined ? [m.end - shift] : [])), ...(until === null ? [] : [until])];
+  const read = first ? readLines(linesOf(type, props), words.filter((w) => w.at >= first.at - 0.05).map((w) => ({ ...w, at: w.at - shift, end: (w.end ?? w.at + 0.3) - shift }))) : [];
+  const ends = [...found.flatMap((m) => (m?.end !== undefined ? [m.end - shift] : [])), ...read.map((l) => l.until)];
   // Text takes a moment to draw on, so it starts that much before its first word.
   const early = type === "framed" || type === "quote" ? SAID_EARLY : 0;
   return {
     shift,
     end: ends.length ? r2(Math.max(...ends)) : null,
+    read,
     rows: rows.map((r) => ({ label: r.label, said: r.said, row: base.rows.indexOf(r) })),
     found: found.map((m, i) => (m ? { ...m, list: listOf(rows[i]) } : null)),
     times: times.map((t) => ({ ...t, at: r2(Math.max(0, t.at - shift - early)) })),
@@ -1228,7 +1229,7 @@ export const ResolveMarkers: React.FC<{ editor?: Editor; said?: boolean; type: G
         : pr && pRead
           ? { sequence: pRead.sequence, seconds: start?.seconds ?? pRead.playhead, timed: Date.now() }
           : undefined;
-    set({ ...markedProps(plan.patch), ...(resolveAt ? { resolveAt } : {}), ...(premiereAt ? { premiereAt } : {}) });
+    set({ ...markedProps(plan.patch), readOut: fromSaid?.read.length ? fromSaid.read : undefined, ...(resolveAt ? { resolveAt } : {}), ...(premiereAt ? { premiereAt } : {}) });
     setDone({ used, length: Math.abs(after - before) > 0.01 ? after : null });
     // Resolve's playhead goes to where it starts, so it's plain where it'll go (and On the timeline puts it there).
     if (resolveAt && (said ? saidShift > 0 : !!start)) {

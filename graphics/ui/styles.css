@@ -464,6 +464,7 @@ main > .beats-wrap .tl-rows { height: clamp(110px, 16vh, 168px); max-height: cla
 .with-playhead .from-playhead .muted { position: absolute; top: 100%; right: 0; }
 .beats-note { margin: 2px 8px 0; font-size: 12px; color: var(--muted); }
 .beats-warn { margin: 2px 8px 0; font-size: 12px; color: var(--danger); }
+.beats-warn.quick { color: #f5c26b; }
 @media (max-width: 900px), (max-height: 600px) {
   .preview-fit { flex: none; container-type: normal; }
   .stage { width: 100%; }

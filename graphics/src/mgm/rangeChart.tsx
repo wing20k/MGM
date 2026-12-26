@@ -137,7 +137,7 @@ export const RangeChart: React.FC<{
       {ticks.map((t, k) => (
         <React.Fragment key={k}>
           <div style={{ position: "absolute", left: xOf(t), top: rowsTop, height: slot * n, width: 2 * u, background: inkA(colour, t === 0 ? 0.3 : 0.12), opacity: axisIn }} />
-          <div style={{ position: "absolute", left: xOf(t), top: rowsTop + slot * n + axisSize * 0.5, translate: "-50% 0", fontSize: axisSize, opacity: 0.75 * axisIn, whiteSpace: "nowrap" }}>
+          <div data-words="figure" style={{ position: "absolute", left: xOf(t), top: rowsTop + slot * n + axisSize * 0.5, translate: "-50% 0", fontSize: axisSize, opacity: 0.75 * axisIn, whiteSpace: "nowrap" }}>
             {tick(t)}
             {over && k === ticks.length - 1 ? "+" : ""}
           </div>
@@ -217,7 +217,7 @@ export const RangeChart: React.FC<{
                 />
               )}
               {showValues && valueText && (
-                <div
+                <div data-words="figure" data-says={m !== null ? fmt(m) : valueText}
                   style={{
                     position: "absolute",
                     left: valueX,

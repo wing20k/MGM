@@ -8,6 +8,8 @@ import { api, deckApi, deckIsAt, isImage, type Props, upload, useFeatures } from
 import { BackgroundPicker } from "./BackgroundPicker";
 import { byNumber, startOf, type DeckRead, fileOptions, joinedOptions, NOTHING, optionsFor, picsOf, sameJoined, type ScriptOption, type When } from "./scriptGraphics";
 import { type ClipSound, droppedName, filesFor, type Found, isDropped, lookedAgain, plainName, type ScriptFile } from "./scriptFiles";
+import { quickNote, quickWords } from "../src/mgm/tooQuick";
+import { useTooQuicks } from "./tooQuickCheck";
 import { isClip, stillOf, takeClip } from "./clips";
 import { type ExportSettings, type Item, shortFolder } from "./Exports";
 import { durationInFrames, GRAPHICS, type GraphicType } from "../src/mgm/registry";
@@ -592,6 +594,7 @@ export const ScriptWindow: React.FC<{
     const moved = r.made && when ? movedSince(r.made, when) : null;
     return { state, when, moved: state === "done" && moved === "unplaced" ? null : moved };
   });
+  const quick = useTooQuicks(rows.flatMap((r) => (r.made && r.made.key === r.key ? [{ id: r.cue.id, type: r.made.type, props: r.made.props }] : [])));
   const goes = rows.filter((r, i) => canGo(states[i].state) && !saved?.leaveOut[r.cue.id]);
   const exporting = states.filter((s) => s.state === "exporting").length;
   // An exported one's clip may have moved with the cut, so only the ones still to go are moved together.
@@ -920,6 +923,7 @@ export const ScriptWindow: React.FC<{
                       <div className="hint notes">
                         {r.made && <SetNote state={states[i].state} item={exportOf(r.made, items)} />}
                         {r.made && states[i].when && spanOf(r.made, states[i].when!) && <span title="When it's on screen">{spanOf(r.made, states[i].when!)}</span>}
+                        {quick[r.cue.id] && <span className="warn" title={quickWords(quick[r.cue.id])}>{quickNote(quick[r.cue.id])}</span>}
                         {r.cue.id === onScreen && <span>In the editor</span>}
                         {draftsFor(r).length > 0 && <span>Its markers are in Resolve</span>}
                         {canPut && said && r.place?.how === "likely" && <button className="small" title="Keeps it there, with the words it's at" onClick={() => putHere(r, r.place!.at!, said)}>That's right</button>}

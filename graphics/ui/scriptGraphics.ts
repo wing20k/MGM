@@ -14,7 +14,7 @@ import { clipPlan } from "../src/mgm/clipPlan.mjs";
 import { type DeckInfo, type DeckPara, slideTitle, suggestFor } from "./suggest";
 import { MAX_GRID, MAX_PICTURES } from "../src/mgm/pictures";
 import { parseKinetic, wordKey } from "../src/mgm/kinetic";
-import { fillTimes, findReading, matchSaid, matchWords, readUntil, type SaidWord, wordsOf } from "./transcriptMatch";
+import { fillTimes, findReading, matchSaid, matchWords, readLines, type SaidWord, wordsOf } from "./transcriptMatch";
 
 export type ScriptOption = { key: string; label: string } & (
   | { kind: "patch"; type: GraphicType; patch: Props }
@@ -312,7 +312,7 @@ export const timedEach = (type: GraphicType, props: Props, when: When, from: num
 export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
   const start = startOf(when.at, when.exact);
   const room = when.until === null ? null : when.until - LEAD - start;
-  const placed = { ...props, resolveAt: { timeline: when.timeline, frame: Math.round(start * when.fps), timed: Date.now() } };
+  const placed: Props = { ...props, resolveAt: { timeline: when.timeline, frame: Math.round(start * when.fps), timed: Date.now() } };
   // Words read out stay for as long as they take to say, and a moment after.
   const words = when.words
     .filter((w) => w.at >= start && w.at < start + (room ?? 120))
@@ -327,7 +327,9 @@ export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
   }
   // A clip card starts where it's put, with nothing said over it, and lasts as long as its clip.
   if (type === "clip") return { ...placed, resolveAt: { ...placed.resolveAt, frame: Math.round(when.at * when.fps) }, durationInSeconds: clipPlan(props).needs || props.durationInSeconds };
-  const until = readUntil(linesOf(type, props), words);
+  const read = readLines(linesOf(type, props), words);
+  const until = read.length ? Math.max(...read.map((l) => l.until)) : null;
+  placed.readOut = read.length ? read : undefined; // so they aren't said to be too quick to read
   if (type === "quote" || type === "framed") {
     // Each comes in where it's said. The first is there from the start, unless it's said a while after.
     const more: Props[] = props.more ?? [];

@@ -11,6 +11,8 @@ import { PlaceEditor, placing, usePlacing } from "./PlaceEditor";
 import { ExtrasEditor } from "./Extras";
 import { placeable } from "../src/mgm/placed";
 import { clipPlan } from "../src/mgm/clipPlan.mjs";
+import { quickWords } from "../src/mgm/tooQuick";
+import { useTooQuick } from "./tooQuickCheck";
 
 // Remembered per Mac, like the Suggestions button.
 const SAFE_KEY = "mgm-safe-areas";
@@ -109,6 +111,7 @@ export const Preview: React.FC<{ cleared: number; type: GraphicType; props: Prop
   const failed = useRef<Props | null>(null);
   const latest = useRef(props);
   latest.current = props;
+  const quick = useTooQuick(type, props);
   const mountKey = `${type}-${props.fps}-${(props.more ?? []).length}-${retry}`;
   useEffect(() => {
     const p = player.current;
@@ -228,6 +231,7 @@ export const Preview: React.FC<{ cleared: number; type: GraphicType; props: Prop
         }}
       />
       <div className="beats-notes" ref={setNotes} />
+      {quick && <p className="beats-warn quick" role="status">{quickWords(quick)}</p>}
     </>
   );
 };

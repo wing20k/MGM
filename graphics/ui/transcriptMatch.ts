@@ -99,15 +99,28 @@ export const findReading = (text: string, words: SaidWord[], from = 0, to = word
   return [from + a, from + b];
 };
 
-/** When the last of these lines to be read out has been, going from one to the next with no long gap, or null. */
-export const readUntil = (lines: string[], words: SaidWord[], gap = 15): number | null => {
-  const read = lines.map((l) => findReading(l, words)).filter((r) => !!r).sort((a, b) => a[0] - b[0]);
-  let end: number | null = null;
-  for (const [a, b] of read) {
-    if (words[a].at > (end ?? 0) + gap) break;
-    end = Math.max(end ?? 0, endOf(words[b]));
+/** These lines that are read out, going from one to the next with no long gap, and when each has been. */
+export const readLines = (lines: string[], words: SaidWord[], gap = 15): { text: string; until: number }[] => {
+  const read = lines.flatMap((text) => {
+    const at = findReading(text, words);
+    return at ? [{ text, at }] : [];
+  });
+  read.sort((a, b) => a.at[0] - b.at[0]);
+  const out: { text: string; until: number }[] = [];
+  let end = 0;
+  for (const { text, at: [a, b] } of read) {
+    if (words[a].at > end + gap) break;
+    const until = endOf(words[b]);
+    end = Math.max(end, until);
+    out.push({ text, until });
   }
-  return end;
+  return out;
+};
+
+/** When the last of these lines to be read out has been, or null. */
+export const readUntil = (lines: string[], words: SaidWord[], gap = 15): number | null => {
+  const read = readLines(lines, words, gap);
+  return read.length ? Math.max(...read.map((l) => l.until)) : null;
 };
 
 /**

@@ -100,11 +100,13 @@ export const readDrafts = (type: GraphicType, props: Props, drafts: Draft[], tim
   const gone = parts.filter((p) => !mine.has(p.part)).map((p) => p.label);
   if (!moved) return { state: "ok", props, moved, gone, late: [] };
 
-  const placed = { ...props, resolveAt: { timeline, frame: Math.round(start * fps), timed: Date.now() } };
+  const placed: Props = { ...props, resolveAt: { timeline, frame: Math.round(start * fps), timed: Date.now() } };
   const at = now.map((p) => Math.max(0, p.abs - start));
   // All moved together: its own timings are as they were.
   if (parts.every((p, i) => Math.abs(at[i] - p.at) < 0.5 / fps)) return { state: "ok", props: placed, moved, gone, late: [] };
 
+  // It starts at another time in what's said, so its words have been read out that much sooner or later.
+  if (placed.readOut) placed.readOut = (placed.readOut as { text: string; until: number }[]).map((l) => ({ ...l, until: r2(l.until + from - start) }));
   const { target, rows, ends } = planned(type, props, whole);
   const marker = (t: number): Marker => ({ at: r2(t), frame: Math.round((start + t) * fps), colour: "Mint", name: "" });
   const end = ends ? Math.max(0.5, at[at.length - 1]) : null;

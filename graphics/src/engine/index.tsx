@@ -90,6 +90,9 @@ export const cancelRender = (err: unknown) => {
   notifyGates();
 };
 
+/** Whether what's been drawn still waits for a picture or a font. */
+export const renderWaits = () => pending.size > 0 || !!cancelledError || document.fonts?.status === "loading";
+
 /** Waits for React effects, fonts, and all pending delayRender handles to settle before capturing a frame. */
 export const waitForRenderGates = (timeoutMs = 20000, fast = false): Promise<void> =>
   new Promise((resolve, reject) => {

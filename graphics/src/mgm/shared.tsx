@@ -105,6 +105,8 @@ export type CommonProps = {
   textScale: number;
   assetBase: string;
   __brand?: import("../brand").BrandProfile;
+  // Lines that are read out as they show (timed from what's said), and when each has been, for the too quick warning.
+  readOut?: { text: string; until: number }[];
 };
 
 /** Text's edge, for words and shapes that go over footage: none (if unset), an outline or a soft shadow. */

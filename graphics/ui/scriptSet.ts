@@ -73,7 +73,7 @@ export const savedAs = (s: ScriptSet, cue: string, key: string): Version | undef
 };
 
 // The frame rate follows the timeline that's open, so it isn't a change of theirs.
-const NOT_ITS_LOOK = new Set(["fps", "graphicId", "lastGraphic", "fromScript", "madeFrom", "assetBase", "premiereAt", "deckWords", "heard", "draftId"]);
+const NOT_ITS_LOOK = new Set(["fps", "graphicId", "lastGraphic", "fromScript", "madeFrom", "assetBase", "premiereAt", "deckWords", "heard", "draftId", "readOut"]);
 const tidy = (v: unknown): unknown => {
   if (Array.isArray(v)) return v.map(tidy);
   if (!v || typeof v !== "object") return v;

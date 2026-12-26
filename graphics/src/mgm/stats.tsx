@@ -307,7 +307,7 @@ const Figure: React.FC<{ s: Stat; count: StatsProps["count"]; progress: number; 
 const Room: React.FC<{ s: Stat; style: React.CSSProperties; children: React.ReactNode }> = ({ s, style, children }) => {
   const ends = typeof s.from === "number" ? [s.from, s.value] : [s.value];
   return (
-    <div style={{ ...style, display: "grid" }}>
+    <div data-says={formatStat(s, s.value)} style={{ ...style, display: "grid" }}>
       {ends.map((v, i) => (
         <span key={i} aria-hidden style={{ gridArea: "1 / 1", visibility: "hidden" }}>
           {formatStat(s, v)}

@@ -529,7 +529,7 @@ const ChartContent: React.FC<{ p: ChartProps & ChartSpec; area: Area; titleScale
             <React.Fragment key={t}>
               <div style={{ position: "absolute", left: t * plotW, top: 0, height: plotH - axisSize * 1.8, width: 2 * u, background: inkA(p.colour, 0.18) }} />
               {Math.round(t * steps) % every === 0 && (
-                <div style={{ position: "absolute", left: t * plotW, bottom: 0, translate: "-50% 0", fontSize: axisSize, opacity: 0.75, whiteSpace: "nowrap" }}>{fmt(t * max)}</div>
+                <div data-words="figure" style={{ position: "absolute", left: t * plotW, bottom: 0, translate: "-50% 0", fontSize: axisSize, opacity: 0.75, whiteSpace: "nowrap" }}>{fmt(t * max)}</div>
               )}
             </React.Fragment>
           ))}
@@ -571,14 +571,14 @@ const ChartContent: React.FC<{ p: ChartProps & ChartSpec; area: Area; titleScale
                     <React.Fragment key={s}>
                       <div style={{ position: "absolute", left: labelW, top: top + t * 0.06, height: t * 0.88, width: bw, opacity: barLeft(i) * dim(i), ...paint(sCol(s, i), p.fillStyle, edged, u, edgeOf(p.colour)), borderRadius: `0 ${5 * u}px ${5 * u}px 0` }} />
                       {showValues && (
-                        <div style={{ position: "absolute", left: labelW + bw + 12 * u, top, height: t, display: "flex", alignItems: "center", fontSize: valueSize, fontWeight: 700, opacity: Math.min(1, g * 3) * barLeft(i) * dim(i), whiteSpace: "nowrap" }}>{fmt(v * g)}</div>
+                        <div data-words="figure" data-says={fmt(v)} style={{ position: "absolute", left: labelW + bw + 12 * u, top, height: t, display: "flex", alignItems: "center", fontSize: valueSize, fontWeight: 700, opacity: Math.min(1, g * 3) * barLeft(i) * dim(i), whiteSpace: "nowrap" }}>{fmt(v * g)}</div>
                       )}
                     </React.Fragment>
                   );
                 })}
               {!series && <div style={{ position: "absolute", left: labelW, top: barTop(y), height: thick, width: barW, opacity: barLeft(i) * dim(i), ...paint(col(i), p.fillStyle, edged, u, edgeOf(p.colour)), borderRadius: `0 ${6 * u}px ${6 * u}px 0` }} />}
               {showValues && !series && (
-                <div
+                <div data-words="figure" data-says={fmt(pt.value)}
                   style={{
                     position: "absolute",
                     left: labelW + barW + 16 * u,
@@ -625,7 +625,7 @@ const ChartContent: React.FC<{ p: ChartProps & ChartSpec; area: Area; titleScale
       {ticks.map((t) => (
         <React.Fragment key={t}>
           <div style={{ position: "absolute", left: axisW, width: plotW, top: yOf(t * max), height: 2 * u, background: inkA(p.colour, t === 0 ? 0.5 : 0.18), opacity: axisIn }} />
-          <div style={{ position: "absolute", right: w - axisW + 16 * u, top: yOf(t * max), translate: "0 -50%", fontSize: axisSize, opacity: 0.75 * axisIn, whiteSpace: "nowrap" }}>
+          <div data-words="figure" style={{ position: "absolute", right: w - axisW + 16 * u, top: yOf(t * max), translate: "0 -50%", fontSize: axisSize, opacity: 0.75 * axisIn, whiteSpace: "nowrap" }}>
             {fmt(t * max)}
           </div>
         </React.Fragment>
@@ -696,7 +696,7 @@ const ChartContent: React.FC<{ p: ChartProps & ChartSpec; area: Area; titleScale
               const on = interpolate(g, [l.reach[i] - 0.04, Math.min(1, l.reach[i] + 0.02)], [0, 1], clamp);
               return (
                 <div key={`${s}-${i}`} style={{ position: "absolute", left: q.x, top: q.y - dot - 8 * u, translate: "-50% -100%", fontSize: valueSize * 0.8, fontWeight: 700, whiteSpace: "nowrap", opacity: dim(q.i) }}>
-                  <div style={rise(on, u, 10)}>{fmt(q.v)}</div>
+                  <div data-words="figure" style={rise(on, u, 10)}>{fmt(q.v)}</div>
                 </div>
               );
             }),
@@ -768,7 +768,7 @@ const ChartContent: React.FC<{ p: ChartProps & ChartSpec; area: Area; titleScale
                   opacity: dim(i),
                 }}
               >
-                <div style={rise(on, u, 10)}>{fmt(pt.value)}</div>
+                <div data-words="figure" style={rise(on, u, 10)}>{fmt(pt.value)}</div>
               </div>
             );
           })}
@@ -797,7 +797,7 @@ const ChartContent: React.FC<{ p: ChartProps & ChartSpec; area: Area; titleScale
               <React.Fragment key={`${i}-${s}`}>
                 <div style={{ position: "absolute", left: cx - subW * 0.44, width: subW * 0.88, top: y, height: top + ph - y, opacity: barLeft(i) * dim(i), ...paint(sCol(s, i), p.fillStyle, edged, u, edgeOf(p.colour)), borderRadius: `${5 * u}px ${5 * u}px 0 0` }} />
                 {showValues && (
-                  <div style={{ position: "absolute", left: cx, top: y - 8 * u, translate: "-50% -100%", fontSize: valueSize, fontWeight: 700, whiteSpace: "nowrap", opacity: Math.min(1, g * 3) * barLeft(i) * dim(i) }}>{fmt(v * g)}</div>
+                  <div data-words="figure" data-says={fmt(v)} style={{ position: "absolute", left: cx, top: y - 8 * u, translate: "-50% -100%", fontSize: valueSize, fontWeight: 700, whiteSpace: "nowrap", opacity: Math.min(1, g * 3) * barLeft(i) * dim(i) }}>{fmt(v * g)}</div>
                 )}
               </React.Fragment>
             );
@@ -821,7 +821,7 @@ const ChartContent: React.FC<{ p: ChartProps & ChartSpec; area: Area; titleScale
           <React.Fragment key={i}>
             <div style={{ position: "absolute", left: cx - barW / 2, width: barW, top: y, height: top + ph - y, opacity: barLeft(i) * dim(i), ...paint(col(i), p.fillStyle, edged, u, edgeOf(p.colour)), borderRadius: `${6 * u}px ${6 * u}px 0 0` }} />
             {showValues && (
-              <div
+              <div data-words="figure" data-says={fmt(pt.value)}
                 style={{
                   position: "absolute",
                   left: cx,

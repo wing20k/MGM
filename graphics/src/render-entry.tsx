@@ -9,9 +9,10 @@ import "@fontsource/source-sans-3/400-italic.css";
 import "@fontsource/source-serif-4/400.css";
 import "@fontsource/source-serif-4/600.css";
 import "@fontsource/source-serif-4/700.css";
-import { FrameProvider, resetRenderGates, setRenderingMode, waitForRenderGates } from "./engine";
+import { FrameProvider, renderWaits, resetRenderGates, setRenderingMode, waitForRenderGates } from "./engine";
 import { BrandProvider, DEFAULT_BRAND, setActiveBrand, setActiveFontOverride, type BrandProfile } from "./brand";
 import { durationInFrames, GRAPHICS, type GraphicType, upgradeProps } from "./mgm/registry";
+import { gather, type Look, lookAt, type Reading } from "./mgm/onScreen";
 import { isPodcastPart, PODCAST_PARTS } from "./mgm/podcast";
 
 setRenderingMode(true);
@@ -34,6 +35,7 @@ declare global {
     __MGM_PREPARE__?: (type: GraphicType, props: Record<string, any>) => { durationInFrames: number; fps: number };
     __MGM_RENDER__?: (type: GraphicType, props: Record<string, any>, frame: number, width?: number, height?: number) => Promise<string | null>;
     __MGM_RENDER_FRAME__?: (frame: number, width?: number, height?: number) => Promise<string | null>;
+    __MGM_READ__?: (type: GraphicType, props: Record<string, any>) => Promise<Reading>;
   }
 }
 
@@ -106,9 +108,8 @@ window.__MGM_PREPARE__ = (type, props) => {
   return { durationInFrames: frames, fps };
 };
 
-window.__MGM_RENDER_FRAME__ = async (frame, width = 1920, height = 1080) => {
+const draw = async (frame: number, width: number, height: number) => {
   if (!prepared) throw new Error("Render worker not prepared.");
-  const fast = prepared.renderedCount > 0;
   prepared.renderedCount++;
   resetRenderGates();
   await new Promise<void>((resolve) => {
@@ -125,8 +126,30 @@ window.__MGM_RENDER_FRAME__ = async (frame, width = 1920, height = 1080) => {
       seq: ++seq,
     });
   });
+};
+
+window.__MGM_RENDER_FRAME__ = async (frame, width = 1920, height = 1080) => {
+  const fast = (prepared?.renderedCount ?? 0) > 0;
+  await draw(frame, width, height);
   await waitForRenderGates(25000, fast);
   return signature();
+};
+
+/**
+ * What words are on screen and when (mgm/onScreen.ts), from the graphic drawn about five times a second. Nothing's
+ * captured, so a frame needn't wait to be painted, only for its pictures and fonts.
+ */
+window.__MGM_READ__ = async (type, props) => {
+  const { durationInFrames: frames, fps } = window.__MGM_PREPARE__!(type, props);
+  const look = lookAt(document.getElementById("root")!, 1920, 1080);
+  const step = Math.max(1, Math.round(fps / 5), Math.ceil(frames / 400));
+  const looks: Look[] = [];
+  for (let frame = 0; frame < frames; frame += step) {
+    await draw(frame, 1920, 1080);
+    if (!frame || renderWaits()) await waitForRenderGates(25000, frame > 0);
+    looks.push(look(frame / fps));
+  }
+  return gather(looks, frames / fps, step / fps);
 };
 
 window.__MGM_RENDER__ = async (type, props, frame, width = 1920, height = 1080) => {

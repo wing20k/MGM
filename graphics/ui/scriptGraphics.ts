@@ -2,10 +2,12 @@
 import { durationInFrames, type GraphicType } from "../src/mgm/registry";
 import { timelineSeconds, parsePoints } from "../src/mgm/timeline";
 import { canGoByLine, LINE_GAP, type Piece, type Step, wordLines } from "../src/mgm/rebuilt";
-import { REMADE_FIRST, REMADE_GAP, type SlideText } from "../src/mgm/templates";
+import { REMADE_FIRST, REMADE_GAP, remadeTimes, type SlideText } from "../src/mgm/templates";
 import { newId, type Props } from "./api";
 import { cleanLine, type DeckChart, slideProps, tableText } from "./deck";
-import { linesOf, markedProps, markerTargets, readFully, SAID_HOLD, SAID_OUT, saidTimes } from "./ResolveMarkers";
+import { linesOf, markedProps, markerTargets, SAID_OUT, saidTimes } from "./ResolveMarkers";
+import { framedTimes } from "../src/mgm/framed";
+import { goesAt, type Line, pictureGoesAt, strayMatch } from "./stays";
 import { type Cue, type Term, termsOf } from "./script";
 import { heardFrom } from "./heard";
 import { onFullScreen } from "./madeAs";
@@ -20,7 +22,7 @@ export type ScriptOption = { key: string; label: string } & (
   | { kind: "patch"; type: GraphicType; patch: Props }
   | { kind: "chart"; chart: DeckChart }
   | { kind: "rebuild"; slide: number }
-  | { kind: "slide"; slide: number; page?: number; alt?: string; notes?: string } // with what the deck says about its picture
+  | { kind: "slide"; slide: number; page?: number; alt?: string; notes?: string; words?: string } // with what the deck says about its picture, and the words on it
   | { kind: "remade"; slide: number; page?: number; text: SlideText; notes?: string } // a PDF page's picture beside its points; `text.page` says where it is
   | { kind: "pictures"; as: "fullSlide" | "pictures" | "carousel"; slide: number; grid?: boolean; slides?: number[] } // `slides`: of several, made one graphic
   | { kind: "slides"; slide: number; slides: number[]; about: { slide: number; page?: number; alt?: string; notes?: string }[] }
@@ -181,7 +183,7 @@ export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = [],
   const page = info.page;
   const heading = headingOf(info);
   const lines = info.boxes.flatMap((b) => b.paras.map((q) => cleanLine(q.text.trim()))).filter((t) => t && t !== heading);
-  const whole: ScriptOption = { key: "fullSlide", label: "Full screen: the slide's picture", kind: "slide", slide: info.n, ...(page?.n ? { page: page.n } : {}), ...(info.alts?.length === 1 && !page ? { alt: info.alts[0] } : {}), notes: info.notes };
+  const whole: ScriptOption = { key: "fullSlide", label: "Full screen: the slide's picture", kind: "slide", slide: info.n, ...(page?.n ? { page: page.n } : {}), ...(info.alts?.length === 1 && !page ? { alt: info.alts[0] } : {}), notes: info.notes, ...(lines.length ? { words: [heading, ...lines].join("\n") } : {}) };
   // A PDF's page can't be taken apart, but its words can be put on screen. As it is, if they aren't all there is.
   const typed: ScriptOption[] = page && lines.length && lines.length <= 12 ? [{ key: "rebuilt", label: "Full screen: its words", kind: "patch", type: "rebuilt", patch: onFullScreen({ heading, lines, source: "" }) }] : [];
   const remade = page ? remadePage(info) : null;
@@ -280,6 +282,12 @@ export const LEAD = 0.5; // comes in this long before its time, for its way in
 /** When one that belongs at `at` starts. */
 export const startOf = (at: number, exact?: boolean) => Math.max(0, at - (exact ? 0 : LEAD));
 const r2 = (v: number) => Math.round(v * 100) / 100;
+const ASKED_HOLD = 1.5; // a chatbot's stays this long after its passage, for its last moment to be seen
+const LAST = 2.4; // the last thing to come in is up at least this long
+const QUOTE_IN = 1.5; // about how long a quote takes to come in, before the next one's wait
+/** Its length, from when it starts to go. */
+const lengthTo = (goes: number) => Math.ceil(r2(goes + SAID_OUT) * 10) / 10;
+const oneLine = (t: unknown) => String(t ?? "").replace(/[*]/g, "").replace(/\s+/g, " ").trim();
 
 /** Several slides' pictures (`from`: the slide each is from), each coming when its slide does. Asked for all together, they share the time as before. */
 export const timedEach = (type: GraphicType, props: Props, when: When, from: number[]): Props => {
@@ -320,7 +328,7 @@ export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
   // A chatbot's: on screen for the passage it goes with, and told what's said and when. One with its code keeps its length.
   if (type === "custom") {
     if (!when.passage) return placed;
-    const said = Math.min(120, Math.max(5, when.passage.end - start + SAID_HOLD + SAID_OUT));
+    const said = Math.min(120, Math.max(5, when.passage.end - start + ASKED_HOLD + SAID_OUT));
     const seconds = props.code ? props.durationInSeconds : Math.floor((room !== null && room >= 5 ? Math.min(said, room) : said) * 10) / 10;
     const heard = heardFrom(when.passage.text, words.filter((w) => w.at < Math.min(seconds, when.passage!.end - start)), termsOf(String(props.description ?? "")).map((t) => t.name));
     return { ...placed, durationInSeconds: seconds, heard: { ...heard, frame: placed.resolveAt.frame, ...(props.heard?.off ? { off: true } : {}), ...(props.heard?.moments && props.code ? { moments: props.heard.moments } : {}) } };
@@ -328,7 +336,6 @@ export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
   // A clip card starts where it's put, with nothing said over it, and lasts as long as its clip.
   if (type === "clip") return { ...placed, resolveAt: { ...placed.resolveAt, frame: Math.round(when.at * when.fps) }, durationInSeconds: clipPlan(props).needs || props.durationInSeconds };
   const read = readLines(linesOf(type, props), words);
-  const until = read.length ? Math.max(...read.map((l) => l.until)) : null;
   placed.readOut = read.length ? read : undefined; // so they aren't said to be too quick to read
   if (type === "quote" || type === "framed") {
     // Each comes in where it's said. The first is there from the start, unless it's said a while after.
@@ -348,12 +355,19 @@ export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
         : found[0] && found[0].at > LEAD + 1 ? { itemTimes: { ...props.itemTimes, start: { at: at(found[0].at), follows: true } } } : {}),
       ...(more.length ? { more: more.map((m, i) => (found[i + 1] ? { ...m, at: at(found[i + 1]!.at) } : m)) } : {}),
     };
-    if (until !== null) {
-      const { durationInSeconds } = readFully(type, timed, {}, until, Math.max(...found.map((m) => m?.at ?? 0)));
-      return { ...timed, durationInSeconds: room !== null && room >= 3 ? r2(Math.min(durationInSeconds, room)) : durationInSeconds };
-    }
-    const need = Math.ceil(count(`${props.quote ?? ""} ${props.text ?? ""} ${more.map((m) => m.quote ?? m.text ?? "").join(" ")}`) / 2.5 + 2);
-    const seconds = Math.max(need, props.durationInSeconds ?? 8);
+    // Each with when it comes in: Text's from its own plan, which leaves out what its kind doesn't show.
+    const plan = type === "framed" ? framedTimes(timed as never) : null;
+    const single = plan?.list.length === 1;
+    let last = timed.itemTimes?.start?.at ?? 0;
+    const parts: Line[] = plan
+      ? [
+          ...plan.list.flatMap((t) => [{ text: oneLine(t.eyebrow), at: t.at }, { text: oneLine(t.text), at: t.at }, { text: oneLine(t.detail), at: t.detailAt }]),
+          ...(single ? [{ text: oneLine(props.tag), at: plan.tagAt }, { text: oneLine(props.bar), at: plan.barAt }] : []),
+        ]
+      : [{ text: oneLine(first), at: last }, ...(timed.more ?? []).map((m: Props) => ({ text: oneLine(m.quote), at: (last = Math.max(last, m.at ?? last + QUOTE_IN + (m.wait ?? props.between ?? 1))) }))];
+    const latest = Math.max(0, ...parts.filter((l) => l.text).map((l) => l.at));
+    const shown = parts.filter((l) => l.text).length;
+    const seconds = shown ? lengthTo(goesAt(parts, read, words, shown > 1 ? latest + LAST : 0)) : props.durationInSeconds ?? 8;
     return { ...timed, durationInSeconds: room !== null && room >= 3 ? r2(Math.min(seconds, room)) : seconds };
   }
   // Slides and pictures share the time there is, if it's less than they'd take.
@@ -364,40 +378,73 @@ export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
     if (st?.on) {
       const points = (st.bullets ?? []).filter((b) => b.trim());
       const found = matchSaid(points, words, { before: st.heading });
-      if (found.some(Boolean)) {
+      if (found.some(Boolean) && !strayMatch(found)) {
         const at: number[] = [];
         points.forEach((_, k) => {
           const next = found.slice(k).find(Boolean);
           const t = found[k] ? found[k]!.at - 0.3 : k ? Math.min(at[k - 1] + REMADE_GAP, next ? next.at - 0.3 : Infinity) : Math.min(REMADE_FIRST, next!.at - 0.3);
           at.push(r2(Math.max(k ? at[k - 1] : 0, Math.min(t, (room ?? Infinity) - 1)))); // on screen before it goes
         });
-        const need = Math.max(props.slideSeconds ?? 8, at.at(-1)! + 3, until === null ? 0 : until + SAID_HOLD + SAID_OUT);
+        const parts = [{ text: oneLine(st.heading), at: 0 }, ...points.map((t, k) => ({ text: oneLine(t), at: at[k] }))];
+        const need = lengthTo(goesAt(parts, read, words, at.at(-1)! + LAST));
         return { ...placed, slideText: [{ ...st, at }], slideSeconds: r2(Math.max(2, Math.min(need, room ?? Infinity))) };
       }
     }
-    // One whose words are read out stays until they have been.
-    if (type === "fullSlide" && n === 1 && until !== null) return { ...placed, slideSeconds: r2(Math.min(Math.max(props.slideSeconds ?? 8, until + SAID_HOLD + SAID_OUT), room ?? Infinity)) };
+    // One slide's picture: its words are all there from the start, but aren't done with until they've been talked about.
+    if (type === "fullSlide" && n === 1) {
+      const lines = linesOf(type, props);
+      const times = st?.on ? remadeTimes(st) : null;
+      // A script's slide with no title has an empty line where it would be.
+      const titled = !/^\s*\n/.test(props.slideWords?.[0] ?? "");
+      const points = titled ? lines.slice(1) : lines;
+      const found = times ? [] : matchSaid(points, words, titled ? { before: lines[0] } : {});
+      const stray = strayMatch(found);
+      const parts: Line[] = times
+        ? [{ text: oneLine(st!.heading), at: 0 }, ...(st!.bullets ?? []).filter((b) => b.trim()).map((b, i) => ({ text: oneLine(b), at: times[i] ?? 0 }))].filter((l) => l.text)
+        : [...(titled ? lines.slice(0, 1).map((text) => ({ text, at: 0 })) : []), ...points.map((text, i) => ({ text, at: (stray ? 0 : found[i]?.at) ?? 0 }))];
+      const goes = parts.length ? goesAt(parts, read, words) : pictureGoesAt(words);
+      const seconds = goes === null ? props.slideSeconds ?? 8 : lengthTo(goes);
+      return { ...placed, slideSeconds: r2(Math.max(2, Math.min(seconds, room ?? Infinity))) };
+    }
     if (room === null) return placed;
     if (type === "fullSlide") return { ...placed, slideSeconds: r2(Math.max(2, Math.min(props.slideSeconds ?? 8, room / n))) };
     const turn = props.turn ?? 0.8;
     return { ...placed, hold: r2(Math.max(1, Math.min(props.hold ?? 3, room / n - turn))) };
   }
-  if (type === "pictures") return room !== null && room >= 3 ? { ...placed, durationInSeconds: r2(Math.min(props.durationInSeconds ?? 8, room)) } : placed;
+  if (type === "pictures") {
+    const goes = (props.pictures ?? []).length === 1 ? pictureGoesAt(words) : null;
+    const seconds = goes === null ? props.durationInSeconds ?? 8 : lengthTo(goes);
+    return goes !== null || (room !== null && room >= 3) ? { ...placed, durationInSeconds: r2(room !== null && room >= 3 ? Math.min(seconds, room) : seconds) } : placed;
+  }
   // The rest of the types work out their times from the graphic on screen, which this isn't yet.
   const target = OWN_LINES.has(type) ? markerTargets(type, props) : null;
-  // On screen until what it says has been read, if it is.
-  const kept = (p: Props): Props => {
-    const long = readFully(type, p, {}, until).durationInSeconds;
-    return long === undefined ? p : { ...p, durationInSeconds: r2(Math.max(p.durationInSeconds ?? 8, Math.min(long, room ?? Infinity))) };
-  };
-  if (!target) return kept(placed);
-  const said = saidTimes(type, props, target, words);
-  if (!said.times.some((t) => t.phrase)) return kept(placed);
-  const lists = target.groups.map((_, g) => said.times.filter((t) => t.list === g).map((t) => ({ at: r2(t.at + said.shift), frame: 0, colour: "Said", name: "" })));
-  let next: Props = { ...placed, ...markedProps(target.plan(lists, null).patch) };
+  const said = target ? saidTimes(type, props, target, words) : null;
+  const lines = linesOf(type, props);
+  const heard = !!said?.times.some((t) => t.phrase) && !(lines.length && strayMatch(said.found));
+  const lists = target && heard ? target.groups.map((_, g) => said!.times.filter((t) => t.list === g).map((t) => ({ at: r2(t.at + said!.shift), frame: 0, colour: "Said", name: "" }))) : [];
+  const next: Props = heard ? { ...placed, ...markedProps(target!.plan(lists, null).patch) } : placed;
+  const last = Math.max(0, ...lists.flat().map((m) => m.at));
+  const own = durationInFrames(next as never) / (next.fps ?? 30);
+  if (!lines.length) {
+    if (type === "rebuilt" && !next.steps?.length) {
+      const goes = pictureGoesAt(words);
+      return { ...next, durationInSeconds: r2(Math.min(goes === null ? 8 : lengthTo(goes), room !== null && room >= 3 ? room : Infinity)) };
+    }
+    // A chart, a table or pictures coming in turn keep the length they have, if there's room.
+    if (heard && room !== null && !target!.noOut && own > room && last < room - 2) return { ...placed, ...markedProps(target!.plan(lists, { at: r2(room), frame: 0, colour: "Said", name: "" }).patch) };
+    return next;
+  }
+  // Each line, when it comes in: with its row, or from the start.
+  const now = target ? markerTargets(type, next)! : null;
+  const rows = now ? now.plan(now.groups.map(() => []), null).rows.map((r) => ({ text: wordsOf(r.said ?? r.label).join(" "), at: r.at })) : [];
+  const parts = lines.map((text) => {
+    const t = wordsOf(text).join(" ");
+    return { text, at: rows.find((r) => r.text && (` ${r.text} `.includes(` ${t} `) || t.startsWith(r.text)))?.at ?? 0 };
+  });
+  const latest = Math.max(0, ...rows.map((r) => r.at));
+  // Extras on the frame have ends of their own.
+  const least = Math.max(rows.length ? latest + LAST : 0, props.extras?.length ? own - SAID_OUT : 0);
+  const seconds = lengthTo(goesAt(parts, read, words, least));
   // It's gone when the next comes, if that leaves its last line a moment on screen.
-  const last = Math.max(...lists.flat().map((m) => m.at));
-  const long = durationInFrames(next as never) / (next.fps ?? 30);
-  if (room !== null && !target.noOut && long > room && last < room - 2) next = { ...placed, ...markedProps(target.plan(lists, { at: r2(room), frame: 0, colour: "Said", name: "" }).patch) };
-  return kept(next);
+  return { ...next, durationInSeconds: r2(room === null ? seconds : Math.min(seconds, latest < room - 2 ? room : latest + LAST + SAID_OUT)) };
 };

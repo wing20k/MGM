@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Graphics opened from **Script…** go at better times to start from. One that isn't read out stays until its words can be read, then goes at the end of a sentence. That covers slides, side panels and pop-up boxes, which could go after a few seconds however much was on them, and gives a last bullet time to be read
+- A graphic whose words are read out goes half a second after the last one, not a second and a half. **Stays after it's been read** in **Time from what's said…** starts at half a second too
+- **Full screen: the slide's picture** knows the slide's words, so it stays while they're read out or talked about. It always went after 8 seconds
+
+### Fixed
+- One bullet that seemed to be said minutes later could keep a slide up until then
+
 ## 4.8.0
 
 ### Added

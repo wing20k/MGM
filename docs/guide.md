@@ -950,7 +950,9 @@ the dialog and it carries on.
 4. With some of the video on Resolve's timeline, each graphic gets the time its words are said. The cut can be rough: parts can be
    missing, and where a line was said more than once, the last full take is used. **Read the timeline again** after more cutting.
 5. Put the playhead where you're working. When you open **Script…** again, the graphic that belongs there is marked. Click a row to mark another. **Open** fills it in, times its
-   lines to what's said, keeps it up until what's on it has been read, and sets its place, so **On the timeline** puts it there. Check it and change it.
+   lines to what's said, and sets its place, so **On the timeline** puts it there. It goes just after its words have been read out. If they aren't read out, it
+   goes once there's been time to read them, at the end of a sentence; a picture by itself, after 5 to 10 seconds. The next graphic coming in can cut any of them short.
+   It's a starting point: check it and change it. Once it's open, only you change its times.
 6. **Back to list** (under the Stage card), then **Open** the next. Each keeps its changes, timings and place: open it again and it's as you left it.
    **Review sheet…** makes a PDF of them first, to send to the academic to check.
 7. **Export all ready** sends every one you've opened to the export queue, with the settings in **Export settings…**. Or export each as you go.

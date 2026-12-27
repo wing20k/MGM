@@ -4,7 +4,7 @@
 import { hasWordTimes, type KineticProps, wordKey } from "./kinetic";
 import type { OnScreen, Reading } from "./onScreen";
 
-const RATE = 3; // words a second
+export const READ_RATE = 3; // words a second
 const GLANCE = 0.4; // the least a thing takes
 const LEAST = 1.5; // seconds short, to be worth saying: people read at different speeds
 const CUT = 0.5; // or this many, for one that's gone before half of it could be read
@@ -15,12 +15,12 @@ export type TooQuick = { text: string; more: number; one: boolean };
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const LINK = /(?:https?:\/\/|www\.)\S+/gi;
 export const wordsIn = (s: string) => (s.replace(LINK, " ").match(/[\p{L}\p{N}]+(?:['’.,:/-][\p{L}\p{N}]+)*/gu) ?? []).length;
-const need = (w: OnScreen) => Math.max(GLANCE, wordsIn(w.text) / RATE);
+const need = (w: OnScreen) => Math.max(GLANCE, wordsIn(w.text) / READ_RATE);
 
 /** A source under a quote or on a slide ("– Paul Tillich, Theology of Culture (Oxford, 1959), p. 42"): looked at, not read.
  * A bullet has a dash too, so a year only counts at the end, after a comma or in brackets. */
 const SOURCE = /^[-–—(\[].*(?:\bpp?\. ?\d|(?:, ?|\([^()]*)(?:1[5-9]|20)\d\d[)\]."”’]*$)/s;
-const isSource = (w: OnScreen) => w.role === "source" || SOURCE.test(w.text);
+export const isSource = (text: string) => SOURCE.test(text);
 
 type Line = { text: string; until: number };
 /** The lines someone says while they're up, and when each has been said. */
@@ -50,7 +50,7 @@ export const tooQuick = (r: Reading, props: Record<string, any> = {}): TooQuick 
   };
   const had = new Set<string>();
   const list = r.words
-    .filter((w) => w.role !== "figure" && wordsIn(w.text) > 0 && !isSource(w) && !heard(w))
+    .filter((w) => w.role !== "figure" && wordsIn(w.text) > 0 && w.role !== "source" && !isSource(w.text) && !heard(w))
     .sort((a, b) => a.at - b.at)
     // Shown again (a pattern of the same words, a carousel come round), it's been read.
     .filter((w) => !had.has(plain(w.text)) && had.add(plain(w.text)));

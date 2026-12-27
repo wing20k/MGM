@@ -26,6 +26,7 @@ import { beatsOf, FromPlayhead } from "./Beats";
 import { Segmented, Slider } from "./controls";
 import { api, type Props, storage, useFeatures } from "./api";
 import { SaidTranscript } from "./SaidTranscript";
+import { SAID_HOLD } from "./stays";
 import { cleanSaid, endOf, type MatchHow, matchSaid, readLines, sentenceStart, type SaidWord, SLIDE_MATCH, slideKeys } from "./transcriptMatch";
 import { type CanTranscribe, Transcribing } from "./Transcribe";
 import { decodeMarkers, FILE_FPS, guessFps, readMarkersFile } from "./markersFile";
@@ -60,7 +61,7 @@ export type Target = {
 const secs = (t: number) => `${t.toFixed(2)} s`;
 /** A time on the timeline. */
 const clock = (t: number) => `${Math.floor(t / 60)}:${(Math.floor((t % 60) * 10) / 10).toFixed(1).padStart(4, "0")}`;
-const SAID_HOLD_KEY = "mgm.saidReadHold";
+const SAID_HOLD_KEY = "mgm.saidHold"; // a new name (27 Dec 2026), as the old one kept the 1.5 s everyone started with
 /** From what's said, the graphic starts this long before the first thing found. */
 const SAID_LEAD = 1;
 const SAID_EARLY = 0.3;
@@ -281,8 +282,7 @@ export const linesOf = (type: GraphicType, props: Props): string[] => {
     : [];
   return lines.filter((l: unknown): l is string => typeof l === "string" && !!l.trim()).map((l: string) => l.replace(/[*]/g, "").replace(/\s+/g, " "));
 };
-/** How long it stays once the last word's been said, and its way out after that. */
-export const SAID_HOLD = 1.5;
+/** Its way out, after it's stayed `SAID_HOLD` once the last word's been said. */
 export const SAID_OUT = 0.6;
 /** `patch`, long enough for `end` (when the last word's been said). Text that's read out goes then too, if it was longer. */
 export const readFully = (type: GraphicType, props: Props, patch: Props, end: number | null, lastAt = 0, hold = SAID_HOLD): Props => {

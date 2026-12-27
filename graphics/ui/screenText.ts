@@ -25,7 +25,7 @@ export type OnScreenText = { blocks: Block[]; gaps: Gap[]; notes: string[] };
 /** The editor's words for a gap, or that there's nothing in it to say. */
 export type Answer = { text?: string; none?: boolean };
 
-const CUT_OFF = 590; // a slide's words are kept to 600 letters, less any space at the end
+const CUT_OFF = [590, 600]; // a slide's words are kept to 600 letters, less any space at the end; one from a script has them all
 const LEAST = 0.05; // seconds left of something after a trim, to count
 
 /** A clip cut in two with nothing taken out is one again. */
@@ -64,7 +64,7 @@ export const offersFor = (src: string, p: Props): Offer[] => {
     const t = typeof text === "string" ? text.trim() : "";
     if (t && !out.some((o) => o.text === t)) out.push({ from, text: t });
   };
-  (p.slides ?? []).forEach((s: string, i: number) => s === src && add((p.slideWords?.[i]?.length ?? 0) > CUT_OFF ? "The start of the slide's words (add the rest)" : "The slide's words", p.slideWords?.[i]));
+  (p.slides ?? []).forEach((s: string, i: number) => s === src && add((p.slideWords?.[i]?.length ?? 0) > CUT_OFF[0] && p.slideWords![i]!.length <= CUT_OFF[1] ? "The start of the slide's words (add the rest)" : "The slide's words", p.slideWords?.[i]));
   for (const w of p.deckWords?.[src] ?? []) add(w.from === "alt" ? "Alt text" : "From the notes", w.text);
   const look = (v: unknown) => {
     if (!v || typeof v !== "object") return;

@@ -130,14 +130,14 @@ test("a slide with several pictures can be them alone: one at a time, side by si
 
 test("an opened graphic goes in at its place, its bullets where they're said, gone when the next comes", () => {
   const words = say("First comes the current then a while later we find the pebbles and the end", 100, 1);
-  const next = timedAt("sidePanel", { heading: "Beds", bullets: ["Current", "Pebbles"], durationInSeconds: 60, fps: 25 }, { timeline: "t", fps: 25, at: 100, until: 118, words });
+  const next = timedAt("sidePanel", { heading: "Beds", bullets: ["Current", "Pebbles"], durationInSeconds: 60, fps: 25 }, { timeline: "t", fps: 25, at: 100, until: 114, words });
   assert.deepEqual([next.resolveAt.timeline, next.resolveAt.frame], ["t", Math.round(99.5 * 25)]);
   assert.equal(next.itemTimes["bullet:0"].at, 3.5);
   assert.equal(next.itemTimes["bullet:1"].at, 11.5);
-  assert.equal(next.durationInSeconds, 18);
+  assert.equal(next.durationInSeconds, 14);
   // A quotation stays long enough to be read out.
   const quote = timedAt("quote", { quote: "word ".repeat(50), durationInSeconds: 8 }, { timeline: "t", fps: 25, at: 10, until: null, words: [] });
-  assert.equal(quote.durationInSeconds, 22);
+  assert.equal(quote.durationInSeconds, 19.3);
 });
 
 test("a rebuilt slide's list comes in a line at a time, each found by its own words", () => {
@@ -168,5 +168,5 @@ test("a slide with a quotation comes in as it's read out, before its cue, and st
   assert.equal(placeCue(script.cues[0], map, spoken, words, [], undefined, lines).at, 16);
   const pieces = [{ id: "a", name: "text", kind: "text", text: lines.join("\n"), x: 0, y: 0, w: 1, h: 1 }];
   const p = timedAt("rebuilt", { pieces, steps: linesInTurn(pieces as never), durationInSeconds: 5, fps: 25 }, { timeline: "t", fps: 25, at: 16, until: 60, words });
-  assert.ok(p.durationInSeconds >= 12.5 + 1, String(p.durationInSeconds));
+  assert.ok(p.durationInSeconds >= words.find((w) => w.text === "valley.")!.end - 15.5 + 1, String(p.durationInSeconds)); // half a second, then its way out
 });

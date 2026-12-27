@@ -560,7 +560,7 @@ export const useDeckImports = ({
       const url = slides.find((s) => s.n === (((o.kind === "slide" || o.kind === "remade") && o.page) || o.slide))?.url;
       if (!url) throw new Error(`${file.name} has no slide ${o.slide}.`);
       if (o.kind === "slide") {
-        const none = { slides: [url], extras: [], crops: undefined, captions: undefined, slideTimes: undefined, slideZooms: undefined, slideFocus: undefined, slideMoves: undefined, slideText: undefined, slideWords: undefined, deckWords: withDeckWords(undefined, [{ url, alt: o.alt, notes: o.notes }]) };
+        const none = { slides: [url], extras: [], crops: undefined, captions: undefined, slideTimes: undefined, slideZooms: undefined, slideFocus: undefined, slideMoves: undefined, slideText: undefined, slideWords: o.words ? [o.words] : undefined, deckWords: withDeckWords(undefined, [{ url, alt: o.alt, notes: o.notes }]) };
         return place("fullSlide", (p) => ({ ...p, ...none }));
       }
       if (o.kind === "remade") {

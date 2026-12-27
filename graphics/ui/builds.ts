@@ -8,7 +8,7 @@ import type { Extra } from "../src/mgm/extras";
 export type Pixels = { w: number; h: number; data: Uint8ClampedArray };
 
 // An area to cover, as fractions of the slide, uncovered at step `step` (from 1).
-export type Reveal = { x: number; y: number; w: number; h: number; cover: string; step: number };
+export type Reveal = { x: number; y: number; w: number; h: number; cover: string; step: number; says?: string[] };
 
 export type SlideBuilds =
   // Steps the slide goes through, first (nothing built yet) to last (the slide).
@@ -230,6 +230,7 @@ export const buildReveals = (b: { reveals: Reveal[] }, slide: number, newId: () 
     at: first + (r.step - 1) * BUILD_GAP,
     drawSeconds: BUILD_LENGTH,
     cover: r.cover,
+    ...(r.says ? { says: r.says } : {}),
   }));
 
 /** How long a slide needs to show all its builds and then hold (`steps` counts the start, with nothing built). */

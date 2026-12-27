@@ -15,7 +15,7 @@ type Area = { x: number; y: number; w: number; h: number };
 // A .pptx slide's paragraphs; for text reveals, where its pictures, charts and tables
 // and its text boxes are (fractions of the slide), and how many paragraphs are outside
 // the charts and tables. Servers before 3.1 send only the paragraphs.
-export type Slide = { n: number; lines: string[]; levels?: number[]; pictures?: Area[]; shapes?: Area[]; textBoxes?: (Area & { title?: boolean })[]; textLines?: number };
+export type Slide = { n: number; lines: string[]; levels?: number[]; pictures?: Area[]; shapes?: Area[]; textBoxes?: (Area & { title?: boolean; paras?: { text: string; bullet?: boolean | null }[] })[]; textLines?: number };
 // A real chart found in a .pptx, with its numbers (see lib/pptx.mjs).
 export type DeckChart = { slide: number; kind: "bar" | "line" | "pie"; horizontal: boolean; doughnut?: boolean; title: string; series: string; seriesCount: number; percent: boolean; points: Point[]; names?: string[]; rows?: { label: string; values: (number | null)[] }[] };
 export type DeckSlide = { n: number; url: string };

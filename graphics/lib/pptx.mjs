@@ -17,6 +17,7 @@ const drawingParas = (xml) =>
     .map((p) => ({
       text: [...p[0].matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)].map((t) => decode(t[1])).join("").trim(),
       level: Number(p[0].match(/<a:pPr\b[^>]*\blvl="(\d+)"/)?.[1] ?? 0),
+      bullet: /<a:bu(Char|AutoNum)\b/.test(p[0]) ? true : /<a:buNone\b/.test(p[0]) ? false : null,
     }))
     .filter((p) => p.text);
 const drawingText = (xml) => drawingParas(xml).map((p) => p.text);
@@ -178,7 +179,7 @@ const textBoxes = async (read, slidePath, xml, W, H, from) => {
     const ph = m[0].match(/<p:ph\b[^>]*>/)?.[0] ?? "";
     if (/type="(sldNum|ftr|dt)"/.test(ph) || !drawingText(m[0]).length) continue;
     const at = m[0].match(XFRM) ?? (ph ? placeOf(ph) : null);
-    if (at) boxes.push({ x: at[1] / W, y: at[2] / H, w: at[3] / W, h: at[4] / H, title: isTitle(ph) });
+    if (at) boxes.push({ x: at[1] / W, y: at[2] / H, w: at[3] / W, h: at[4] / H, title: isTitle(ph), paras: drawingParas(m[0].replace(/<a:br\b/g, "<a:t> </a:t><a:br")).map((p) => ({ text: p.text.replace(/\s+/g, " "), bullet: p.bullet })).filter((p) => !/^\d{1,3}$/.test(p.text)) });
   }
   return boxes;
 };
@@ -199,7 +200,7 @@ export async function readSlides(buffer) {
     const { areas, shapes, text } = pictureAreas(xml, W, H);
     const from = await inheritedOf(read, slidePath);
     // For finding text reveals: `pictures`, areas that aren't the slide's own text;
-    // `textBoxes`, where its text is; `textLines`, its paragraphs outside charts, tables and SmartArt.
+    // `textBoxes`, where its text is, and what each says; `textLines`, its paragraphs outside charts, tables and SmartArt.
     slides.push({
       n: i + 1,
       lines,

@@ -69,6 +69,7 @@ export type Extra = {
   shape?: "rect" | "ellipse"; // spotlight
   reveal?: RevealStyle; // reveal: how it uncovers, taking drawSeconds
   cover?: string; // reveal: the colour over the area until then (matched to the slide unless set by hand)
+  says?: string[]; // reveal: the slide's lines it covers, to time it by when they're said (27 Dec 2026)
   coverManual?: boolean;
   // A picture (16 Nov 2026): an upload or a map (`map:{...}`), filling its box, which keeps its shape. Its look is
   // measured in the app for this picture (`of`): see-through, one colour, a shadow round its shape.

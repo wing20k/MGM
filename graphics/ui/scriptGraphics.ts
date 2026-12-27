@@ -6,8 +6,11 @@ import { REMADE_FIRST, REMADE_GAP, remadeTimes, type SlideText } from "../src/mg
 import { newId, type Props } from "./api";
 import { cleanLine, type DeckChart, slideProps, tableText } from "./deck";
 import { linesOf, markedProps, markerTargets, SAID_OUT, saidTimes } from "./ResolveMarkers";
+import type { Extra } from "../src/mgm/extras";
 import { framedTimes } from "../src/mgm/framed";
 import { goesAt, type Line, pictureGoesAt, strayMatch } from "./stays";
+import type { LineBox } from "./slideLines";
+import type { Area } from "./textItems";
 import { type Cue, type Term, termsOf } from "./script";
 import { heardFrom } from "./heard";
 import { onFullScreen } from "./madeAs";
@@ -22,7 +25,7 @@ export type ScriptOption = { key: string; label: string } & (
   | { kind: "patch"; type: GraphicType; patch: Props }
   | { kind: "chart"; chart: DeckChart }
   | { kind: "rebuild"; slide: number }
-  | { kind: "slide"; slide: number; page?: number; alt?: string; notes?: string; words?: string } // with what the deck says about its picture, and the words on it
+  | { kind: "slide"; slide: number; page?: number; alt?: string; notes?: string; words?: string; lines?: { boxes?: LineBox[]; pictures?: Area[] } } // with what the deck says about its picture, and the words on it. `lines`: a line at a time, with where a PDF's words are
   | { kind: "remade"; slide: number; page?: number; text: SlideText; notes?: string } // a PDF page's picture beside its points; `text.page` says where it is
   | { kind: "pictures"; as: "fullSlide" | "pictures" | "carousel"; slide: number; grid?: boolean; slides?: number[] } // `slides`: of several, made one graphic
   | { kind: "slides"; slide: number; slides: number[]; about: { slide: number; page?: number; alt?: string; notes?: string }[] }
@@ -37,6 +40,7 @@ export type ScriptOption = { key: string; label: string } & (
 /** `of`: which of the cues made one graphic it's from. */
 export type FilePic = { name: string; url: string; caption?: string; of: number };
 export const NOTHING = "note"; // the key of one that isn't to be made
+export const LINES = "fullSlide:lines"; // the key of a slide's picture, a line at a time
 export type DeckRead = { slides: DeckInfo[]; charts: DeckChart[] };
 
 /**
@@ -184,14 +188,17 @@ export const optionsFor = (cue: Cue, deck: DeckRead | null, near: number[] = [],
   const heading = headingOf(info);
   const lines = info.boxes.flatMap((b) => b.paras.map((q) => cleanLine(q.text.trim()))).filter((t) => t && t !== heading);
   const whole: ScriptOption = { key: "fullSlide", label: "Full screen: the slide's picture", kind: "slide", slide: info.n, ...(page?.n ? { page: page.n } : {}), ...(info.alts?.length === 1 && !page ? { alt: info.alts[0] } : {}), notes: info.notes, ...(lines.length ? { words: [heading, ...lines].join("\n") } : {}) };
+  // Each thing on it as it's said (27 Dec 2026). A .pptx's boxes are read as it opens, as the deck's own say where they inherit their place from.
+  const placed = info.boxes.filter((b) => b.x !== undefined).map((b) => ({ x: b.x!, y: b.y!, w: b.w!, h: b.h!, title: b.title, paras: b.paras }));
+  const byLine: ScriptOption[] = whole.kind === "slide" && lines.length > 1 ? [{ ...whole, key: LINES, label: "Full screen: the slide's picture, a line at a time", lines: page ? { boxes: placed, pictures: page.picture ? [page.picture] : [] } : {} }] : [];
   // A PDF's page can't be taken apart, but its words can be put on screen. As it is, if they aren't all there is.
   const typed: ScriptOption[] = page && lines.length && lines.length <= 12 ? [{ key: "rebuilt", label: "Full screen: its words", kind: "patch", type: "rebuilt", patch: onFullScreen({ heading, lines, source: "" }) }] : [];
   const remade = page ? remadePage(info) : null;
   const full: ScriptOption[] = remade
-    ? remade.likely ? [remade.option, whole, ...typed] : [whole, remade.option, ...typed]
+    ? remade.likely ? [remade.option, whole, ...byLine, ...typed] : [whole, remade.option, ...byLine, ...typed]
     : page
-    ? page.drawn || info.n === 1 ? [whole, ...typed] : [...typed, whole]
-    : [{ key: "rebuilt", label: "Full screen: Slide Rebuilder", kind: "rebuild", slide: info.n }, whole];
+    ? page.drawn || info.n === 1 ? [whole, ...byLine, ...typed] : [...typed, whole, ...byLine]
+    : [{ key: "rebuilt", label: "Full screen: Slide Rebuilder", kind: "rebuild", slide: info.n }, whole, ...byLine];
   // Its pictures without the slide round them, laid out another way.
   const n = info.realPictures ?? 0;
   const pics = (as: "fullSlide" | "pictures" | "carousel", label: string): ScriptOption => ({ key: `pictures:${as}`, label, kind: "pictures", as, slide: info.n });
@@ -316,6 +323,17 @@ export const timedEach = (type: GraphicType, props: Props, when: When, from: num
   return { ...timed, itemTimes: { ...props.itemTimes, ...own }, durationInSeconds: r2(end) };
 };
 
+/** When each of several lines comes in: as it's said, and one that isn't found just after the one before. */
+const inTurn = (found: ({ at: number } | null)[], room: number | null): number[] => {
+  const at: number[] = [];
+  found.forEach((m, k) => {
+    const next = found.slice(k).find(Boolean);
+    const t = m ? m.at - 0.3 : k ? Math.min(at[k - 1] + REMADE_GAP, next ? next.at - 0.3 : Infinity) : Math.min(REMADE_FIRST, next!.at - 0.3);
+    at.push(r2(Math.max(k ? at[k - 1] : 0, Math.min(t, (room ?? Infinity) - 1)))); // on screen before it goes
+  });
+  return at;
+};
+
 /** The graphic put in its place, its lines timed to where they're said before the next one comes. */
 export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
   const start = startOf(when.at, when.exact);
@@ -379,16 +397,23 @@ export const timedAt = (type: GraphicType, props: Props, when: When): Props => {
       const points = (st.bullets ?? []).filter((b) => b.trim());
       const found = matchSaid(points, words, { before: st.heading });
       if (found.some(Boolean) && !strayMatch(found)) {
-        const at: number[] = [];
-        points.forEach((_, k) => {
-          const next = found.slice(k).find(Boolean);
-          const t = found[k] ? found[k]!.at - 0.3 : k ? Math.min(at[k - 1] + REMADE_GAP, next ? next.at - 0.3 : Infinity) : Math.min(REMADE_FIRST, next!.at - 0.3);
-          at.push(r2(Math.max(k ? at[k - 1] : 0, Math.min(t, (room ?? Infinity) - 1)))); // on screen before it goes
-        });
+        const at = inTurn(found, room);
         const parts = [{ text: oneLine(st.heading), at: 0 }, ...points.map((t, k) => ({ text: oneLine(t), at: at[k] }))];
         const need = lengthTo(goesAt(parts, read, words, at.at(-1)! + LAST));
         return { ...placed, slideText: [{ ...st, at }], slideSeconds: r2(Math.max(2, Math.min(need, room ?? Infinity))) };
       }
+    }
+    // A line at a time: each reveal as its line's said, or one after another.
+    const reveals = type === "fullSlide" && n === 1 && !st?.on ? ((props.extras ?? []) as Extra[]).filter((e) => e.kind === "reveal" && e.slide === 0 && e.says?.length) : [];
+    if (reveals.length) {
+      const says = (e: Extra) => e.says!.map(oneLine);
+      const lines = linesOf(type, props);
+      const found = matchSaid(reveals.map((e) => says(e).join(" ")), words, { before: lines.find((l) => !reveals.some((e) => says(e).includes(l))) });
+      const at = found.some(Boolean) && !strayMatch(found) ? inTurn(found, room) : reveals.map((e) => r2(Math.max(0, Math.min(e.at ?? 0.5, (room ?? Infinity) - 1))));
+      const parts = lines.map((text) => ({ text, at: at[reveals.findIndex((e) => says(e).includes(text))] ?? 0 }));
+      const need = lengthTo(goesAt(parts, read, words, at.at(-1)! + LAST));
+      const extras = (props.extras as Extra[]).map((e) => (reveals.includes(e) ? { ...e, at: at[reveals.indexOf(e)] } : e));
+      return { ...placed, extras, slideSeconds: r2(Math.max(2, Math.min(need, room ?? Infinity))) };
     }
     // One slide's picture: its words are all there from the start, but aren't done with until they've been talked about.
     if (type === "fullSlide" && n === 1) {

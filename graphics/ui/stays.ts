@@ -15,7 +15,7 @@ const LATE = 30; // the one match among several lines, this far in, is more like
 /** Something to read, and when it comes in. */
 export type Line = { text: string; at: number };
 /** Who a quotation's by, on the line after it: looked at, not read, however it's written. */
-const saysWho = (text: string, before = "") => /^[-–—]/.test(text) && /[”"’][.,]?$/.test(before);
+export const saysWho = (text: string, before = "") => /^[-–—]/.test(text) && /[”"’][.,]?$/.test(before);
 type Read = { text: string; until: number }[];
 
 /** When each sentence has been said. A transcript without punctuation has only its pauses to go by. */

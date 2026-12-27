@@ -6,10 +6,10 @@ import { type GraphicType, hasContent, PAGE_RULES } from "../src/mgm/registry";
 import { type ChartProps, type ChartSpec, chartSpecs } from "../src/mgm/chart";
 import { MAX_GRID, maxPictures } from "../src/mgm/pictures";
 import { parsePoints, timelineSeconds } from "../src/mgm/timeline";
-import { analyseBuilds, groupSteps, type Reveal, type SlideBuilds } from "./builds";
+import { analyseBuilds, buildReveals, groupSteps, type Reveal, type SlideBuilds } from "./builds";
 import { type DeckInfo, slideTitle, type Suggestion } from "./suggest";
-import { textReveals } from "./textItems";
-import { animatedNote, api, deckApi, deckIsAt, isDeck, isImage, type Props, upload, uploadPiece } from "./api";
+import { lineReveals, textReveals } from "./textItems";
+import { animatedNote, api, newId, deckApi, deckIsAt, isDeck, isImage, type Props, upload, uploadPiece } from "./api";
 import { pictureAsPiece, pictureSize, type Scene, sceneProps } from "./rebuiltImport";
 import { frameWidth, type Piece, type RebuiltProps, refitTo, stepsEnd } from "../src/mgm/rebuilt";
 import {
@@ -497,6 +497,12 @@ export const useDeckImports = ({
     }
   };
 
+  const linesOfSlide = async (o: Extract<ScriptOption, { kind: "slide" }>, url: string, file: File) => {
+    if (o.lines?.boxes) return lineReveals(url, o.lines.boxes, o.lines.pictures);
+    const s = (await deckApi<{ slides: Slide[] }>("/api/pptx", file)).slides.find((x) => x.n === o.slide);
+    return s?.textBoxes ? lineReveals(url, s.textBoxes.map((b) => ({ ...b, paras: b.paras ?? [] })), s.pictures, s.shapes) : null;
+  };
+
   // A graphic a script asks for (Script.tsx), filled in and, with `when`, timed to what's said and put in its place.
   // `look` is the script's colour and background, over whatever that kind of graphic had last; `placed` finishes it off
   // (which cue it is).
@@ -561,7 +567,13 @@ export const useDeckImports = ({
       if (!url) throw new Error(`${file.name} has no slide ${o.slide}.`);
       if (o.kind === "slide") {
         const none = { slides: [url], extras: [], crops: undefined, captions: undefined, slideTimes: undefined, slideZooms: undefined, slideFocus: undefined, slideMoves: undefined, slideText: undefined, slideWords: o.words ? [o.words] : undefined, deckWords: withDeckWords(undefined, [{ url, alt: o.alt, notes: o.notes }]) };
-        return place("fullSlide", (p) => ({ ...p, ...none }));
+        if (!o.lines) return place("fullSlide", (p) => ({ ...p, ...none }));
+        // Each line covered until it's said. A slide whose lines can't be told apart comes in whole, and says so.
+        const reveals = await linesOfSlide(o, url, file).catch(() => null);
+        const clean = reveals?.map((r) => ({ ...r, says: r.says.map((t) => cleanLine(t.trim())) }));
+        place("fullSlide", (p) => ({ ...p, ...none, extras: clean ? buildReveals({ reveals: clean }, 0, newId) : [] }));
+        if (!clean) setError(`Slide ${o.slide}'s lines couldn't be told apart on its picture, so it's all there from the start. Reveal the text, in Extras, may find some of them.`);
+        return;
       }
       if (o.kind === "remade") {
         const cleared = Object.fromEntries([PICTURE_LISTS.fullSlide.crops, PICTURE_LISTS.fullSlide.captions, ...PICTURE_LISTS.fullSlide.empty, "looks"].map((k) => [k, undefined]));

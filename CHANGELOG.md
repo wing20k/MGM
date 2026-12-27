@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Script…** has **Full screen: the slide's picture, a line at a time**. Each line or point on the slide is covered until it's said, and its times can go to Resolve as markers and be read back. A slide whose lines can't be told apart comes in whole, and the app says so
+
 ### Changed
 - Graphics opened from **Script…** go at better times to start from. One that isn't read out stays until its words can be read, then goes at the end of a sentence. That covers slides, side panels and pop-up boxes, which could go after a few seconds however much was on them, and gives a last bullet time to be read
 - A graphic whose words are read out goes half a second after the last one, not a second and a half. **Stays after it's been read** in **Time from what's said…** starts at half a second too

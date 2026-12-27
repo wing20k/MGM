@@ -5,6 +5,7 @@
 // belong to one item. The topmost item (usually the title) stays showing.
 // Works on plain backgrounds; slides that don't look like text give nothing.
 import { type Box, load, padBox, type Pixels, pixels, type Reveal } from "./builds";
+import { comesIn, type LineBox, type TextLine } from "./slideLines";
 
 type Line = Box & { n: number; base: number; bullet?: boolean };
 type Item = Box & { lines: Line[]; bullet: boolean };
@@ -314,6 +315,64 @@ export const textReveals = async (url: string, paragraphs?: number, deck?: DeckL
   }
   const found = findTextItems(p, paragraphs);
   return revealsFor(p, found, found.items, false);
+};
+
+/**
+ * A slide's picture, a line at a time: a reveal for each thing that comes in, with its words (`says`), or null if its
+ * lines can't all be matched to the deck's (`slideLines.ts`). `pictures`: its pictures and charts; `shapes`: what's drawn on it.
+ */
+export const lineReveals = async (url: string, boxes: LineBox[], pictures: Area[] = [], shapes: Area[] = []): Promise<(Reveal & { says: string[] })[] | null> => {
+  const p = pixels(await load(url));
+  return linesOnPicture(p, boxes, pictures, shapes);
+};
+
+/** The colour all round a box, if it's one colour (a card's, when the words are on one). */
+const roundIt = (p: Pixels, b: Box): string | null => {
+  const at = (x: number, y: number) => (Math.max(0, Math.min(p.h - 1, y)) * p.w + Math.max(0, Math.min(p.w - 1, x))) * 4;
+  const ring: number[] = [];
+  for (let x = b.x0 - 2; x <= b.x1 + 2; x++) ring.push(at(x, b.y0 - 2), at(x, b.y1 + 2));
+  for (let y = b.y0 - 2; y <= b.y1 + 2; y++) ring.push(at(b.x0 - 2, y), at(b.x1 + 2, y));
+  const c = [0, 1, 2].map((k) => med(ring.map((i) => p.data[i + k])));
+  const same = ring.filter((i) => c.every((v, k) => Math.abs(p.data[i + k] - v) <= 6)).length;
+  return same >= ring.length * 0.9 ? `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}` : null;
+};
+
+export const linesOnPicture = (p: Pixels, boxes: LineBox[], pictures: Area[] = [], shapes: Area[] = []): (Reveal & { says: string[] })[] | null => {
+  const small = (a: Area) => a.w * a.h < BACKGROUND_SHARE;
+  const bg = background(p);
+  const ink = (x: number, y: number) => {
+    const i = (y * p.w + x) * 4;
+    return Math.abs(p.data[i] - bg[0]) + Math.abs(p.data[i + 1] - bg[1]) + Math.abs(p.data[i + 2] - bg[2]) > INK;
+  };
+  // A shape's box can lie over words it doesn't touch (a curve in a corner), so its lines are first looked for with it there.
+  const tries = [pictures.filter(small), [...pictures, ...shapes].filter(small), []];
+  for (const leaveOut of tries) {
+    const found = findTextItems(p, undefined, leaveOut);
+    const lines = found.items.flatMap((it) => it.lines).filter((l) => l.n / ((l.x1 - l.x0 + 1) * lh(l)) < 0.55);
+    const parts = comesIn(boxes, lines, p.w, p.h);
+    if (!parts) continue;
+    const pad = Math.round(p.w * 0.005);
+    const out = parts.map(({ texts, lines: own }, k) => {
+      const box = { x0: Math.min(...own.map((l) => l.x0)), y0: Math.min(...own.map((l) => l.y0)), x1: Math.max(...own.map((l) => l.x1)), y1: Math.max(...own.map((l) => l.y1)) };
+      const cover = roundIt(p, box);
+      const b = padBox(p, box, cover ?? found.cover, pad);
+      return { b, plain: !!cover, lines: own, reveal: { x: b.x0 / p.w, y: b.y0 / p.h, w: (b.x1 + 1 - b.x0) / p.w, h: (b.y1 + 1 - b.y0) / p.h, cover: cover ?? found.cover, step: k + 1, says: texts } };
+    });
+    if (out.some((o) => !o.plain)) continue;
+    // A cover mustn't hide anything but its own words.
+    const over = (a: Box, l: Box) => Math.min(a.x1, l.x1) > Math.max(a.x0, l.x0) && Math.min(a.y1, l.y1) - Math.max(a.y0, l.y0) > lh(l) * 0.25;
+    if (out.some((o) => lines.some((l) => !o.lines.includes(l) && over(o.b, l)))) continue;
+    // Nor leave the end of a line showing, where a shape that was left out lies over it.
+    const mask = areaMask(p.w, p.h, leaveOut.filter((a) => shapes.includes(a)));
+    const cut = (l: TextLine) => {
+      if (!mask) return false;
+      for (let y = l.y0; y <= l.y1; y++) for (let d = 1; d <= lh(l) * 0.6; d++) for (const x of [l.x0 - d, l.x1 + d]) if (x >= 0 && x < p.w && mask[y * p.w + x] && ink(x, y)) return true;
+      return false;
+    };
+    if (out.some((o) => o.lines.some(cut))) continue;
+    return out.map((o) => o.reveal);
+  }
+  return null;
 };
 
 /** Reveals for `candidates` (from `found`), if they look like a text slide; `bigTitle`: the first can be bigger. */

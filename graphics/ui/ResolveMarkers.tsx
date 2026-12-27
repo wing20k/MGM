@@ -515,7 +515,10 @@ const ownTargets = (type: GraphicType, props: Props): Target | null => {
     // where its own line is said (23 Nov 2026). When the numbers don't fit, the reveals keep their times.
     const revealWords = new Map<string, string>();
     for (let k = 0; k < n; k++) {
-      const reveals = pinned.filter((e) => e.slide === k && e.kind === "reveal").sort((a, b) => a.y - b.y);
+      const all = pinned.filter((e) => e.slide === k && e.kind === "reveal").sort((a, b) => a.y - b.y);
+      // One made a line at a time knows its own words.
+      for (const e of all) if (e.says?.length) revealWords.set(e.id, e.says.join(" "));
+      const reveals = all.some((e) => e.says?.length) ? [] : all;
       const lines = linesOf(k);
       const body = lines.length === reveals.length ? lines : lines.length === reveals.length + 1 ? lines.slice(1) : null;
       if (reveals.length && body) reveals.forEach((e, j) => revealWords.set(e.id, body[j]));

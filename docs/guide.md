@@ -953,6 +953,8 @@ the dialog and it carries on.
    lines to what's said, and sets its place, so **On the timeline** puts it there. It goes just after its words have been read out. If they aren't read out, it
    goes once there's been time to read them, at the end of a sentence; a picture by itself, after 5 to 10 seconds. The next graphic coming in can cut any of them short.
    It's a starting point: check it and change it. Once it's open, only you change its times.
+   **Full screen: the slide's picture, a line at a time** covers each line or point until it's said. The title stays, and so does a label under it ("Article 9").
+   A line that isn't said comes in just after the one before. If the lines can't be told apart (words on cards, or over a picture), the slide comes in whole and the app says so.
 6. **Back to list** (under the Stage card), then **Open** the next. Each keeps its changes, timings and place: open it again and it's as you left it.
    **Review sheet…** makes a PDF of them first, to send to the academic to check.
 7. **Export all ready** sends every one you've opened to the export queue, with the settings in **Export settings…**. Or export each as you go.
